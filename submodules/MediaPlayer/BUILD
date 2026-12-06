@@ -80,7 +80,6 @@ swift_library(
         "//submodules/HLSPlayback:HLSPlayback",
         "//submodules/AudioFeatureExtraction",
         "//submodules/Postbox:Postbox",
-        "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramAudio:TelegramAudio",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
