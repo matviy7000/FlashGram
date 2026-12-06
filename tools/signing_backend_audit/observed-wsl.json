@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "observed_date": "2026-11-18",
+  "run": "zsign-audit-kgm25f0d",
+  "repository": "https://github.com/zhlynn/zsign",
+  "commit": "9299685bab7ef99827e06e5dfda93af747386590",
+  "host": {
+    "system": "Linux",
+    "release": "6.6.114.1-microsoft-standard-WSL2",
+    "machine": "x86_64"
+  },
+  "compiler": "Ubuntu clang version 14.0.0-1ubuntu1.1",
+  "openssl": "3.0.2",
+  "source_lock_sha256": "abc99f5c8ca95de635618516275e1553c702b78139f1cee04335bf71e5e0b0ff",
+  "runner_sha256": "064da6420b7093f5a41ea9d26b9743ff8b83abb9ffb4f9e3aa7a5d2a25c03f73",
+  "probe_sha256": "3cc468fe4f676e62595a8e0c1dcafadf2966ae8de4ce3d4ffe13984a149642b8",
+  "raw_report_sha256": "95d807739a18010b1c1dcee193c8b48df4ef005cced8dcd9d063706c2f6e3966",
+  "raw_compile_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "executable_sha256": "91e21c9fd91f5dc993f556797cafa9ff72a5d132edfa13c2129abf0569add913",
+  "compile": {"exit_code": 0, "timed_out": false},
+  "production_eligible": false,
+  "full_verifier": "absent",
+  "apple_trust_checked": false,
+  "ios_acceptance": "not_run",
+  "cases": [
+    {"name": "der-narrow-control", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "b038300c0c07656e61626c65640101ff30190c0667726f757073300f0c067365636f6e640c056669727374300d0c046e616d650c05636166c3a9", "log_sha256": "2a6dc45c9267af68397476035bbf87844c1c503a403b6122cc9cc19e1f3d4707"},
+    {"name": "macho-control", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "accepted=1", "log_sha256": "0b3bb2dc899e0d71789a7e7850ea95dd67637d83eee39504be506fa0fbf84be7"},
+    {"name": "cms-control", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "upstream_content=accepted cms_signature=valid", "log_sha256": "d117c53557b689e2d7e859c22c0d89d8065896e133033ded2a323720fcbf7466"},
+    {"name": "der-integer-one", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "020101", "log_sha256": "e03c84c7a0e23e38558c9527b4f187303efc7f040c74d666e5e7ea8e384489f8"},
+    {"name": "der-integer-128", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "02818080", "upstream_location": "src/signing.cpp:33-38", "log_sha256": "72e5662bcf0758d946471d946a5fa36e6e2e09982ec9d0185ea22ac23f34667e"},
+    {"name": "der-integer-zero", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "runtime error: shift exponent 4294967288 is too large for 64-bit type", "upstream_location": "src/signing.cpp:38:36", "log_sha256": "aec241dad69496d2bea67ee5334b409363f8a7d4bc8dd849ddc4908f408a3389"},
+    {"name": "der-invalid-plist", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "Unsupported Entitlements DER Type", "upstream_location": "src/signing.cpp:85", "log_sha256": "045db7985aaf98342bd8ba731d6f2b2dc925d23b5c0d317a48f1ef13560980b5"},
+    {"name": "macho-truncated-magic", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "AddressSanitizer: heap-buffer-overflow; READ of size 4", "upstream_location": "src/archo.cpp:37:29", "log_sha256": "b01f2edfa4d24921e9d60293f2af0f053be94f8714bb30b7a264a685db1d937f"},
+    {"name": "macho-missing-command", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "AddressSanitizer: heap-buffer-overflow; READ of size 4", "upstream_location": "src/archo.cpp:49:19", "log_sha256": "8b64e77446a7af402790c22eb9402cfe3cedf4d8c64fb72e497d4c0300b17549"},
+    {"name": "macho-zero-command-size", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "accepted=1", "upstream_location": "src/archo.cpp:46-110", "log_sha256": "ddf41e580ec5daa2a0534c2b7870b609ebaffc8c8f52ce30f78ee25c5c94d9e8"},
+    {"name": "macho-signature-past-end", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "AddressSanitizer: heap-buffer-overflow; READ of size 4", "upstream_location": "src/signing.cpp:747:51", "caller_location": "src/archo.cpp:105:20", "log_sha256": "8f2e47e4445d6d341cceb09cda3c37af17d455fd9ea442efc72730273811e29f"},
+    {"name": "macho-section-past-end", "exit_code": -6, "timed_out": false, "matched": true, "evidence": "AddressSanitizer: heap-buffer-overflow; READ of size 16", "upstream_location": "src/archo.cpp:82:22", "log_sha256": "38c1e494d85c5e19dd2cc94e147890585c8ead1bebfae1137738d9f27c66607d"},
+    {"name": "macho-empty-signature", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "File is signed.\naccepted=1 reported_signed=1", "upstream_location": "src/archo.cpp:234-242", "log_sha256": "7a6d4a2e98475b4ebc881eb390821e6238e5ab5b96e9881432f04ea11de1f1de"},
+    {"name": "cms-tampered", "exit_code": 0, "timed_out": false, "matched": true, "evidence": "upstream_content=accepted cms_signature=invalid", "upstream_location": "src/openssl.cpp:523-547", "log_sha256": "6686ba10309212c04441945decd49ff78555c99e3f5e147a21b0feedb55f85ea"}
+  ]
+}

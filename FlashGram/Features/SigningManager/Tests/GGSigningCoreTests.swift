@@ -1,0 +1,903 @@
+import CryptoKit
+import Foundation
+import XCTest
+import ZIPFoundation
+
+final class GGSigningCoreTests: XCTestCase {
+    private var scratch: URL!
+
+    override func setUpWithError() throws {
+        self.scratch = FileManager.default.temporaryDirectory.appendingPathComponent("GGSigningTests-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: self.scratch, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let scratch { try FileManager.default.removeItem(at: scratch) }
+    }
+
+    func testRejectsUnsafePaths() {
+        for path in ["", "/Payload/a.app", "../a", "a/../b", "a/./b", "a//b", "a\\b", "C:/a", "a\u{0}b", "a\nb", "a/"] {
+            XCTAssertThrowsError(try GGSigningArchivePolicy.pathKey(path, directory: false), path)
+        }
+        XCTAssertNoThrow(try GGSigningArchivePolicy.pathKey("Payload/Тест.app/", directory: true))
+    }
+
+    func testRejectsCaseAndUnicodeAliasesAndFileParents() {
+        for names in [["Payload/A", "payload/a"], ["a/café", "a/cafe\u{301}"], ["a", "a/b"]] {
+            XCTAssertThrowsError(try GGSigningArchivePolicy.validatePaths(names.map { self.index($0) }))
+        }
+    }
+
+    func testZIPPreflightAcceptsClassicArchiveAndDescriptor() throws {
+        for descriptor in [false, true] {
+            let bytes = SigningFixture.zip([("Payload/A.app/a", Data("content".utf8))], descriptor: descriptor)
+            let entries = try self.preflight(bytes)
+            XCTAssertEqual(entries.count, 1)
+            XCTAssertEqual(entries[0].expandedBytes, 7)
+            XCTAssertEqual(entries[0].crc32, SigningFixture.crc(Data("content".utf8)))
+        }
+    }
+
+    func testZIPPreflightRejectsTruncationAtEveryByte() throws {
+        let valid = SigningFixture.zip([("Payload/A.app/a", Data("content".utf8))])
+        for count in 0..<valid.count {
+            XCTAssertThrowsError(try self.preflight(Data(valid.prefix(count))), "length \(count)")
+        }
+    }
+
+    func testZIPPreflightRejectsHeaderDisagreement() throws {
+        var bytes = SigningFixture.zip([("Payload/A.app/a", Data("content".utf8))])
+        bytes[30] = UInt8(ascii: "X")
+        XCTAssertThrowsError(try self.preflight(bytes))
+    }
+
+    func testZIPPreflightRejectsForgedEntryCount() throws {
+        var bytes = SigningFixture.zip([("a", Data([1]))])
+        bytes.put16(bytes.count - 22 + 8, 2)
+        bytes.put16(bytes.count - 22 + 10, 2)
+        XCTAssertThrowsError(try self.preflight(bytes))
+    }
+
+    func testZIPPreflightRejectsEncryptionAndZIP64() throws {
+        let valid = SigningFixture.zip([("a", Data([1]))])
+        let central = Int(valid.u32(valid.count - 6))
+        var encrypted = valid
+        encrypted.put16(6, 1)
+        encrypted.put16(central + 8, 1)
+        XCTAssertThrowsError(try self.preflight(encrypted)) { XCTAssertEqual($0 as? GGSigningError, .unsupportedArchive) }
+        var zip64 = valid
+        zip64.put32(central + 20, UInt32.max)
+        XCTAssertThrowsError(try self.preflight(zip64)) { XCTAssertEqual($0 as? GGSigningError, .unsupportedArchive) }
+    }
+
+    func testZIPPreflightRejectsSymlinksAndOverlappingData() throws {
+        var link = SigningFixture.zip([("a", Data("target".utf8))])
+        let central = Int(link.u32(link.count - 6))
+        link.put32(central + 38, UInt32(0xa1ff) << 16)
+        XCTAssertThrowsError(try self.preflight(link))
+        var overlap = SigningFixture.zip([("a", Data([1])), ("b", Data([2]))])
+        let cd = Int(overlap.u32(overlap.count - 6))
+        let second = cd + 46 + 1
+        overlap.put32(second + 42, 0)
+        XCTAssertThrowsError(try self.preflight(overlap))
+    }
+
+    func testZIPPreflightRejectsLimitsBeforeDecompression() throws {
+        let bytes = SigningFixture.zip([("a", Data(repeating: 1, count: 200))])
+        var limits = GGSigningArchiveLimits()
+        limits.entryBytes = 100
+        XCTAssertThrowsError(try self.preflight(bytes, limits: limits))
+        limits.entryBytes = 1_000
+        limits.expandedBytes = 100
+        XCTAssertThrowsError(try self.preflight(bytes, limits: limits))
+    }
+
+    func testZIPPreflightRejectsForgedDataDescriptor() throws {
+        var bytes = SigningFixture.zip([("a", Data([1, 2, 3]))], descriptor: true)
+        bytes.put32(30 + 1 + 3 + 4, 0)
+        XCTAssertThrowsError(try self.preflight(bytes))
+    }
+
+    func testMachOInventoryDoesNotAssertSignatureTrust() throws {
+        let url = try self.file(SigningFixture.macho(signed: true), name: "signed.macho")
+        let slices = try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation())
+        XCTAssertEqual(slices.count, 1)
+        XCTAssertTrue(slices[0].hasCodeSignature)
+        XCTAssertEqual(slices[0].entitlementKeys, ["application-identifier"])
+        // This fixture contains no actual valid CMS/code-page hashes, deliberately.
+    }
+
+    func testMachORejectsEveryTruncatedSignedFixture() throws {
+        let data = SigningFixture.macho(signed: true)
+        for count in 0..<data.count {
+            let url = try self.file(Data(data.prefix(count)), name: "truncated.macho")
+            XCTAssertThrowsError(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation()), "length \(count)")
+        }
+    }
+
+    func testMachORejectsZeroSizeLoadCommand() throws {
+        var data = SigningFixture.macho(signed: true)
+        data.put32(36, 0)
+        let url = try self.file(data, name: "bad.macho")
+        XCTAssertThrowsError(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation()))
+    }
+
+    func testMachORejectsSignatureOffsetsOutsideSlice() throws {
+        var data = SigningFixture.macho(signed: true)
+        data.put32(40, UInt32.max)
+        let url = try self.file(data, name: "bad.macho")
+        XCTAssertThrowsError(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation()))
+    }
+
+    func testMachORejectsOverlappingSignatureSlots() throws {
+        var data = SigningFixture.macho(signed: true)
+        // Both slot offsets point at the CodeDirectory.
+        data.putBE32(48 + 24, 28)
+        let url = try self.file(data, name: "bad.macho")
+        XCTAssertThrowsError(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation()))
+    }
+
+    func testMachOInventoryDetectsEncryptedCode() throws {
+        let url = try self.file(SigningFixture.encryptedMachO(), name: "encrypted.macho")
+        XCTAssertTrue(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation())[0].encrypted)
+    }
+
+    func testProfileParserNeverClaimsCMSTrustOrConfusesPrefixWithTeam() throws {
+        let profile = try GGSigningProfileParser.parse(SigningFixture.profile())
+        XCTAssertFalse(profile.cmsVerified)
+        XCTAssertEqual(profile.teamIdentifiers, ["TESTTEAM"])
+        XCTAssertEqual(profile.applicationIdentifierPrefixes, ["OLDPREFIX"])
+        XCTAssertNotEqual(profile.teamIdentifiers, profile.applicationIdentifierPrefixes)
+        XCTAssertEqual(profile.developerCertificateSHA256.count, 1)
+    }
+
+    func testProfileParserRejectsXMLSearchAndIndefiniteDER() throws {
+        XCTAssertThrowsError(try GGSigningProfileParser.parse(Data("garbage<?xml version='1.0'?>".utf8)))
+        XCTAssertThrowsError(try GGSigningProfileParser.parse(Data([0x30, 0x80, 0, 0])))
+        var truncated = SigningFixture.profile()
+        truncated.removeLast()
+        XCTAssertThrowsError(try GGSigningProfileParser.parse(truncated))
+    }
+
+    func testProfileParserRejectsExpiredBeforeCreation() throws {
+        XCTAssertThrowsError(try GGSigningProfileParser.parse(SigningFixture.profile(expiry: Date(timeIntervalSince1970: 1))))
+    }
+
+    func testExpiryThresholdsUseActualHours() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: nil, now: now), .unknown)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: now, now: now), .expired)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: now.addingTimeInterval(86_399), now: now), .urgent)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: now.addingTimeInterval(86_400), now: now), .soon)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: now.addingTimeInterval(3 * 86_400), now: now), .soon)
+        XCTAssertEqual(GGSigningExpiryBand.value(expiry: now.addingTimeInterval(3 * 86_400 + 1), now: now), .healthy)
+    }
+
+    func testOriginalSurvivesReviewCancelCommitAndExport() throws {
+        let bytes = try SigningFixture.ipa(signed: true, profile: true, nested: true)
+        let source = try self.file(bytes, name: "input.ipa")
+        let store = try self.store()
+        let cancelledReview = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        XCTAssertTrue(try store.load().isEmpty)
+        try store.discard(cancelledReview)
+        XCTAssertTrue(try store.load().isEmpty)
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        XCTAssertEqual(pending.application.bundles.count, 3)
+        XCTAssertEqual(pending.application.signature, .unknown)
+        XCTAssertEqual(pending.application.installation, .unknown)
+        XCTAssertEqual(pending.application.displayStatus(now: Date()), .unknown)
+        XCTAssertNil(pending.application.lastSignedAt)
+        try store.commit(pending, cancellation: GGSigningCancellation())
+        XCTAssertEqual(try store.load(), [pending.application])
+        let exported = try store.createExport(id: pending.application.id, cancellation: GGSigningCancellation())
+        XCTAssertEqual(try Data(contentsOf: exported), bytes)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        try store.discardExport(exported)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exported.path))
+        try store.remove(id: pending.application.id)
+        XCTAssertTrue(try store.load().isEmpty)
+    }
+
+    func testImporterDoesNotInventSignatureForUnsignedCode() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "unsigned.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        XCTAssertEqual(pending.application.signature, .unsigned)
+        XCTAssertEqual(pending.application.displayStatus(now: Date()), .unsigned)
+        try store.discard(pending)
+    }
+
+    func testAllArchiveResourcesAreChecksummedNotJustInfoPlist() throws {
+        var bytes = try SigningFixture.ipa(extra: [("Payload/A.app/resource.txt", Data("original".utf8))])
+        let target = Data("original".utf8)
+        let range = try XCTUnwrap(bytes.range(of: target))
+        bytes[range.lowerBound] ^= 0xff
+        let store = try self.store()
+        let source = try self.file(bytes, name: "corrupt.ipa")
+        XCTAssertThrowsError(try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in }))
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    func testCancellationDuringAnalysisLeavesNoEntryOrStaging() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "cancel.ipa")
+        let cancellation = GGSigningCancellation()
+        XCTAssertThrowsError(try store.analyze(source: source, cancellation: cancellation, progress: { _ in cancellation.cancel() })) {
+            XCTAssertEqual($0 as? GGSigningError, .cancelled)
+        }
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    func testDuplicateImportDoesNotOverwriteVerifiedOriginal() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "same.ipa")
+        let first = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(first, cancellation: GGSigningCancellation())
+        let second = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        XCTAssertThrowsError(try store.commit(second, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .duplicateApplication)
+        }
+        XCTAssertEqual(try store.load(), [first.application])
+        try store.discard(second)
+    }
+
+    func testExportRejectsSameSizeTampering() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "app.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(pending, cancellation: GGSigningCancellation())
+        let original = store.root.appendingPathComponent("Applications/" + pending.application.id.uuidString + "/original.ipa")
+        var bytes = try Data(contentsOf: original)
+        bytes[0] ^= 0xff
+        try bytes.write(to: original)
+        let destination = self.scratch.appendingPathComponent("failed-hash-export.ipa")
+        XCTAssertThrowsError(try store.export(id: pending.application.id, destination: destination, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .corruptLibrary)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertEqual(try Data(contentsOf: original), bytes) // Failure removes only the returned copy.
+        XCTAssertThrowsError(try store.createExport(id: pending.application.id, cancellation: GGSigningCancellation()))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Exports"), includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    func testFailedExportExclusiveCreationPreservesExistingFileAndDanglingLink() throws {
+        let store = try self.store()
+        let bytes = try SigningFixture.ipa()
+        let source = try self.file(bytes, name: "export-ownership-source.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(pending, cancellation: GGSigningCancellation())
+        let metadataURL = store.root.appendingPathComponent("Applications/" + pending.application.id.uuidString + "/metadata.json")
+        let metadata = try Data(contentsOf: metadataURL)
+        let existingBytes = Data([9, 8, 7])
+        let existing = try self.file(existingBytes, name: "existing-export.ipa")
+        XCTAssertThrowsError(try store.export(id: pending.application.id, destination: existing, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .storage)
+        }
+        XCTAssertEqual(try Data(contentsOf: existing), existingBytes)
+        for dangling in [false, true] {
+            let target = self.scratch.appendingPathComponent(UUID().uuidString + ".target")
+            if !dangling { try existingBytes.write(to: target) }
+            let destination = self.scratch.appendingPathComponent(UUID().uuidString + ".ipa")
+            try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: target)
+            XCTAssertThrowsError(try store.export(id: pending.application.id, destination: destination, cancellation: GGSigningCancellation())) {
+                XCTAssertEqual($0 as? GGSigningError, .storage)
+            }
+            // The dangling case reaches copy()/O_EXCL: failed creation must not delete the link.
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: destination.path), target.path)
+            if dangling { XCTAssertFalse(FileManager.default.fileExists(atPath: target.path)) }
+            else { XCTAssertEqual(try Data(contentsOf: target), existingBytes) }
+        }
+        XCTAssertEqual(try store.load(), [pending.application])
+        XCTAssertEqual(try Data(contentsOf: metadataURL), metadata)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        let exported = try store.createExport(id: pending.application.id, cancellation: GGSigningCancellation())
+        XCTAssertEqual(try Data(contentsOf: exported), bytes)
+        try store.discardExport(exported)
+    }
+
+    func testCopySpaceExactBoundaryZeroAndOverflow() throws {
+        let accepted: [(UInt64, UInt64, UInt64, UInt64)] = [
+            (0, 0, 0, 0), (2, 3, 4, 9), (2, 3, 4, 10),
+            (UInt64.max, 0, 0, UInt64.max), (0, UInt64.max, 0, UInt64.max),
+            (0, 0, UInt64.max, UInt64.max), (UInt64.max - 2, 1, 1, UInt64.max)
+        ]
+        for (archive, analysis, reserve, free) in accepted {
+            XCTAssertNoThrow(try GGSigningStorage.requireCopySpace(archiveBytes: archive, analysisBytes: analysis, reserveBytes: reserve, freeBytes: free))
+        }
+        let rejected: [(UInt64, UInt64, UInt64, UInt64)] = [
+            (2, 3, 4, 8), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0),
+            (UInt64.max, 1, 0, UInt64.max), (UInt64.max, 0, 1, UInt64.max),
+            (0, UInt64.max, 1, UInt64.max), (1, 1, UInt64.max, UInt64.max),
+            (UInt64.max, UInt64.max, UInt64.max, UInt64.max)
+        ]
+        for (archive, analysis, reserve, free) in rejected {
+            XCTAssertThrowsError(try GGSigningStorage.requireCopySpace(archiveBytes: archive, analysisBytes: analysis, reserveBytes: reserve, freeBytes: free)) {
+                XCTAssertEqual($0 as? GGSigningError, .insufficientSpace)
+            }
+        }
+    }
+
+    func testOverflowingCopyReserveFailsBeforeWritingAndPreservesLibrary() throws {
+        let store = try self.store()
+        let bytes = try SigningFixture.ipa()
+        let source = try self.file(bytes, name: "space-source.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(pending, cancellation: GGSigningCancellation())
+        var limits = store.limits
+        limits.reserveBytes = UInt64.max
+        let failing = GGSigningStorage(root: store.root, limits: limits)
+        var progressCalls = 0
+        XCTAssertThrowsError(try failing.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in progressCalls += 1 })) {
+            XCTAssertEqual($0 as? GGSigningError, .insufficientSpace)
+        }
+        XCTAssertEqual(progressCalls, 0)
+        let destination = self.scratch.appendingPathComponent("space-export.ipa")
+        XCTAssertThrowsError(try failing.export(id: pending.application.id, destination: destination, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .insufficientSpace)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+        XCTAssertEqual(try store.load(), [pending.application])
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("Applications/" + pending.application.id.uuidString + "/original.ipa")), bytes)
+    }
+
+    func testImportRejectsRegularAndDanglingSourceSymlinksBeforeCopy() throws {
+        let store = try self.store()
+        let bytes = try SigningFixture.ipa()
+        for dangling in [false, true] {
+            let target = self.scratch.appendingPathComponent(UUID().uuidString + ".target")
+            if !dangling { try bytes.write(to: target) }
+            let source = self.scratch.appendingPathComponent(UUID().uuidString + ".ipa")
+            try FileManager.default.createSymbolicLink(at: source, withDestinationURL: target)
+            var progressCalls = 0
+            XCTAssertThrowsError(try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in progressCalls += 1 })) {
+                XCTAssertEqual($0 as? GGSigningError, .invalidArchive)
+            }
+            XCTAssertEqual(progressCalls, 0)
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: source.path), target.path)
+            if dangling { XCTAssertFalse(FileManager.default.fileExists(atPath: target.path)) }
+            else { XCTAssertEqual(try Data(contentsOf: target), bytes) }
+            XCTAssertTrue(try store.load().isEmpty)
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+        }
+    }
+
+    func testCorruptLibraryIsNotSilentlyReset() throws {
+        let store = try self.store()
+        let directory = store.root.appendingPathComponent("Applications/" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let metadata = directory.appendingPathComponent("metadata.json")
+        try Data("not json".utf8).write(to: metadata)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: metadata.path))
+    }
+
+    func testStartupRecoversOnlyAbandonedWork() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "app.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.prepare()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.directory.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    func testCancellationImmediatelyBeforeRenameDoesNotCommit() throws {
+        let cancellation = GGSigningCancellation()
+        var renameBoundaryCalls = 0
+        let store = try self.store(beforeCommitRename: {
+            renameBoundaryCalls += 1
+            cancellation.cancel()
+        })
+        let bytes = try SigningFixture.ipa()
+        let source = try self.file(bytes, name: "rename-cancel.ipa")
+        let pending = try store.analyze(source: source, cancellation: cancellation, progress: { _ in })
+        XCTAssertThrowsError(try store.commit(pending, cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningError, .cancelled)
+        }
+        XCTAssertEqual(renameBoundaryCalls, 1)
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: pending.directory.appendingPathComponent("original.ipa")), bytes)
+        try store.discard(pending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.directory.path))
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
+    func testCommittedRemovalSurvivesCleanupFailureAndRecoveryPreservesOtherEntry() throws {
+        var failCleanup = true
+        var cleanupAttempts: [URL] = []
+        let store = try self.store(removeStagingItem: { url in
+            cleanupAttempts.append(url)
+            if failCleanup { throw GGSigningError.storage }
+            try FileManager.default.removeItem(at: url)
+        })
+        let firstBytes = try SigningFixture.ipa()
+        let secondBytes = try SigningFixture.ipa(extra: [("Payload/A.app/other", Data([1]))])
+        let firstSource = try self.file(firstBytes, name: "remove-first.ipa")
+        let secondSource = try self.file(secondBytes, name: "keep-second.ipa")
+        let first = try store.analyze(source: firstSource, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(first, cancellation: GGSigningCancellation())
+        let second = try store.analyze(source: secondSource, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(second, cancellation: GGSigningCancellation())
+        XCTAssertNoThrow(try store.remove(id: first.application.id))
+        XCTAssertEqual(try store.load(), [second.application])
+        XCTAssertEqual(cleanupAttempts.count, 1)
+        let trash = try XCTUnwrap(cleanupAttempts.first)
+        XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("original.ipa")), firstBytes)
+        XCTAssertThrowsError(try store.prepare()) // A failed recovery is not silently called ready.
+        XCTAssertEqual(try store.load(), [second.application])
+        failCleanup = false
+        try store.prepare()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: trash.path))
+        XCTAssertEqual(try store.load(), [second.application])
+        let export = try store.createExport(id: second.application.id, cancellation: GGSigningCancellation())
+        XCTAssertEqual(try Data(contentsOf: export), secondBytes)
+        try store.discardExport(export)
+        XCTAssertEqual(try Data(contentsOf: firstSource), firstBytes)
+        XCTAssertEqual(try Data(contentsOf: secondSource), secondBytes)
+    }
+
+    func testRecoveryPreflightsUnknownNamesBeforeDeletingOwnedWork() throws {
+        var removed: [URL] = []
+        let store = try self.store(removeStagingItem: { url in
+            removed.append(url)
+            try FileManager.default.removeItem(at: url)
+        })
+        let source = try self.file(try SigningFixture.ipa(), name: "abandoned.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        let unknown = store.root.appendingPathComponent("Exports/not-our-work")
+        try Data([7]).write(to: unknown)
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertTrue(removed.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pending.directory.path))
+        XCTAssertEqual(try Data(contentsOf: unknown), Data([7]))
+        try FileManager.default.removeItem(at: unknown)
+        try store.prepare()
+        XCTAssertEqual(removed, [pending.directory])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    func testRecoveryRejectsUUIDFileWithoutDeletingIt() throws {
+        let store = try self.store()
+        let unknown = store.root.appendingPathComponent("Staging/" + UUID().uuidString)
+        try Data([8]).write(to: unknown)
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertEqual(try Data(contentsOf: unknown), Data([8]))
+    }
+
+    func testStagingSymlinkCannotBeCommittedDiscardedOrRecovered() throws {
+        let store = try self.store()
+        let bytes = try SigningFixture.ipa()
+        let source = try self.file(bytes, name: "symlink-source.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        let outside = self.scratch.appendingPathComponent("outside-staging", isDirectory: true)
+        try FileManager.default.moveItem(at: pending.directory, to: outside)
+        try FileManager.default.createSymbolicLink(at: pending.directory, withDestinationURL: outside)
+        XCTAssertThrowsError(try store.commit(pending, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .corruptLibrary)
+        }
+        XCTAssertThrowsError(try store.discard(pending)) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("original.ipa")), bytes)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
+    func testForgedPendingOutsideStagingCannotBeMovedOrDeleted() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "forged-source.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        let forged = GGSigningStorage.Pending(directory: self.scratch, application: pending.application)
+        XCTAssertThrowsError(try store.commit(forged, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .storage)
+        }
+        XCTAssertThrowsError(try store.discard(forged)) { XCTAssertEqual($0 as? GGSigningError, .storage) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertTrue(try store.load().isEmpty)
+        try store.discard(pending)
+    }
+
+    func testDanglingStagingAndExportDirectoriesAreRejectedNotSilentlyDiscarded() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "dangling-cleanup.ipa")
+        let committed = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(committed, cancellation: GGSigningCancellation())
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        let export = try store.createExport(id: committed.application.id, cancellation: GGSigningCancellation())
+        let exportDirectory = export.deletingLastPathComponent()
+        for directory in [pending.directory, exportDirectory] {
+            let saved = self.scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.moveItem(at: directory, to: saved)
+            let missing = self.scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: directory, withDestinationURL: missing)
+            if directory == pending.directory {
+                XCTAssertThrowsError(try store.discard(pending)) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+            } else {
+                XCTAssertThrowsError(try store.discardExport(export)) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+            }
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: directory.path), missing.path)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+        }
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertEqual(try store.load(), [committed.application])
+    }
+
+    func testReplacedLibraryRootIsRejectedBeforeReadWriteOrCleanup() throws {
+        let store = try self.store()
+        let bytes = try SigningFixture.ipa()
+        let source = try self.file(bytes, name: "root-link-source.ipa")
+        let committed = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        try store.commit(committed, cancellation: GGSigningCancellation())
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        let export = try store.createExport(id: committed.application.id, cancellation: GGSigningCancellation())
+        let outside = self.scratch.appendingPathComponent("moved-library", isDirectory: true)
+        try FileManager.default.moveItem(at: store.root, to: outside)
+        try FileManager.default.createSymbolicLink(at: store.root, withDestinationURL: outside)
+        let destination = self.scratch.appendingPathComponent("root-link-export.ipa")
+        let actions: [() throws -> Void] = [
+            { _ = try store.load() },
+            { _ = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in }) },
+            { try store.commit(pending, cancellation: GGSigningCancellation()) },
+            { try store.discard(pending) },
+            { try store.remove(id: committed.application.id) },
+            { _ = try store.createExport(id: committed.application.id, cancellation: GGSigningCancellation()) },
+            { try store.export(id: committed.application.id, destination: destination, cancellation: GGSigningCancellation()) },
+            { try store.discardExport(export) }
+        ]
+        for action in actions {
+            XCTAssertThrowsError(try action()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        }
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .storage) }
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: store.root.path), outside.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("Applications/" + committed.application.id.uuidString + "/original.ipa")), bytes)
+        XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("Staging/" + pending.application.id.uuidString + "/original.ipa")), bytes)
+        XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("Exports/" + export.deletingLastPathComponent().lastPathComponent + "/Original.ipa")), bytes)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
+    func testPreparedDirectoriesEnforcePrivatePermissionsOnExistingPaths() throws {
+        let store = try self.store()
+        let directories = [store.root] + ["Applications", "Staging", "Exports"].map { store.root.appendingPathComponent($0) }
+        for directory in directories { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+        try store.prepare()
+        for directory in directories {
+            let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+            XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+    }
+
+    func testStagedMetadataMismatchIsRejectedBeforeRename() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "changed-metadata.ipa")
+        let pending = try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })
+        var metadata = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: pending.directory.appendingPathComponent("metadata.json"))) as? [String: Any])
+        metadata["originalFilename"] = "changed-without-review.ipa"
+        try JSONSerialization.data(withJSONObject: metadata).write(to: pending.directory.appendingPathComponent("metadata.json"))
+        XCTAssertThrowsError(try store.commit(pending, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningError, .corruptLibrary)
+        }
+        XCTAssertTrue(try store.load().isEmpty)
+        try store.discard(pending)
+    }
+
+    func testExportDirectorySymlinkCannotBeDeletedByCallbackOrRecovery() throws {
+        let store = try self.store()
+        let outside = self.scratch.appendingPathComponent("outside-export", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let original = outside.appendingPathComponent("Original.ipa")
+        try Data([9]).write(to: original)
+        let link = store.root.appendingPathComponent("Exports/" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        XCTAssertThrowsError(try store.discardExport(link.appendingPathComponent("Original.ipa"))) {
+            XCTAssertEqual($0 as? GGSigningError, .corruptLibrary)
+        }
+        XCTAssertThrowsError(try store.prepare()) { XCTAssertEqual($0 as? GGSigningError, .corruptLibrary) }
+        XCTAssertEqual(try Data(contentsOf: original), Data([9]))
+    }
+
+    func testRejectsTwoPayloadApplicationsAndMissingExecutable() throws {
+        let store = try self.store()
+        let extra = [("Payload/B.app/Info.plist", try SigningFixture.info("test.b", executable: "B")),
+                     ("Payload/B.app/B", SigningFixture.macho())]
+        let source = try self.file(try SigningFixture.ipa(extra: extra), name: "two.ipa")
+        XCTAssertThrowsError(try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in }))
+        let missing = try self.file(SigningFixture.zip([("Payload/A.app/Info.plist", try SigningFixture.info("test.a", executable: "A"))]), name: "missing.ipa")
+        XCTAssertThrowsError(try store.analyze(source: missing, cancellation: GGSigningCancellation(), progress: { _ in }))
+    }
+
+    func testCompressedZIPUsesRealDecompressorAndChecksums() throws {
+        let url = scratch.appendingPathComponent("compressed.ipa")
+        let archive = try Archive(url: url, accessMode: .create)
+        let resources = [("Payload/A.app/Info.plist", try SigningFixture.info("test.a", executable: "A")),
+                         ("Payload/A.app/A", SigningFixture.macho()),
+                         ("Payload/A.app/resource", Data(repeating: 65, count: 200_000))]
+        for (path, data) in resources {
+            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(data.count), compressionMethod: .deflate) { position, size in
+                return data.subdata(in: Int(position)..<min(data.count, Int(position) + size))
+            }
+        }
+        let store = try self.store()
+        let pending = try store.analyze(source: url, cancellation: GGSigningCancellation(), progress: { _ in })
+        XCTAssertEqual(pending.application.mainBundle?.bundleIdentifier, "test.a")
+        try store.discard(pending)
+    }
+
+    func testDeflateAcceptsCompleteStreamsIncludingEmptyAndFullInputChunk() throws {
+        // RFC 1951 final stored block containing ABC, and a final empty fixed block.
+        let block = Data([0x01, 0x03, 0x00, 0xfc, 0xff, 65, 66, 67])
+        XCTAssertEqual(try self.decompress(block, bufferSize: block.count), Data("ABC".utf8))
+        XCTAssertEqual(try self.decompress(Data([0x03, 0x00]), bufferSize: 16), Data())
+    }
+
+    func testDeflateRejectsEOFWithoutSpinningAndRejectsTrailingPayload() {
+        let complete = Data([0x01, 0x03, 0x00, 0xfc, 0xff, 65, 66, 67])
+        let nonFinal = Data([0x00, 0x03, 0x00, 0xfc, 0xff, 65, 66, 67])
+        for input in [Data(), Data(complete.dropLast()), nonFinal, complete + Data([0xff])] {
+            XCTAssertThrowsError(try self.decompress(input, bufferSize: 16)) { error in
+                // Keep a regressed dependency from hanging the test process; reaching this
+                // fixture-only safety net is a failure, not proof of parser rejection.
+                XCTAssertFalse(error is SigningFixtureError, "Decompressor failed to terminate on malformed input")
+            }
+        }
+    }
+
+    func testMetadataBudgetFailureLeavesNoCommittedOrStagedEntry() throws {
+        var limits = GGSigningArchiveLimits()
+        limits.entryBytes = 1_024 * 1_024
+        limits.reserveBytes = 0
+        limits.metadataBytes = 512
+        let store = GGSigningStorage(root: self.scratch.appendingPathComponent("SmallMetadataLibrary"), limits: limits)
+        try store.prepare()
+        let source = try self.file(try SigningFixture.ipa(), name: String(repeating: "a", count: 200) + ".ipa")
+        XCTAssertThrowsError(try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })) {
+            XCTAssertEqual($0 as? GGSigningError, .archiveLimit)
+        }
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    func testAggregateMetadataBudgetUsesOverflowSafeReservations() throws {
+        let budget = GGSigningMetadataBudget(bytes: 3)
+        try budget.reserve(2)
+        XCTAssertThrowsError(try budget.reserve(UInt64.max)) { XCTAssertEqual($0 as? GGSigningError, .archiveLimit) }
+        try budget.reserve(1)
+        try budget.reserve(0)
+        XCTAssertThrowsError(try budget.reserve(1)) { XCTAssertEqual($0 as? GGSigningError, .archiveLimit) }
+    }
+
+    func testNestedPlistsShareOneInventoryBudgetAndFailureCleansStaging() throws {
+        var limits = GGSigningArchiveLimits()
+        limits.entryBytes = 1_024 * 1_024
+        limits.reserveBytes = 0
+        // Each plist fits; the second nested bundle must exhaust the shared budget.
+        limits.inventoryBytes = UInt64(try SigningFixture.info("test.a", executable: "A").count)
+        let store = GGSigningStorage(root: self.scratch.appendingPathComponent("SmallInventoryLibrary"), limits: limits)
+        try store.prepare()
+        let source = try self.file(try SigningFixture.ipa(nested: true), name: "nested.ipa")
+        XCTAssertThrowsError(try store.analyze(source: source, cancellation: GGSigningCancellation(), progress: { _ in })) {
+            XCTAssertEqual($0 as? GGSigningError, .archiveLimit)
+        }
+        XCTAssertTrue(try store.load().isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    func testMachOSignaturesShareTheImportInventoryBudget() throws {
+        let data = SigningFixture.macho(signed: true)
+        let url = try self.file(data, name: "budget.macho")
+        // 16 bytes of commands and the complete signature blob, excluding the header.
+        let budget = GGSigningMetadataBudget(bytes: UInt64(data.count - 32))
+        XCTAssertEqual(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation(), metadataBudget: budget).count, 1)
+        XCTAssertThrowsError(try GGSigningMachOParser.parse(url: url, cancellation: GGSigningCancellation(), metadataBudget: budget)) {
+            XCTAssertEqual($0 as? GGSigningError, .archiveLimit)
+        }
+    }
+
+    private func decompress(_ input: Data, bufferSize: Int) throws -> Data {
+        var result = Data()
+        var calls = 0
+        _ = try Data.decompress(size: Int64(input.count), bufferSize: bufferSize, skipCRC32: false, provider: { position, count in
+            calls += 1
+            guard calls <= 64 else { throw SigningFixtureError.stalled }
+            return input.subdata(in: Int(position)..<(Int(position) + count))
+        }, consumer: { chunk in
+            calls += 1
+            guard calls <= 64 else { throw SigningFixtureError.stalled }
+            result.append(chunk)
+        })
+        return result
+    }
+
+    private func file(_ data: Data, name: String) throws -> URL {
+        let url = self.scratch.appendingPathComponent(name)
+        try data.write(to: url)
+        return url
+    }
+
+    private func preflight(_ data: Data, limits: GGSigningArchiveLimits = GGSigningArchiveLimits()) throws -> [GGSigningZIPEntry] {
+        return try GGSigningZIPPreflight.read(url: self.file(data, name: "archive.zip"), limits: limits, cancellation: GGSigningCancellation())
+    }
+
+    private func store(removeStagingItem: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+                       beforeCommitRename: @escaping () -> Void = {}) throws -> GGSigningStorage {
+        var limits = GGSigningArchiveLimits()
+        limits.entryBytes = 1_024 * 1_024
+        limits.reserveBytes = 0
+        let store = GGSigningStorage(root: self.scratch.appendingPathComponent("Library-" + UUID().uuidString), limits: limits,
+                                     removeStagingItem: removeStagingItem, beforeCommitRename: beforeCommitRename)
+        try store.prepare()
+        return store
+    }
+
+    private func index(_ path: String) -> GGSigningZIPEntry {
+        return GGSigningZIPEntry(path: path, directory: false, compressedBytes: 0, expandedBytes: 0, crc32: 0, localOffset: 0, endOffset: 0)
+    }
+}
+
+private enum SigningFixtureError: Error { case stalled }
+
+// Synthetic, non-installable fixtures. No real credentials, certificates, app binaries or UDIDs.
+enum SigningFixture {
+    static func info(_ id: String, executable: String) throws -> Data {
+        return try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": id, "CFBundleExecutable": executable,
+            "CFBundleName": executable, "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0"], format: .binary, options: 0)
+    }
+
+    static func ipa(signed: Bool = false, profile: Bool = false, nested: Bool = false, extra: [(String, Data)] = []) throws -> Data {
+        var items = [("Payload/A.app/Info.plist", try self.info("test.a", executable: "A")), ("Payload/A.app/A", self.macho(signed: signed))]
+        if profile { items.append(("Payload/A.app/embedded.mobileprovision", self.profile())) }
+        if nested {
+            items += [("Payload/A.app/PlugIns/E.appex/Info.plist", try self.info("test.a.e", executable: "E")),
+                      ("Payload/A.app/PlugIns/E.appex/E", self.macho(signed: signed)),
+                      ("Payload/A.app/Frameworks/F.framework/Info.plist", try self.info("test.f", executable: "F")),
+                      ("Payload/A.app/Frameworks/F.framework/F", self.macho(signed: signed))]
+        }
+        return self.zip(items + extra)
+    }
+
+    static func macho(signed: Bool = false, cpu: UInt32 = 0x0100000c) -> Data {
+        var data = Data(repeating: 0, count: signed ? 48 : 32)
+        data.put32(0, 0xfeedfacf)
+        data.put32(4, cpu)
+        data.put32(12, 2)
+        if signed {
+            let entitlements = try! PropertyListSerialization.data(fromPropertyList: ["application-identifier": "OLDPREFIX.test.a"], format: .xml, options: 0)
+            var blob = Data(repeating: 0, count: 28 + 44 + 8)
+            blob.putBE32(0, 0xfade0cc0)
+            blob.putBE32(8, 2)
+            blob.putBE32(12, 0)
+            blob.putBE32(16, 28)
+            blob.putBE32(20, 5)
+            blob.putBE32(24, 72)
+            blob.putBE32(28, 0xfade0c02)
+            blob.putBE32(32, 44)
+            blob.putBE32(72, 0xfade7171)
+            blob.putBE32(76, UInt32(8 + entitlements.count))
+            blob.append(entitlements)
+            blob.putBE32(4, UInt32(blob.count))
+            data.put32(16, 1)
+            data.put32(20, 16)
+            data.put32(32, 0x1d)
+            data.put32(36, 16)
+            data.put32(40, 48)
+            data.put32(44, UInt32(blob.count))
+            data.append(blob)
+        }
+        return data
+    }
+
+    static func encryptedMachO() -> Data {
+        var data = self.macho()
+        data.put32(16, 1)
+        data.put32(20, 24)
+        var command = Data(repeating: 0, count: 24)
+        command.put32(0, 0x2c)
+        command.put32(4, 24)
+        command.put32(16, 1)
+        data.append(command)
+        return data
+    }
+
+    static func profile(expiry: Date = Date(timeIntervalSince1970: 2_000_000_000)) -> Data {
+        let plist = try! PropertyListSerialization.data(fromPropertyList: [
+            "UUID": "SYNTHETIC-PROFILE", "Name": "Untrusted test profile", "TeamIdentifier": ["TESTTEAM"],
+            "ApplicationIdentifierPrefix": ["OLDPREFIX"], "CreationDate": Date(timeIntervalSince1970: 100),
+            "ExpirationDate": expiry, "DeveloperCertificates": [Data([1, 2, 3])],
+            "Entitlements": ["application-identifier": "OLDPREFIX.test.a"]
+        ], format: .xml, options: 0)
+        let oidBase = Data([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07])
+        let encapsulated = self.der(0x30, self.der(0x06, oidBase + Data([1])) + self.der(0xa0, self.der(0x04, plist)))
+        let signed = self.der(0x30, self.der(0x02, Data([1])) + self.der(0x31, Data()) + encapsulated + self.der(0x31, Data()))
+        return self.der(0x30, self.der(0x06, oidBase + Data([2])) + self.der(0xa0, signed))
+    }
+
+    private static func der(_ tag: UInt8, _ payload: Data) -> Data {
+        var data = Data([tag])
+        if payload.count < 128 { data.append(UInt8(payload.count)) }
+        else {
+            var length = payload.count
+            var bytes: [UInt8] = []
+            while length > 0 { bytes.insert(UInt8(length & 255), at: 0); length >>= 8 }
+            data.append(UInt8(0x80 | bytes.count))
+            data.append(contentsOf: bytes)
+        }
+        return data + payload
+    }
+
+    static func zip(_ items: [(String, Data)], descriptor: Bool = false) -> Data {
+        var data = Data()
+        var central = Data()
+        for (path, content) in items {
+            let name = Data(path.utf8)
+            let offset = UInt32(data.count)
+            let crc = self.crc(content)
+            let flags: UInt16 = descriptor ? 0x808 : 0x800
+            var local = Data(repeating: 0, count: 30)
+            local.put32(0, 0x04034b50)
+            local.put16(4, 20)
+            local.put16(6, flags)
+            local.put16(26, UInt16(name.count))
+            if !descriptor {
+                local.put32(14, crc)
+                local.put32(18, UInt32(content.count))
+                local.put32(22, UInt32(content.count))
+            }
+            data += local + name + content
+            if descriptor {
+                var trailing = Data(repeating: 0, count: 16)
+                trailing.put32(0, 0x08074b50)
+                trailing.put32(4, crc)
+                trailing.put32(8, UInt32(content.count))
+                trailing.put32(12, UInt32(content.count))
+                data += trailing
+            }
+            var header = Data(repeating: 0, count: 46)
+            header.put32(0, 0x02014b50)
+            header.put16(4, 0x0314)
+            header.put16(6, 20)
+            header.put16(8, flags)
+            header.put32(16, crc)
+            header.put32(20, UInt32(content.count))
+            header.put32(24, UInt32(content.count))
+            header.put16(28, UInt16(name.count))
+            header.put32(38, UInt32(path.hasSuffix("/") ? 0x41c0 : 0x81a4) << 16)
+            header.put32(42, offset)
+            central += header + name
+        }
+        let offset = UInt32(data.count)
+        data += central
+        var end = Data(repeating: 0, count: 22)
+        end.put32(0, 0x06054b50)
+        end.put16(8, UInt16(items.count))
+        end.put16(10, UInt16(items.count))
+        end.put32(12, UInt32(central.count))
+        end.put32(16, offset)
+        return data + end
+    }
+
+    static func crc(_ data: Data) -> UInt32 {
+        var result: UInt32 = 0xffffffff
+        for byte in data {
+            result ^= UInt32(byte)
+            for _ in 0..<8 { result = (result >> 1) ^ (result & 1 == 1 ? 0xedb88320 : 0) }
+        }
+        return result ^ 0xffffffff
+    }
+}
+
+// Shared by synthetic archive/Mach-O fixtures in the core test target only.
+extension Data {
+    mutating func put16(_ i: Int, _ value: UInt16) {
+        self[i] = UInt8(truncatingIfNeeded: value)
+        self[i + 1] = UInt8(truncatingIfNeeded: value >> 8)
+    }
+    mutating func put32(_ i: Int, _ value: UInt32) {
+        self.put16(i, UInt16(truncatingIfNeeded: value))
+        self.put16(i + 2, UInt16(truncatingIfNeeded: value >> 16))
+    }
+    mutating func putBE32(_ i: Int, _ value: UInt32) { self.put32(i, value.byteSwapped) }
+}

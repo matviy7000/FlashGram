@@ -1,0 +1,117 @@
+import CryptoKit
+import Foundation
+import Security
+
+enum GGSigningLocalError: Error {
+    case missingMaterials, incompatibleMaterials, renewalMaterialsRequired, invalidProfile, invalidPackage
+}
+
+struct GGSigningLocalPlan {
+    let identity: GGSigningPreparedIdentity
+    let selections: [GGSigningBundleProfileSelection]
+    let context: GGSigningCompatibilityContext
+    let expiry: Date
+
+    static func select(application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]],
+                       deviceUDID: String, materialsRoot: URL, cancellation: GGSigningCancellation) throws -> Self {
+        try cancellation.check()
+        let certificates = GGSigningKeychain()
+        let profiles = GGSigningProfileStore(root: materialsRoot)
+        try profiles.prepare()
+        let now = Date()
+        let imported = try profiles.list().filter { $0.metadata.creationDate <= now && $0.metadata.expirationDate > now }
+        let available = try certificates.list().filter { ($0.notValidAfter ?? .distantFuture) > now }
+        guard !imported.isEmpty, !available.isEmpty else { throw GGSigningLocalError.missingMaterials }
+        let certificateIDs = Set(available.map(\.id))
+        var profileBytes = 0
+        let candidates = try imported.filter { !certificateIDs.isDisjoint(with: $0.metadata.developerCertificateSHA256) }.map { profile in
+            let data = try profiles.signingBytes(profile, cancellation: cancellation)
+            profileBytes += data.count
+            guard profileBytes <= 32 * 1024 * 1024 else { throw GGSigningCompatibilityError.limit }
+            return (profile, data)
+        }
+        let bundles = application.bundles.filter { $0.kind != .framework }
+        let requests = try bundles.map { bundle -> (GGSigningBundleMetadata, GGSigningEntitlements) in
+            let path = Data((bundle.path + "/" + bundle.executable).utf8)
+            guard let first = inspections[path]?.first else { throw GGSigningLocalError.invalidPackage }
+            return (bundle, try first.entitlements ?? GGSigningEntitlements(propertyList: [:]))
+        }
+
+        var best: (certificate: GGSigningCertificateInfo, selections: [GGSigningBundleProfileSelection],
+                   context: GGSigningCompatibilityContext, expiry: Date)?
+        var checks = 0
+        for info in available {
+            let matching = candidates.filter { $0.0.metadata.developerCertificateSHA256.contains(info.id) }
+            let contexts = Set(matching.flatMap { profile, _ in
+                profile.metadata.teamIdentifiers.flatMap { team in
+                    profile.metadata.applicationIdentifierPrefixes.map { ContextKey(team: team, prefix: $0) }
+                }
+            })
+            for key in contexts.sorted(by: { ($0.team, $0.prefix) < ($1.team, $1.prefix) }) {
+                try cancellation.check()
+                let context = GGSigningCompatibilityContext(teamIdentifier: key.team, applicationIdentifierPrefix: key.prefix,
+                    certificateSHA256: info.id, deviceUDID: deviceUDID, now: now)
+                var selections: [GGSigningBundleProfileSelection] = []
+                var expiry = info.notValidAfter ?? .distantFuture
+                for (bundle, requested) in requests {
+                    let eligible = try matching.compactMap { profile, data -> (GGSigningImportedProfile, Data)? in
+                        try cancellation.check()
+                        guard profile.metadata.teamIdentifiers.contains(key.team),
+                              profile.metadata.applicationIdentifierPrefixes.contains(key.prefix) else { return nil }
+                        checks += 1
+                        guard checks <= 8_192 else { throw GGSigningCompatibilityError.limit }
+                        let assessment = try GGSigningProfileCompatibility.assess(profileData: data, bundleIdentifier: bundle.bundleIdentifier,
+                                                                                 requested: requested, context: context)
+                        return assessment.isMetadataCompatible ? (profile, data) : nil
+                    }
+                    guard let chosen = eligible.max(by: { $0.0.metadata.expirationDate < $1.0.metadata.expirationDate }) else { break }
+                    selections.append(GGSigningBundleProfileSelection(bundlePath: bundle.path, profileData: chosen.1, requestedEntitlements: requested))
+                    expiry = min(expiry, chosen.0.metadata.expirationDate)
+                }
+                if selections.count == requests.count, !selections.isEmpty, expiry > (best?.expiry ?? .distantPast) {
+                    best = (info, selections, context, expiry)
+                }
+            }
+        }
+        guard let best else { throw GGSigningLocalError.incompatibleMaterials }
+        let importedIdentity = try certificates.read(id: best.certificate.id)
+        let leaf = SecCertificateCopyData(importedIdentity.certificate) as Data
+        let verified = try GGSigningAppleCertificateTrust.verifyCertificate(leaf, expectedTeam: best.context.teamIdentifier,
+                                                                           network: .allowed, cancellation: cancellation)
+        let assets = try GGSigningAppleTrustAssets.load(cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())
+        guard let intermediate = assets.intermediates.first(where: { Data(SHA256.hash(data: $0)) == verified.intermediateSHA256 }) else {
+            throw GGSigningLocalError.invalidProfile
+        }
+        let identity = GGSigningPreparedIdentity(certificate: importedIdentity.certificate, privateKey: importedIdentity.privateKey,
+                                                 chain: [leaf, intermediate], info: importedIdentity.info)
+        for bytes in Set(best.selections.map(\.profileData)) {
+            try self.authenticateProfile(bytes, cancellation: cancellation)
+        }
+        return Self(identity: identity, selections: best.selections, context: best.context, expiry: best.expiry)
+    }
+
+    private struct ContextKey: Hashable {
+        let team: String
+        let prefix: String
+    }
+
+    static func authenticateProfile(_ data: Data, cancellation: GGSigningCancellation) throws {
+        let signed = try GGSigningCMSBinding.verifyProvisioningContent(data, cancellation: cancellation)
+        var name: CFString?
+        guard SecCertificateCopyCommonName(signed.leaf, &name) == errSecSuccess,
+              name as String? == "Apple iPhone OS Provisioning Profile Signing" else { throw GGSigningLocalError.invalidProfile }
+        let assets = try GGSigningAppleTrustAssets.load(cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())
+        let anchors = assets.anchors.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        guard !anchors.isEmpty, anchors.count == assets.anchors.count else { throw GGSigningLocalError.invalidProfile }
+        let leafData = SecCertificateCopyData(signed.leaf) as Data
+        let chain = [signed.leaf] + signed.candidates.filter { SecCertificateCopyData($0) as Data != leafData }
+        var result: SecTrust?
+        guard SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateBasicX509(), &result) == errSecSuccess,
+              let trust = result,
+              SecTrustSetAnchorCertificates(trust, anchors as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else { throw GGSigningLocalError.invalidProfile }
+        try cancellation.check()
+    }
+}

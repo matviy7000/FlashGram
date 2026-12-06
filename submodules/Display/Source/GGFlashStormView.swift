@@ -1,0 +1,298 @@
+import GGCore
+import QuartzCore
+import UIKit
+
+public enum GGFlashStormStyle: Equatable {
+    case chat
+    case chatList
+    case profile
+    case call
+    case settings
+}
+
+public final class GGFlashStormView: UIView {
+    public static var isDesignEnabled: Bool { GGFlashState.shared.isDesignEnabled }
+    public static var isReverseFlash: Bool { GGFlashState.shared.isReverseFlash }
+    public static var currentVariant: GGFlashThemeVariant { GGFlashState.shared.variant }
+    public static var isAnimationsEnabled: Bool { GGFlashState.shared.isAnimationsEnabled }
+
+    private struct Bolt {
+        let bloom = CAShapeLayer()
+        let halo = CAShapeLayer()
+        let core = CAShapeLayer()
+
+        var layers: [CAShapeLayer] { [self.bloom, self.halo, self.core] }
+
+        func install(in parent: CALayer, widths: [CGFloat]) {
+            for (layer, width) in zip(self.layers, widths) {
+                layer.fillColor = nil
+                layer.lineJoin = .round
+                layer.lineCap = .round
+                layer.lineWidth = width
+                parent.addSublayer(layer)
+            }
+        }
+
+        func setColors(bloom: UIColor, halo: UIColor, core: UIColor) {
+            self.bloom.strokeColor = bloom.cgColor
+            self.halo.strokeColor = halo.cgColor
+            self.core.strokeColor = core.cgColor
+        }
+
+        func setPath(_ path: CGPath, in bounds: CGRect) {
+            for layer in self.layers {
+                layer.frame = bounds
+                layer.path = path
+            }
+        }
+    }
+
+    private struct SceneRandom {
+        var seed: UInt64
+
+        mutating func next() -> CGFloat {
+            self.seed = self.seed &* 2_862_933_555_777_941_757 &+ 3_037_000_493
+            return CGFloat((self.seed >> 40) & 0x00ff_ffff) / 16_777_215
+        }
+    }
+
+    private let style: GGFlashStormStyle
+    private let backdrop = CAGradientLayer()
+    private let clouds = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
+    private let farBuildings = CAShapeLayer()
+    private let nearBuildings = CAShapeLayer()
+    private let windows = [CAShapeLayer(), CAShapeLayer()]
+    private let embers = CAShapeLayer()
+    private let veinsLayer = CALayer()
+    private let strikeLayer = CALayer()
+    private let veins = Bolt()
+    private let flash = Bolt()
+    private var variant: GGFlashThemeVariant?
+    private var active = false
+    private var lightningFraction: Double = 0
+    private var animated = false
+    private var timer: Timer?
+
+    public init(style: GGFlashStormStyle) {
+        self.style = style
+        super.init(frame: .zero)
+        self.isUserInteractionEnabled = false
+        self.clipsToBounds = true
+        self.layer.addSublayer(self.backdrop)
+        self.backdrop.locations = [0, 0.62, 1]
+        for (index, cloud) in self.clouds.enumerated() {
+            cloud.type = .radial
+            cloud.locations = [0, 0.35, 1]
+            switch index {
+            case 0:
+                cloud.startPoint = CGPoint(x: 0.07, y: 0.34)
+                cloud.endPoint = CGPoint(x: 0.63, y: 0.62)
+            case 1:
+                cloud.startPoint = CGPoint(x: 0.85, y: 0.54)
+                cloud.endPoint = CGPoint(x: 0.30, y: 0.86)
+            default:
+                cloud.startPoint = CGPoint(x: 0.49, y: 0.80)
+                cloud.endPoint = CGPoint(x: 0.94, y: 0.42)
+            }
+            self.layer.addSublayer(cloud)
+        }
+        for layer in [self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
+            self.layer.addSublayer(layer)
+        }
+        self.veins.install(in: self.veinsLayer, widths: [5, 2.4, 0.8])
+        self.flash.install(in: self.strikeLayer, widths: [9, 3.2, 1.15])
+        self.strikeLayer.opacity = 0
+        self.isHidden = true
+
+        let notifications = NotificationCenter.default
+        notifications.addObserver(self, selector: #selector(self.updateAnimation), name: UIApplication.didBecomeActiveNotification, object: nil)
+        notifications.addObserver(self, selector: #selector(self.pauseAnimation), name: UIApplication.willResignActiveNotification, object: nil)
+        notifications.addObserver(self, selector: #selector(self.updateAnimation), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        notifications.addObserver(self, selector: #selector(self.updateAnimation), name: .NSProcessInfoPowerStateDidChange, object: nil)
+    }
+
+    public required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        self.timer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    public func configure(active: Bool, animate: Bool, isDark: Bool = true, variant: GGFlashThemeVariant? = nil,
+                          lightningFraction: Double? = nil, showsCity: Bool? = nil) {
+        let variant = variant ?? Self.currentVariant
+        let visible = active && isDark && variant != .off
+        let intensity = min(1, max(0, lightningFraction ?? GGFlashState.shared.stormLightningFraction))
+        let animate = visible && animate && intensity > 0
+        let changeAnimation = self.active != visible || self.animated != animate || self.variant != variant
+        let cityVisible = self.style != .call && (showsCity ?? GGFlashState.shared.showsCity)
+        self.lightningFraction = intensity
+        self.active = visible
+        self.animated = animate
+        self.isHidden = !visible
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if self.variant != variant {
+            self.variant = variant
+            self.applyColors(reverse: variant == .reverseFlash)
+        }
+        for layer in [self.farBuildings, self.nearBuildings] + self.windows {
+            layer.isHidden = !cityVisible
+        }
+        let baseOpacity: Double = self.style == .chatList ? 0.30 : self.style == .call ? 0.32 : 0.54
+        self.veinsLayer.opacity = Float(baseOpacity * intensity)
+        CATransaction.commit()
+        if changeAnimation { self.updateAnimation() }
+    }
+
+    private func applyColors(reverse: Bool) {
+        let backdrop: [UInt32] = reverse ? [0x312507, 0x100b06, 0x0b0806] : [0x430d15, 0x1b0509, 0x100305]
+        self.backdrop.colors = backdrop.map { UIColor(rgb: $0).cgColor }
+        let glow = UIColor(rgb: reverse ? 0xc89218 : 0x9e191d)
+        let warm = UIColor(rgb: reverse ? 0xe75a28 : 0xf24813)
+        self.clouds[0].colors = [glow.withAlphaComponent(0.52).cgColor, glow.withAlphaComponent(0.23).cgColor, UIColor.clear.cgColor]
+        self.clouds[1].colors = [warm.withAlphaComponent(0.26).cgColor, warm.withAlphaComponent(0.13).cgColor, UIColor.clear.cgColor]
+        self.clouds[2].colors = [glow.withAlphaComponent(0.66).cgColor, glow.withAlphaComponent(0.30).cgColor, UIColor.clear.cgColor]
+        self.farBuildings.fillColor = UIColor(rgb: reverse ? 0x271a10 : 0x2d0b10, alpha: 0.90).cgColor
+        self.nearBuildings.fillColor = UIColor(rgb: reverse ? 0x0c0907 : 0x0a0507).cgColor
+        self.windows[0].fillColor = UIColor(rgb: 0xf1ad42, alpha: 0.56).cgColor
+        self.windows[1].fillColor = UIColor(rgb: 0xcc3444, alpha: 0.64).cgColor
+        self.embers.fillColor = UIColor(rgb: reverse ? 0xffd99d : 0xffc492, alpha: 0.52).cgColor
+        let bloom = UIColor(rgb: reverse ? 0xea1938 : 0xfa3911, alpha: 0.30)
+        let halo = UIColor(rgb: reverse ? 0xff364e : 0xff6e1d, alpha: 0.81)
+        let core = UIColor(rgb: reverse ? 0xffb6bd : 0xffe2a2, alpha: 0.98)
+        self.veins.setColors(bloom: bloom, halo: halo, core: core)
+        self.flash.setColors(bloom: bloom, halo: halo, core: core)
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.updateAnimation()
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        guard self.backdrop.frame != self.bounds else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let surface = [self.backdrop, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings]
+        for layer in surface + self.clouds + self.windows { layer.frame = self.bounds }
+        let width = self.bounds.width
+        let height = self.bounds.height
+        let veins = CGMutablePath()
+        var random = SceneRandom(seed: 531)
+        self.drawBolt(into: veins, from: CGPoint(x: width * 0.28, y: 0), to: CGPoint(x: width * 0.90, y: height * 0.78), random: &random)
+        self.drawBolt(into: veins, from: CGPoint(x: width * 0.77, y: height * 0.03), to: CGPoint(x: width * 0.19, y: height * 0.92), random: &random)
+        self.veins.setPath(veins, in: self.bounds)
+        self.rebuildCityAndEmbers()
+        CATransaction.commit()
+        self.updateAnimation()
+    }
+
+    private func rebuildCityAndEmbers() {
+        let width = self.bounds.width
+        let height = self.bounds.height
+        guard width > 1, height > 1 else { return }
+        var random = SceneRandom(seed: 753)
+        let paths = [CGMutablePath(), CGMutablePath()]
+        let lights = [CGMutablePath(), CGMutablePath()]
+        for (depth, path) in paths.enumerated() {
+            let count = depth == 0 ? 13 : 11
+            let step = width / CGFloat(count)
+            for column in 0 ..< count {
+                let x = step * CGFloat(column) - step * random.next() * 0.23
+                let buildingWidth = step * (0.65 + random.next() * 0.45)
+                let buildingHeight = height * (0.05 + random.next() * (depth == 0 ? 0.16 : 0.12))
+                let top = height - buildingHeight
+                path.addRect(CGRect(x: x, y: top, width: buildingWidth, height: buildingHeight))
+                if random.next() > 0.47 {
+                    path.addRect(CGRect(x: x + buildingWidth * 0.19, y: top - 7, width: buildingWidth * 0.55, height: 7))
+                    if random.next() > 0.52 {
+                        path.addRect(CGRect(x: x + buildingWidth * 0.50, y: top - 17, width: 1.3, height: 10))
+                    }
+                }
+                guard depth == 1, buildingWidth > 13 else { continue }
+                for row in 0 ..< Int(buildingHeight / 10) {
+                    for window in 0 ..< max(1, Int(buildingWidth / 8) - 1) where random.next() > 0.72 {
+                        let light = lights[random.next() > 0.60 ? 1 : 0]
+                        light.addRect(CGRect(x: x + 5 + CGFloat(window) * 8, y: top + 5 + CGFloat(row) * 10, width: 2, height: 3))
+                    }
+                }
+            }
+        }
+        self.farBuildings.path = paths[0]
+        self.nearBuildings.path = paths[1]
+        for (layer, path) in zip(self.windows, lights) { layer.path = path }
+        let embers = CGMutablePath()
+        for _ in 0 ..< 46 {
+            let radius = random.next() * 1.10 + 0.38
+            embers.addEllipse(in: CGRect(x: random.next() * width, y: random.next() * height, width: radius * 2, height: radius * 2))
+        }
+        self.embers.path = embers
+    }
+
+    private func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, random: inout SceneRandom) {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let width = self.bounds.width
+        var position = start
+        path.move(to: position)
+        for index in 1 ... 16 {
+            let step = CGFloat(index) / 16
+            let wobble = (random.next() - 0.5) * width * 0.12 * sin(step * .pi)
+            position = CGPoint(x: start.x + dx * step + wobble, y: start.y + dy * step)
+            path.addLine(to: position)
+            if index == 3 || index == 7 || index == 11 {
+                let direction: CGFloat = index == 7 ? -1 : 1
+                for branch in 1 ... 4 {
+                    let distance = CGFloat(branch)
+                    let spread = 0.035 + 0.022 * random.next()
+                    path.addLine(to: CGPoint(x: position.x + direction * width * distance * spread,
+                                            y: position.y + dy * distance * 0.035))
+                }
+                path.move(to: position)
+            }
+        }
+    }
+
+    @objc private func pauseAnimation() {
+        self.timer?.invalidate()
+        self.timer = nil
+        self.strikeLayer.removeAllAnimations()
+    }
+
+    @objc private func updateAnimation() {
+        self.pauseAnimation()
+        guard self.active, self.animated, self.window != nil, !self.bounds.isEmpty,
+              UIApplication.shared.applicationState == .active, !UIAccessibility.isReduceMotionEnabled,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        let timer = Timer(timeInterval: self.style == .chatList ? 3.7 : 2.8, repeats: true) { [weak self] _ in
+            self?.strike()
+        }
+        timer.tolerance = 0.25
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func strike() {
+        guard self.lightningFraction > 0, Double.random(in: 0 ... 1) < self.lightningFraction else { return }
+        var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
+        let path = CGMutablePath()
+        let width = self.bounds.width
+        let height = self.bounds.height
+        let start = CGPoint(x: width * (0.16 + 0.68 * random.next()), y: height * 0.06 * random.next())
+        let end = CGPoint(x: width * (0.10 + 0.78 * random.next()), y: height * (0.65 + 0.32 * random.next()))
+        self.drawBolt(into: path, from: start, to: end, random: &random)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.flash.setPath(path, in: self.bounds)
+        CATransaction.commit()
+        let flicker = CAKeyframeAnimation(keyPath: "opacity")
+        let strength = self.lightningFraction * (self.style == .chatList ? 0.52 : 0.91)
+        flicker.values = [0, strength, strength * 0.22, strength * 0.60, 0]
+        flicker.keyTimes = [0, 0.10, 0.29, 0.47, 1]
+        flicker.duration = 0.58
+        self.strikeLayer.add(flicker, forKey: "lightning")
+    }
+}

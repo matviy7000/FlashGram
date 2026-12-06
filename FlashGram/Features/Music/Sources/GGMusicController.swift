@@ -1,0 +1,1492 @@
+import Foundation
+import UIKit
+import AsyncDisplayKit
+import Display
+import AccountContext
+import LocalizedPeerData
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import TelegramUIPreferences
+import UniversalMediaPlayer
+import UniformTypeIdentifiers
+import GGCore
+import GGHooks
+import GGAppearanceSettings
+import GGFeaturesShared
+
+private enum GGMusicRow: Equatable {
+    case action(String, String, Bool)
+    case playlist(GGMusicPlaylist)
+    case playlistGrid(GGMusicPlaylist, GGMusicPlaylist?)
+    case playlistHero(GGMusicPlaylist, Bool)
+    case track(GGMusicTrack, Bool?, Bool)
+}
+
+private struct GGMusicSection: Equatable {
+    let title: String
+    let footer: String
+    let rows: [GGMusicRow]
+}
+
+/// UIKit is hosted in Telegram's navigation/layout machinery. Lists never start downloads;
+/// every download path ends in a separate confirmation for the explicitly selected tracks.
+class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
+    let session: GGMusicSession
+    private let table: UITableView
+    private let storm = GGFlashStormView(style: .settings)
+    private var isVisible = false
+    fileprivate let search = UISearchBar()
+    private let panel = UIView()
+    private let playerTitle = UILabel()
+    private let playerArtist = UILabel()
+    private let miniArtwork = UIImageView()
+    private let miniArtworkRequest = MetaDisposable()
+    private var miniArtworkItem: GGMusicPlaybackItem?
+    private let openPlayerButton = UIButton(type: .system)
+    private let rhythm = GGMusicRhythmView(frame: .zero)
+    private let seek = UISlider()
+    private let rateButton = UIButton(type: .system)
+    private let lyricsButton = UIButton(type: .system)
+    private let equalizerButton = UIButton(type: .system)
+    private let sleepButton = UIButton(type: .system)
+    private let elapsed = UILabel()
+    private let remaining = UILabel()
+    private let controls = UIStackView()
+    private var buttons: [UIButton] = []
+    private var sections: [GGMusicSection] = []
+    private var appliedTheme: PresentationTheme?
+    private var appliedStyle: GGMusicThemeStyle?
+    private var layout: ContainerViewLayout?
+    private let subscriptions = DisposableSet()
+    fileprivate var musicAccent: UIColor {
+        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+        return GGMusicAppearance.current.accent(dark: dark)
+    }
+    private var currentTrack: GGMusicTrack? {
+        return (self.session.playerState?.item as? GGMusicPlaybackItem)?.track
+    }
+    var query = ""
+    var allowsPlayer: Bool { return true }
+    fileprivate var playerArtwork: UIView? { return nil }
+    fileprivate var isFullPlayer: Bool { return false }
+    fileprivate var usesLibraryLayout: Bool { return false }
+    var screenTitle: String { return GGStrings.Music.title }
+
+    init(session: GGMusicSession, tableStyle: UITableView.Style = .insetGrouped) {
+        self.session = session
+        self.table = UITableView(frame: .zero, style: tableStyle)
+        let data = session.context.sharedContext.currentPresentationData.with { $0 }
+        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
+        self.subscriptions.add((session.changes |> deliverOnMainQueue).start(next: { [weak self] _ in self?.refresh() }))
+        self.subscriptions.add((combineLatest(session.context.sharedContext.presentationData, GGLocalization.shared.languageCodeSignal)
+        |> deliverOnMainQueue).start(next: { [weak self] data, _ in
+            guard let self else { return }
+            self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)
+            self.refresh()
+        }))
+        self.subscriptions.add((GGAppearanceSnapshot.signal |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.refresh()
+        }))
+        self.subscriptions.add((combineLatest(GGMusicAppearance.style.signal, GGMusicAppearance.followsFlash.signal, GGMusicAppearance.layoutMode.signal)
+        |> deliverOnMainQueue).start(next: { [weak self] _, _, _ in self?.refresh() }))
+    }
+
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        self.displayNodeDidLoad()
+        self.table.dataSource = self
+        self.table.delegate = self
+        self.table.rowHeight = UITableView.automaticDimension
+        self.table.estimatedRowHeight = 64.0
+        self.table.keyboardDismissMode = .onDrag
+        self.table.contentInsetAdjustmentBehavior = .never
+        self.table.sectionHeaderTopPadding = 0
+        self.table.register(GGMusicPlaylistGridCell.self, forCellReuseIdentifier: "grid")
+        self.table.register(GGMusicPlaylistHeroCell.self, forCellReuseIdentifier: "hero")
+        self.table.register(GGMusicTrackCell.self, forCellReuseIdentifier: "track-artwork")
+        self.search.delegate = self
+        self.search.searchBarStyle = .minimal
+        self.playerTitle.font = UIFont.preferredFont(forTextStyle: self.isFullPlayer ? .title2 : .footnote)
+        self.playerTitle.adjustsFontForContentSizeCategory = true
+        self.playerTitle.numberOfLines = 2
+        self.playerArtist.font = .preferredFont(forTextStyle: .subheadline)
+        self.playerArtist.adjustsFontForContentSizeCategory = true
+        self.playerArtist.lineBreakMode = .byTruncatingTail
+        self.playerArtist.isHidden = !self.isFullPlayer
+        self.miniArtwork.contentMode = .scaleAspectFill
+        self.miniArtwork.clipsToBounds = true
+        self.miniArtwork.image = UIImage(systemName: "music.note")
+        self.miniArtwork.isHidden = self.isFullPlayer
+        for label in [self.elapsed, self.remaining] {
+            label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            label.isHidden = !self.isFullPlayer
+        }
+        self.remaining.textAlignment = .right
+        self.openPlayerButton.addTarget(self, action: #selector(self.openNowPlaying), for: .touchUpInside)
+        self.seek.addTarget(self, action: #selector(self.seekChanged), for: .touchUpInside)
+        self.seek.addTarget(self, action: #selector(self.seekChanged), for: .touchUpOutside)
+        self.seek.addTarget(self, action: #selector(self.seekPreviewChanged), for: .valueChanged)
+        self.rateButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        self.rateButton.addTarget(self, action: #selector(self.chooseRate), for: .touchUpInside)
+        self.lyricsButton.setImage(UIImage(systemName: "quote.bubble"), for: .normal)
+        self.lyricsButton.addTarget(self, action: #selector(self.showCurrentLyrics), for: .touchUpInside)
+        self.equalizerButton.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal)
+        self.equalizerButton.addTarget(self, action: #selector(self.chooseEqualizer), for: .touchUpInside)
+        self.sleepButton.addTarget(self, action: #selector(self.chooseSleepTimer), for: .touchUpInside)
+        self.sleepButton.isHidden = !self.isFullPlayer
+        self.controls.axis = .horizontal
+        self.controls.distribution = .fillEqually
+        for (index, image) in ["backward.end.fill", "play.fill", "forward.end.fill", "shuffle", "repeat"].enumerated() {
+            let button = UIButton(type: .system)
+            button.tag = index
+            button.setImage(UIImage(systemName: image), for: .normal)
+            button.addTarget(self, action: #selector(self.playerAction(_:)), for: .touchUpInside)
+            self.controls.addArrangedSubview(button)
+            self.buttons.append(button)
+        }
+        self.storm.alpha = 0.20
+        self.displayNode.view.addSubview(self.storm)
+        self.displayNode.view.addSubview(self.search)
+        self.displayNode.view.addSubview(self.table)
+        self.displayNode.view.addSubview(self.panel)
+        if let artwork = self.playerArtwork {
+            self.displayNode.view.addSubview(artwork)
+            self.search.isHidden = true
+            self.table.isHidden = true
+        }
+        self.panel.addSubview(self.playerTitle)
+        self.panel.addSubview(self.playerArtist)
+        self.panel.addSubview(self.miniArtwork)
+        self.panel.addSubview(self.elapsed)
+        self.panel.addSubview(self.remaining)
+        self.panel.addSubview(self.rhythm)
+        if !self.isFullPlayer { self.panel.addSubview(self.openPlayerButton) }
+        self.panel.addSubview(self.seek)
+        self.panel.addSubview(self.rateButton)
+        self.panel.addSubview(self.lyricsButton)
+        self.panel.addSubview(self.equalizerButton)
+        self.panel.addSubview(self.sleepButton)
+        self.panel.addSubview(self.controls)
+        self.refresh()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        self.isVisible = true
+        self.refresh()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.isVisible = false
+        self.storm.configure(active: false, animate: false)
+        self.rhythm.stop()
+    }
+
+    fileprivate func makeSections() -> [GGMusicSection] { return [] }
+    fileprivate func select(_ row: GGMusicRow) {}
+    fileprivate func playlistControl(_ action: String) {}
+    fileprivate func trackOptions(_ track: GGMusicTrack) {}
+
+    func matches(_ text: String) -> Bool {
+        return self.query.isEmpty || text.localizedCaseInsensitiveContains(self.query)
+    }
+
+    func refresh() {
+        self.title = self.screenTitle
+        guard self.isNodeLoaded else { return }
+        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        self.displayNode.backgroundColor = self.usesLibraryLayout && data.theme.overallDarkAppearance ? .black : data.theme.list.blocksBackgroundColor
+        let appearance = GGAppearanceSnapshot.current
+        let style = GGMusicAppearance.current
+        let variant = style.flashVariant
+        let showsStorm = variant != .off && data.theme.overallDarkAppearance
+        self.storm.configure(active: self.isVisible && showsStorm, animate: appearance.flashAnimations,
+                             variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
+                             showsCity: appearance.showsStormCity)
+        let accent = self.musicAccent
+        self.table.backgroundColor = .clear
+        self.table.separatorColor = data.theme.list.itemBlocksSeparatorColor
+        self.table.tintColor = accent
+        self.search.tintColor = accent
+        self.search.placeholder = GGStrings.Music.search
+        if self.usesLibraryLayout {
+            let field = self.search.searchTextField
+            field.backgroundColor = data.theme.overallDarkAppearance ? UIColor(white: 1, alpha: 0.12) : data.theme.list.itemBlocksBackgroundColor
+            field.textColor = data.theme.list.itemPrimaryTextColor
+            field.layer.cornerRadius = 17
+            field.clipsToBounds = true
+        }
+        self.panel.backgroundColor = style.playerBackground(dark: data.theme.overallDarkAppearance)
+        self.panel.layer.cornerRadius = style.playerCornerRadius
+        self.panel.layer.cornerCurve = .continuous
+        self.panel.layer.borderWidth = 1.0 / UIScreen.main.scale
+        self.panel.layer.borderColor = accent.withAlphaComponent(self.isFullPlayer ? 0.28 : 0.17).cgColor
+        self.panel.tintColor = accent
+        self.playerTitle.textColor = data.theme.list.itemPrimaryTextColor
+        self.playerArtist.textColor = data.theme.list.itemSecondaryTextColor
+        self.elapsed.textColor = data.theme.list.itemSecondaryTextColor
+        self.remaining.textColor = data.theme.list.itemSecondaryTextColor
+        self.miniArtwork.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+        self.miniArtwork.layer.cornerRadius = style.artworkRadius / 3
+        self.seek.tintColor = accent
+        self.seek.accessibilityLabel = GGStrings.Music.seek
+        self.rateButton.accessibilityLabel = GGStrings.Music.playbackSpeed
+        self.lyricsButton.accessibilityLabel = GGStrings.Music.lyrics
+        self.equalizerButton.accessibilityLabel = GGStrings.Voice.Eq.header
+        let sections = self.makeSections()
+        if self.sections != sections || self.appliedTheme !== data.theme || self.appliedStyle != style {
+            self.sections = sections
+            self.appliedTheme = data.theme
+            self.appliedStyle = style
+            self.table.reloadData()
+        }
+        self.updatePlayer()
+        if let layout = self.layout { self.layoutContent(layout) }
+    }
+
+    private var showsPlayer: Bool {
+        return self.allowsPlayer && (self.session.playerState != nil || self.session.queueState?.loading == true || self.session.queueState?.playedToEnd == true)
+    }
+
+    private func updatePlayer() {
+        let state = self.session.playerState
+        let queue = self.session.queueState
+        let track = (state?.item as? GGMusicPlaybackItem)?.track ?? (queue?.item as? GGMusicPlaybackItem)?.track ?? self.session.requestedTrack
+        var text = track.map { $0.title + (self.isFullPlayer || $0.performer.isEmpty ? "" : " · " + $0.performer) } ?? ""
+        if queue?.loading == true { text = GGStrings.Music.loading + " · " + text }
+        else if queue?.playedToEnd == true && queue?.item == nil { text = GGStrings.Music.unavailable + " · " + text }
+        self.playerTitle.text = text
+        self.playerArtist.text = track?.performer
+        let current = state?.item as? GGMusicPlaybackItem
+        if !self.isFullPlayer, self.miniArtworkItem !== current {
+            self.miniArtworkItem = current
+            self.miniArtwork.image = UIImage(systemName: "music.note")
+            self.miniArtwork.contentMode = .center
+            if let current {
+                self.miniArtworkRequest.set((ggMusicCover(engine: self.session.context.engine, item: current, thumbnail: true) |> deliverOnMainQueue).start(next: { [weak self, weak current] image in
+                    guard let self, let current, self.miniArtworkItem === current, let image else { return }
+                    self.miniArtwork.image = image
+                    self.miniArtwork.contentMode = .scaleAspectFill
+                }))
+            } else {
+                self.miniArtworkRequest.set(nil)
+            }
+        }
+        self.openPlayerButton.accessibilityLabel = GGStrings.Music.nowPlaying
+        self.openPlayerButton.isEnabled = self.currentTrack != nil
+        var playing = false
+        if let state {
+            switch state.status.status {
+            case .playing: playing = true
+            case let .buffering(_, whilePlaying, _, _): playing = whilePlaying
+            case .paused: break
+            }
+        }
+        self.seek.isEnabled = state != nil && (state?.status.duration ?? 0) > 0
+        self.rateButton.setTitle(String(format: "%.2f×", state?.status.baseRate ?? 1.0), for: .normal)
+        self.rateButton.isEnabled = state != nil
+        self.lyricsButton.isEnabled = self.currentTrack?.performer.isEmpty == false
+        self.equalizerButton.isEnabled = state != nil
+        self.sleepButton.accessibilityLabel = GGStrings.Music.sleepTimer
+        self.sleepButton.accessibilityValue = self.session.hasSleepTimer ? GGStrings.Music.on : GGStrings.Music.off
+        self.sleepButton.setImage(UIImage(systemName: self.session.hasSleepTimer ? "moon.fill" : "moon"), for: .normal)
+        self.sleepButton.isEnabled = state != nil
+        if self.isFullPlayer {
+            let position = Double(self.seek.isTracking ? self.seek.value : Float(state?.status.timestamp ?? 0))
+            self.elapsed.text = Self.playerTime(position)
+            self.remaining.text = "−" + Self.playerTime(max(0, (state?.status.duration ?? 0) - position))
+        }
+        self.seek.maximumValue = Float(state?.status.duration ?? 1)
+        if !self.seek.isTracking { self.seek.value = Float(state?.status.timestamp ?? 0) }
+        let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next, GGStrings.Music.shuffle, GGStrings.Music.repeat]
+        let accent = self.musicAccent
+        self.rhythm.update(session: self.session, active: self.isVisible && self.showsPlayer, color: accent)
+        for (index, button) in self.buttons.enumerated() {
+            button.accessibilityLabel = labels[index]
+            button.isEnabled = state != nil
+            button.tintColor = accent
+        }
+        if self.buttons.count == 5 {
+            self.buttons[0].isEnabled = state?.previousItem != nil
+            self.buttons[2].isEnabled = state?.nextItem != nil
+            self.buttons[1].setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
+            self.buttons[3].alpha = state?.order == .random ? 1.0 : 0.5
+            self.buttons[3].accessibilityValue = state?.order == .random ? GGStrings.Music.on : GGStrings.Music.off
+            self.buttons[4].setImage(UIImage(systemName: state?.looping == .item ? "repeat.1" : "repeat"), for: .normal)
+            self.buttons[4].alpha = (state?.looping ?? .none) == .none ? 0.5 : 1.0
+            self.buttons[4].accessibilityValue = state?.looping == .item ? GGStrings.Music.repeatOne : state?.looping == .all ? GGStrings.Music.repeatAll : GGStrings.Music.off
+        }
+    }
+
+    @objc private func seekChanged() { self.session.control(.seek(Double(self.seek.value))) }
+
+    @objc private func seekPreviewChanged() {
+        guard self.isFullPlayer else { return }
+        let position = Double(self.seek.value)
+        self.elapsed.text = Self.playerTime(position)
+        self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
+    }
+
+    private static func playerTime(_ value: Double) -> String {
+        let seconds = value.isFinite ? Int(max(0, min(value, 604_800))) : 0
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    @objc private func chooseSleepTimer() {
+        let alert = UIAlertController(title: GGStrings.Music.sleepTimer, message: nil, preferredStyle: .actionSheet)
+        for minutes in [15, 30, 45, 60] {
+            alert.addAction(UIAlertAction(title: GGStrings.Music.playlistMinutes(minutes: minutes.formatted()), style: .default) { [weak self] _ in
+                self?.session.setSleepTimer(minutes: minutes)
+            })
+        }
+        if self.session.hasSleepTimer {
+            alert.addAction(UIAlertAction(title: GGStrings.Music.off, style: .default) { [weak self] _ in
+                self?.session.setSleepTimer(minutes: nil)
+            })
+        }
+        alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
+        self.native(alert)
+    }
+
+    @objc private func chooseRate() {
+        let alert = UIAlertController(title: GGStrings.Music.playbackSpeed, message: nil, preferredStyle: .actionSheet)
+        let rates: [(String, Int32)] = [("0.85×", 850), ("1×", 1000), ("1.15×", 1150), ("1.25×", 1250)]
+        for (title, rate) in rates {
+            alert.addAction(UIAlertAction(title: title, style: .default, handler: { [weak self] _ in
+                self?.session.control(.setBaseRate(.custom(rate)))
+            }))
+        }
+        alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
+        self.native(alert)
+    }
+
+    @objc private func showCurrentLyrics() {
+        if let track = self.currentTrack { self.openLyrics(track) }
+    }
+
+    @objc private func openNowPlaying() {
+        guard self.currentTrack != nil else { return }
+        (self.navigationController as? NavigationController)?.pushViewController(GGMusicNowPlayingController(session: self.session))
+    }
+
+    @objc private func chooseEqualizer() {
+        let alert = UIAlertController(title: GGStrings.Voice.Eq.header, message: nil, preferredStyle: .actionSheet)
+        let presets = [
+            ("flat", GGStrings.Voice.Eq.presetFlat), ("bass", GGStrings.Voice.Eq.presetBass),
+            ("club", GGStrings.Music.eqClub), ("vocal", GGStrings.Voice.Eq.presetVocal), ("night", GGStrings.Music.eqNight)
+        ]
+        for (value, title) in presets {
+            alert.addAction(UIAlertAction(title: title, style: .default, handler: { _ in
+                GGSettingsStore.shared.performBatchChanges {
+                    if value != "flat" {
+                        GGVoiceSettings.eqEnabled.set(true)
+                        GGVoiceSettings.eqAudio.set(true)
+                    }
+                    GGVoiceSettings.eqPreset.set(value)
+                }
+            }))
+        }
+        alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
+        self.native(alert)
+    }
+
+    func openLyrics(_ track: GGMusicTrack) {
+        self.confirm(title: GGStrings.Music.lyrics, text: GGStrings.Music.lyricsConsent) { [weak self] _ in
+            guard let self else { return }
+            (self.navigationController as? NavigationController)?.pushViewController(GGMusicLyricsController(session: self.session, track: track))
+        }
+    }
+    @objc private func playerAction(_ button: UIButton) {
+        switch button.tag {
+        case 0: self.session.control(.previous)
+        case 1: self.session.control(.playback(.togglePlayPause))
+        case 2: self.session.control(.next)
+        case 3: self.session.control(.setOrder(self.session.playerState?.order == .random ? .regular : .random))
+        case 4:
+            let looping = self.session.playerState?.looping ?? .none
+            self.session.control(.setLooping(looping == .none ? .all : looping == .all ? .item : .none))
+        default: break
+        }
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        self.layout = layout
+        self.layoutContent(layout)
+    }
+
+    private func layoutContent(_ layout: ContainerViewLayout) {
+        self.storm.frame = CGRect(origin: .zero, size: layout.size)
+        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let left = max(layout.safeInsets.left, layout.intrinsicInsets.left)
+        let right = max(layout.safeInsets.right, layout.intrinsicInsets.right)
+        let width = max(0, layout.size.width - left - right)
+        let bottom = max(layout.insets(options: [.input]).bottom, layout.intrinsicInsets.bottom)
+        let panelHeight: CGFloat = self.showsPlayer ? (self.isFullPlayer ? 224.0 : 148.0) : 0.0
+        let panelWidth = max(0, width - 16)
+        self.search.frame = CGRect(x: left, y: top, width: width, height: 52)
+        self.panel.isHidden = !self.showsPlayer
+        self.panel.frame = CGRect(x: left + 8, y: max(top + 52, layout.size.height - bottom - panelHeight - 8), width: panelWidth, height: panelHeight)
+        self.table.frame = CGRect(x: left, y: top + 52, width: width, height: max(0, self.panel.frame.minY - top - 52))
+        let titleLeft: CGFloat = self.isFullPlayer ? 16 : 60
+        self.playerTitle.frame = CGRect(x: titleLeft, y: 8, width: max(0, panelWidth - titleLeft - 52), height: 44)
+        self.playerArtist.frame = CGRect(x: titleLeft, y: 51, width: max(0, panelWidth - 68), height: 22)
+        self.miniArtwork.frame = CGRect(x: 12, y: 9, width: 41, height: 41)
+        self.rhythm.frame = CGRect(x: max(16, panelWidth - 50), y: 20, width: 34, height: 20)
+        self.openPlayerButton.frame = CGRect(x: 0, y: 4, width: panelWidth, height: 48)
+        if let artwork = self.playerArtwork {
+            let availableHeight = max(0, self.panel.frame.minY - top)
+            let side = min(320, max(0, min(width - 48, availableHeight - 36)))
+            artwork.frame = CGRect(x: left + (width - side) / 2, y: top + (availableHeight - side) / 2, width: side, height: side)
+        }
+        if self.isFullPlayer {
+            self.seek.frame = CGRect(x: 16, y: 78, width: max(0, panelWidth - 32), height: 30)
+            self.elapsed.frame = CGRect(x: 16, y: 106, width: 72, height: 20)
+            self.remaining.frame = CGRect(x: max(16, panelWidth - 88), y: 106, width: 72, height: 20)
+            self.controls.frame = CGRect(x: 8, y: 127, width: max(0, panelWidth - 16), height: 49)
+            self.rateButton.frame = CGRect(x: 12, y: 176, width: 52, height: 44)
+            self.lyricsButton.frame = CGRect(x: max(12, panelWidth / 3 - 22), y: 176, width: 44, height: 44)
+            self.equalizerButton.frame = CGRect(x: max(12, panelWidth * 2 / 3 - 22), y: 176, width: 44, height: 44)
+            self.sleepButton.frame = CGRect(x: max(12, panelWidth - 56), y: 176, width: 44, height: 44)
+        } else {
+            self.seek.frame = CGRect(x: 16, y: 54, width: max(0, panelWidth - 168), height: 38)
+            self.rateButton.frame = CGRect(x: max(16, panelWidth - 148), y: 54, width: 52, height: 38)
+            self.equalizerButton.frame = CGRect(x: max(16, panelWidth - 96), y: 54, width: 44, height: 38)
+            self.lyricsButton.frame = CGRect(x: max(16, panelWidth - 52), y: 54, width: 44, height: 38)
+            self.controls.frame = CGRect(x: 8, y: 96, width: max(0, panelWidth - 16), height: 44)
+        }
+    }
+
+    func numberOfSections(in tableView: UITableView) -> Int { return self.sections.count }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return self.sections[section].rows.count }
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return self.sections[section].title }
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { return self.sections[section].footer }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let row = self.sections[indexPath.section].rows[indexPath.row]
+        if let styled = self.libraryCell(tableView, row: row, at: indexPath) { return styled }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "music") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "music")
+        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        cell.textLabel?.font = UIFont.preferredFont(forTextStyle: .body)
+        cell.detailTextLabel?.font = UIFont.preferredFont(forTextStyle: .footnote)
+        cell.textLabel?.adjustsFontForContentSizeCategory = true
+        cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
+        cell.textLabel?.numberOfLines = 2
+        cell.detailTextLabel?.numberOfLines = 2
+        cell.textLabel?.textColor = data.theme.list.itemPrimaryTextColor
+        cell.detailTextLabel?.textColor = data.theme.list.itemSecondaryTextColor
+        cell.backgroundColor = data.theme.list.itemBlocksBackgroundColor
+        cell.accessoryType = .none
+        cell.detailTextLabel?.text = nil
+        cell.accessibilityHint = nil
+        cell.accessibilityCustomActions = nil
+        cell.accessibilityTraits = [.button]
+        switch row {
+        case let .action(_, title, enabled):
+            cell.textLabel?.text = title
+            cell.textLabel?.textColor = enabled ? self.musicAccent : data.theme.list.itemSecondaryTextColor
+            if !enabled { cell.accessibilityTraits.insert(.notEnabled) }
+        case let .playlist(playlist):
+            cell.textLabel?.text = playlist.title
+            cell.detailTextLabel?.text = GGStrings.Music.trackCount(count: playlist.tracks.count)
+            cell.accessoryType = .disclosureIndicator
+        case let .track(track, selected, offline):
+            cell.textLabel?.text = track.title
+            var subtitle = track.performer
+            if track.duration > 0 { subtitle += (subtitle.isEmpty ? "" : " · ") + "\(track.duration / 60):\(String(format: "%02d", track.duration % 60))" }
+            if offline { subtitle += (subtitle.isEmpty ? "" : " · ") + GGStrings.Music.offline }
+            cell.detailTextLabel?.text = subtitle
+            if selected == true { cell.accessoryType = .checkmark; cell.accessibilityTraits.insert(.selected) }
+        case .playlistGrid, .playlistHero:
+            break
+        }
+        return cell
+    }
+
+    private func libraryCell(_ table: UITableView, row: GGMusicRow, at index: IndexPath) -> UITableViewCell? {
+        let colors = self.session.context.sharedContext.currentPresentationData.with { $0.theme.list }
+        let accent = self.musicAccent
+        switch row {
+        case let .playlistGrid(first, second):
+            let cell = table.dequeueReusableCell(withIdentifier: "grid", for: index) as! GGMusicPlaylistGridCell
+            for (card, playlist) in zip(cell.cards, [first, second]) {
+                card.alpha = playlist == nil ? 0 : 1
+                card.isEnabled = playlist != nil
+                card.accessibilityElementsHidden = playlist == nil
+                guard let playlist else { continue }
+                let offline = playlist.tracks.contains { GGMusicLibrary.isOffline($0, context: self.session.context) }
+                card.display(playlist, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor,
+                             foreground: colors.itemPrimaryTextColor, secondary: colors.itemSecondaryTextColor, offline: offline)
+                card.addAction(UIAction(identifier: .init("open-playlist")) { [weak self] _ in
+                    self?.select(.playlist(playlist))
+                }, for: .touchUpInside)
+            }
+            return cell
+        case let .playlistHero(playlist, canDownload):
+            let cell = table.dequeueReusableCell(withIdentifier: "hero", for: index) as! GGMusicPlaylistHeroCell
+            cell.cover.display(playlist.tracks, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
+            cell.name.text = playlist.title
+            cell.name.textColor = colors.itemPrimaryTextColor
+            let service = playlist.tracks.first?.externalURL.flatMap(GGMusicServiceLink.init)?.service.rawValue
+            let duration = playlist.tracks.reduce(0) { $0 + $1.duration }
+            var detail = [GGStrings.Music.trackCount(count: playlist.tracks.count)]
+            if let service { detail.insert(service, at: 0) }
+            if duration >= 60 { detail.append(GGStrings.Music.playlistMinutes(minutes: String(duration / 60))) }
+            cell.subtitle.text = detail.joined(separator: " · ")
+            cell.subtitle.textColor = colors.itemSecondaryTextColor
+            let buttons = [(cell.download, "download", GGStrings.Music.downloadSelected, canDownload),
+                           (cell.play, "play", GGStrings.Music.play, !playlist.tracks.isEmpty),
+                           (cell.shuffle, "shuffle", GGStrings.Music.shuffle, !playlist.tracks.isEmpty)]
+            for (button, action, label, enabled) in buttons {
+                button.accessibilityLabel = label
+                button.isEnabled = enabled
+                button.backgroundColor = action == "play" ? colors.itemPrimaryTextColor : colors.itemBlocksBackgroundColor
+                button.tintColor = action == "play" ? colors.plainBackgroundColor : accent
+                button.addAction(UIAction(identifier: .init(action)) { [weak self] _ in self?.playlistControl(action) }, for: .touchUpInside)
+            }
+            return cell
+        case let .playlist(playlist) where self.usesLibraryLayout:
+            let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
+            cell.backgroundColor = .clear
+            cell.cover.display(playlist.tracks, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
+            cell.name.text = playlist.title
+            cell.name.textColor = colors.itemPrimaryTextColor
+            cell.subtitle.text = GGStrings.Music.trackCount(count: playlist.tracks.count)
+            cell.subtitle.textColor = colors.itemSecondaryTextColor
+            cell.duration.text = nil
+            cell.more.isHidden = true
+            cell.accessoryType = .disclosureIndicator
+            return cell
+        case let .track(track, nil, offline) where self.usesLibraryLayout:
+            let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
+            cell.backgroundColor = .clear
+            cell.cover.display([track], context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
+            cell.name.text = track.title
+            cell.name.textColor = colors.itemPrimaryTextColor
+            cell.subtitle.text = [track.performer, offline ? GGStrings.Music.offlineLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            cell.subtitle.textColor = colors.itemSecondaryTextColor
+            cell.duration.text = track.duration > 0 ? "\(track.duration / 60):\(String(format: "%02d", track.duration % 60))" : nil
+            cell.duration.textColor = colors.itemSecondaryTextColor
+            cell.more.tintColor = colors.itemSecondaryTextColor
+            cell.more.isHidden = false
+            cell.accessoryType = .none
+            cell.more.accessibilityLabel = GGStrings.Music.actions
+            cell.more.addAction(UIAction(identifier: .init("track-options")) { [weak self] _ in self?.trackOptions(track) }, for: .touchUpInside)
+            return cell
+        default:
+            return nil
+        }
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let row = self.sections[indexPath.section].rows[indexPath.row]
+        if case let .action(_, _, enabled) = row, !enabled { return }
+        self.select(row)
+    }
+
+    fileprivate func presentOptions(title: String, options: [GGMusicOption]) {
+        self.search.resignFirstResponder()
+        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+        self.native(GGMusicOptionsController(title: title, options: options, dark: dark))
+    }
+
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { self.query = String(searchText.prefix(512)); self.refresh() }
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+
+    func native(_ controller: UIViewController) {
+        guard var presenter = self.view.window?.rootViewController else { return }
+        while let presented = presenter.presentedViewController {
+            if presented.isBeingDismissed, let transition = presented.transitionCoordinator {
+                if transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
+                    self?.native(controller)
+                }) {
+                    return
+                }
+            }
+            presenter = presented
+        }
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        presenter.present(controller, animated: true)
+    }
+
+    func error(_ message: String) {
+        let alert = UIAlertController(title: GGStrings.Music.title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: GGStrings.Music.ok, style: .default))
+        self.native(alert)
+    }
+
+    func prompt(title: String, text: String = "", url: Bool = false, completion: @escaping (String) -> Void) {
+        let libraryAction = self.session.libraryAction()
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = text
+            field.keyboardType = url ? .URL : .default
+            field.autocapitalizationType = url ? .none : .sentences
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: GGStrings.Music.save, style: .default, handler: { [weak self, weak alert] _ in
+            let value = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Queue.mainQueue().justDispatch { [weak self] in
+                guard let self, self.session.consume(libraryAction) else { return }
+                completion(value)
+            }
+        }))
+        self.native(alert)
+    }
+
+    func confirm(title: String, text: String, destructive: Bool = false, action: @escaping (GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Void) {
+        let libraryAction = self.session.libraryAction()
+        let alert = UIAlertController(title: title, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: title, style: destructive ? .destructive : .default, handler: { [weak self] _ in
+            guard let self, self.session.consume(libraryAction) else { return }
+            action(libraryAction)
+        }))
+        self.native(alert)
+    }
+
+    func confirmDownload(_ tracks: [GGMusicTrack]) {
+        let tracks = tracks.filter { $0.canDownload && !GGMusicLibrary.isOffline($0, context: self.session.context) }
+        guard !tracks.isEmpty else { return }
+        let knownBytes = tracks.reduce(Int64(0)) { total, track in
+            let (sum, overflow) = total.addingReportingOverflow(max(0, track.file?.size ?? 0))
+            return overflow ? Int64.max : sum
+        }
+        let size = ByteCountFormatter.string(fromByteCount: knownBytes, countStyle: .file)
+        let text = GGStrings.Music.downloadConfirm(count: String(tracks.count), size: size)
+        self.confirm(title: GGStrings.Music.downloadSelected, text: text) { [weak self] action in self?.session.startDownloads(tracks, action: action) }
+    }
+
+    func pickChannel(target: String? = nil) {
+        let context = self.session.context
+        let libraryAction = self.session.libraryAction()
+        let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyChannels, .excludeSecretChats, .doNotSearchMessages], hasContactSelector: false, title: GGStrings.Music.addChannel))
+        picker.peerSelected = { [weak self, weak picker] peer, _ in
+            guard let self else { picker?.dismiss(); return }
+            guard case .channel = peer, !GGMusicLibrary.peerIsProtected(peer._asPeer()) else { self.error(GGStrings.Music.protectedChannel); return }
+            guard self.session.consume(libraryAction) else { picker?.dismiss(); return }
+            picker?.dismiss()
+            guard let continuation = self.session.continueAfterNavigation(libraryAction) else { return }
+            let controller = GGMusicImportController(session: self.session, channel: peer, target: target, libraryAction: continuation)
+            guard self.session.isCurrent(continuation) else { return }
+            (self.navigationController as? NavigationController)?.pushViewController(controller)
+        }
+        (self.navigationController as? NavigationController)?.pushViewController(picker)
+    }
+
+    func openService(_ track: GGMusicTrack, playlist: [GGMusicTrack] = []) {
+        guard let url = track.externalURL, let link = GGMusicServiceLink(url) else { return }
+        self.confirm(title: link.service.rawValue, text: GGStrings.Music.serviceConsent) { [weak self] _ in
+            guard let self else { return }
+            let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
+            (self.navigationController as? NavigationController)?.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
+        }
+    }
+
+    func importServicePlaylist(_ link: GGMusicServiceLink, target: String?, title: String? = nil) {
+        let consent = link.isSpotifyPlaylist ? GGStrings.Music.spotifyImportConsent : GGStrings.Music.youtubeImportConsent
+        self.confirm(title: GGStrings.Music.addLink, text: consent) { [weak self] action in
+            guard let self, let navigation = self.navigationController as? NavigationController,
+                  let continuation = self.session.continueAfterNavigation(action) else { return }
+            let source: GGMusicImportController.Source
+            if link.isSpotifyPlaylist {
+                source = .spotify(link)
+            } else if let id = link.youtubePlaylistID {
+                source = .youtube(id, title)
+            } else {
+                return
+            }
+            navigation.pushViewController(GGMusicImportController(
+                session: self.session, source: source, target: target, libraryAction: continuation
+            ))
+        }
+    }
+
+    func findSongs(in playlistId: String? = nil) {
+        self.view.endEditing(true)
+        self.confirm(title: GGStrings.Music.findSongs, text: GGStrings.Music.songSearchConsent) { [weak self] _ in
+            guard let self, let navigation = self.navigationController as? NavigationController else { return }
+            navigation.pushViewController(GGMusicSongSearchController(session: self.session, query: self.query, target: playlistId))
+        }
+    }
+
+    var downloadFooter: String {
+        let state = self.session.downloadState
+        guard state.total > 0 else { return GGStrings.Music.libraryInfo }
+        return GGStrings.Music.downloadProgress(done: String(state.finished), total: String(state.total), failed: String(state.failed))
+    }
+
+    deinit { self.subscriptions.dispose(); self.miniArtworkRequest.dispose() }
+}
+
+private final class GGMusicNowPlayingController: GGMusicScreen {
+    private let placeholder = UIImage(systemName: "music.note")
+    private let artwork = UIImageView()
+    private let artworkRequest = MetaDisposable()
+    private var artworkItem: GGMusicPlaybackItem?
+    override var screenTitle: String { return GGStrings.Music.nowPlaying }
+    fileprivate override var playerArtwork: UIView? { return self.artwork }
+    fileprivate override var isFullPlayer: Bool { return true }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.artwork.isUserInteractionEnabled = true
+        self.artwork.contentMode = .center
+        self.artwork.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 64, weight: .medium)
+        self.artwork.layer.cornerRadius = 24
+        self.artwork.layer.cornerCurve = .continuous
+        self.artwork.clipsToBounds = true
+        self.artwork.isAccessibilityElement = true
+        self.artwork.accessibilityLabel = GGStrings.Music.nowPlaying
+        let skip = UITapGestureRecognizer(target: self, action: #selector(self.seekOnArtwork(_:)))
+        skip.numberOfTapsRequired = 2
+        let toggle = UITapGestureRecognizer(target: self, action: #selector(self.toggleOnArtwork(_:)))
+        toggle.require(toFail: skip)
+        self.artwork.addGestureRecognizer(skip)
+        self.artwork.addGestureRecognizer(toggle)
+        self.refresh()
+    }
+
+    override func refresh() {
+        super.refresh()
+        guard self.isNodeLoaded else { return }
+        let theme = self.session.context.sharedContext.currentPresentationData.with { $0 }.theme
+        self.artwork.backgroundColor = GGMusicAppearance.current.playerBackground(dark: theme.overallDarkAppearance)
+        self.artwork.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
+        self.artwork.tintColor = self.musicAccent
+        let item = self.session.playerState?.item as? GGMusicPlaybackItem
+        guard self.artworkItem !== item else { return }
+        self.artworkItem = item
+        self.artwork.image = self.placeholder
+        self.artwork.contentMode = .center
+        guard let item else { self.artworkRequest.set(nil); return }
+        self.artworkRequest.set((ggMusicCover(engine: self.session.context.engine, item: item) |> deliverOnMainQueue).start(next: { [weak self, weak item] image in
+            guard let self, let item, self.artworkItem === item else { return }
+            self.artwork.image = image ?? self.placeholder
+            self.artwork.contentMode = image == nil ? .center : .scaleAspectFill
+        }))
+    }
+
+    @objc private func toggleOnArtwork(_ gesture: UITapGestureRecognizer) {
+        let width = self.artwork.bounds.width
+        let x = gesture.location(in: self.artwork).x
+        guard width > 0, (width / 3 ... width * 2 / 3).contains(x) else { return }
+        self.session.control(.playback(.togglePlayPause))
+    }
+
+    @objc private func seekOnArtwork(_ gesture: UITapGestureRecognizer) {
+        guard let status = self.session.playerState?.status, status.duration > 0 else { return }
+        let x = gesture.location(in: self.artwork).x
+        let width = self.artwork.bounds.width
+        guard width > 0, !(width / 3 ... width * 2 / 3).contains(x) else { return }
+        let delta: Double = x < width / 3 ? -10 : 10
+        self.session.control(.seek(max(0, min(status.duration, status.timestamp + delta))))
+    }
+
+    deinit { self.artworkRequest.dispose() }
+}
+
+final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
+    var ggRootTabId: String { return "music" }
+    fileprivate override var usesLibraryLayout: Bool { return true }
+
+    init(context: AccountContext) {
+        super.init(session: GGMusicSession(context: context), tableStyle: .plain)
+        self.tabBarItem.title = GGStrings.Music.title
+        self.tabBarItem.image = UIImage(systemName: "music.note.list")
+        self.tabBarItem.selectedImage = UIImage(systemName: "music.note.list")
+    }
+
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func refresh() {
+        super.refresh()
+        self.tabBarItem.title = GGStrings.Music.title
+        self.navigationItem.leftBarButtonItem?.accessibilityLabel = GGStrings.Music.create
+        self.navigationItem.leftBarButtonItem?.tintColor = self.musicAccent
+        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = self.musicAccent }
+        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.search
+        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.appearance
+    }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(self.createPressed))
+        self.navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: self, action: #selector(self.searchPressed)),
+            UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(self.settingsPressed))
+        ]
+        self.refresh()
+    }
+
+    fileprivate override func makeSections() -> [GGMusicSection] {
+        let playlists = self.session.playlists.filter { self.matches($0.title) || $0.tracks.contains(where: { self.matches($0.title + " " + $0.performer) }) }
+        let rows: [GGMusicRow]
+        if GGMusicAppearance.layoutMode.value == .grid {
+            rows = stride(from: 0, to: playlists.count, by: 2).map { index in
+                .playlistGrid(playlists[index], playlists.indices.contains(index + 1) ? playlists[index + 1] : nil)
+            }
+        } else {
+            rows = playlists.map { .playlist($0) }
+        }
+        var sections = [GGMusicSection(title: "", footer: rows.isEmpty ? GGStrings.Music.emptyLibrary : "", rows: rows)]
+        if self.session.downloadState.total > 0 {
+            let actions: [GGMusicRow] = self.session.downloadState.running ? [.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)] : []
+            sections.append(GGMusicSection(title: "", footer: self.downloadFooter, rows: actions))
+        }
+        return sections
+    }
+
+    fileprivate override func select(_ row: GGMusicRow) {
+        switch row {
+        case let .playlist(playlist):
+            (self.navigationController as? NavigationController)?.pushViewController(GGMusicPlaylistController(session: self.session, id: playlist.id))
+        case let .action(id, _, _):
+            if id == "songs" { self.findSongs() }
+            else if id == "channel" { self.pickChannel() }
+            else if id == "cancelDownloads" { self.session.downloads.cancel() }
+            else if id == "new" {
+                self.prompt(title: GGStrings.Music.newPlaylist) { [weak self] title in
+                    guard let self, !title.isEmpty else { return }
+                    let playlist = GGMusicPlaylist(id: UUID().uuidString, title: String(title.prefix(256)), channelId: nil, tracks: [])
+                    if !self.session.save(self.session.playlists + [playlist]) { self.error(GGStrings.Music.libraryLimit) }
+                }
+            } else if id == "link" {
+                self.prompt(title: GGStrings.Music.addLink, url: true) { [weak self] url in
+                    guard let self else { return }
+                    guard let link = GGMusicServiceLink(url) else { self.error(GGStrings.Music.invalidLink); return }
+                    if link.isSpotifyPlaylist || link.youtubePlaylistID != nil {
+                        self.importServicePlaylist(link, target: nil)
+                        return
+                    }
+                    let playlist = GGMusicPlaylist(id: UUID().uuidString, title: link.service.rawValue, channelId: nil, tracks: [GGMusicTrack(url: link.original.absoluteString)])
+                    if !self.session.save(self.session.playlists + [playlist]) { self.error(GGStrings.Music.libraryLimit) }
+                }
+            }
+        default: break
+        }
+    }
+
+    @objc private func createPressed() {
+        let actions = [("songs", GGStrings.Music.findSongs, "magnifyingglass"), ("link", GGStrings.Music.addLink, "link.badge.plus"),
+                       ("channel", GGStrings.Music.addChannel, "paperplane"), ("new", GGStrings.Music.newPlaylist, "music.note.list")]
+        self.presentOptions(title: GGStrings.Music.create, options: actions.map { id, title, icon in
+            GGMusicOption(title: title, icon: icon) { [weak self] in self?.select(.action(id, title, true)) }
+        })
+    }
+
+    @objc private func searchPressed() { self.search.becomeFirstResponder() }
+
+    @objc private func settingsPressed() {
+        (self.navigationController as? NavigationController)?.pushViewController(GGMusicSettingsController(context: self.session.context))
+    }
+}
+
+final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
+    private let id: String
+    private var fileImportAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>?
+    private var fileImportLease: GGMusicFileLease?
+    private var selecting = false
+    private var selected = Set<String>()
+    private var playlist: GGMusicPlaylist? { return self.session.playlists.first(where: { $0.id == self.id }) }
+    override var screenTitle: String { return self.playlist?.title ?? GGStrings.Music.playlists }
+    fileprivate override var usesLibraryLayout: Bool { return true }
+
+    init(session: GGMusicSession, id: String) { self.id = id; super.init(session: session, tableStyle: .plain) }
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func loadDisplayNode() {
+        super.loadDisplayNode()
+        self.navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(image: UIImage(systemName: "arrow.down.circle.fill"), style: .plain, target: self, action: #selector(self.downloadPressed)),
+            UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle.fill"), style: .plain, target: self, action: #selector(self.optionsPressed))
+        ]
+        self.refresh()
+    }
+
+    override func refresh() {
+        super.refresh()
+        self.navigationItem.rightBarButtonItems?.first?.isEnabled = self.playlist?.tracks.contains { $0.externalURL == nil } == true
+        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = self.musicAccent }
+        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.downloadSelected
+        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.actions
+    }
+
+    fileprivate override func makeSections() -> [GGMusicSection] {
+        guard let playlist = self.playlist else { return [GGMusicSection(title: "", footer: GGStrings.Music.unavailable, rows: [])] }
+        self.selected.formIntersection(Set(playlist.tracks.map(\.id)))
+        let tracks = playlist.tracks.filter { self.matches($0.title + " " + $0.performer) }
+        var actions: [GGMusicRow] = []
+        if self.selecting {
+            let canDownload = tracks.contains { self.selected.contains($0.id) && $0.canDownload }
+            actions += [.action("select", GGStrings.Music.done, true), .action("all", GGStrings.Music.selectAll, !tracks.isEmpty), .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty), .action("download", GGStrings.Music.downloadSelected, canDownload), .action("offline", GGStrings.Music.removeOffline, canDownload), .action("remove", GGStrings.Music.removeSelected, !self.selected.isEmpty)]
+        } else if self.query.isEmpty {
+            actions.append(.playlistHero(playlist, playlist.tracks.contains(where: \.canDownload)))
+        }
+        if self.session.downloadState.running { actions.append(.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)) }
+        let footer = self.session.downloadState.total > 0 ? self.downloadFooter : ""
+        return [GGMusicSection(title: "", footer: footer, rows: actions), GGMusicSection(title: "", footer: tracks.isEmpty ? GGStrings.Music.emptyPlaylist : "", rows: tracks.map { .track($0, self.selecting ? self.selected.contains($0.id) : nil, GGMusicLibrary.isOffline($0, context: self.session.context)) })]
+    }
+
+    @objc private func downloadPressed() { self.playlistControl("download") }
+
+    @objc private func optionsPressed() {
+        guard let playlist = self.playlist else { return }
+        let hasSelection = playlist.tracks.contains { self.selected.contains($0.id) && $0.canDownload }
+        let actions = [("select", self.selecting ? GGStrings.Music.done : GGStrings.Music.selectTracks, "checkmark.circle", true),
+                       ("download", GGStrings.Music.downloadSelected, "arrow.down.circle", hasSelection),
+                       ("songs", GGStrings.Music.findSongs, "magnifyingglass", true),
+                       ("link", GGStrings.Music.addLink, "link.badge.plus", true),
+                       ("channel", GGStrings.Music.addChannel, "paperplane", true),
+                       ("file", GGStrings.Music.addAudioFile, "folder", self.fileImportLease == nil),
+                       ("rename", GGStrings.Music.rename, "pencil", true),
+                       ("delete", GGStrings.Music.deletePlaylist, "trash", true)]
+        self.presentOptions(title: playlist.title, options: actions.map { id, title, icon, enabled in
+            GGMusicOption(title: title, icon: icon, enabled: enabled, destructive: id == "delete") { [weak self] in
+                self?.select(.action(id, title, enabled))
+            }
+        })
+    }
+
+    fileprivate override func playlistControl(_ action: String) {
+        guard let playlist = self.playlist else { return }
+        if action == "download" {
+            guard playlist.tracks.contains(where: \.canDownload) else { return }
+            if self.selecting && !self.selected.isEmpty {
+                self.confirmDownload(playlist.tracks.filter { self.selected.contains($0.id) })
+            } else if !self.selecting {
+                self.select(.action("select", GGStrings.Music.selectTracks, true))
+            }
+        } else {
+            let track = action == "shuffle" ? playlist.tracks.randomElement() : playlist.tracks.first
+            guard let track else { return }
+            if track.externalURL != nil { self.openService(track, playlist: playlist.tracks) }
+            else { self.session.play(track, in: self.id, shuffled: action == "shuffle") }
+        }
+    }
+
+    fileprivate override func trackOptions(_ track: GGMusicTrack) {
+        let play = GGMusicOption(title: GGStrings.Music.play, icon: "play.fill") { [weak self] in
+            self?.select(.track(track, nil, false))
+        }
+        let lyrics = GGMusicOption(title: GGStrings.Music.lyrics, icon: "quote.bubble", enabled: !track.performer.isEmpty) { [weak self] in
+            self?.openLyrics(track)
+        }
+        let download = GGMusicOption(title: GGStrings.Music.downloadSelected, icon: "arrow.down.circle", enabled: track.canDownload) { [weak self] in
+            self?.confirmDownload([track])
+        }
+        let remove = GGMusicOption(title: GGStrings.Music.removeSelected, icon: "trash", destructive: true) { [weak self] in
+            self?.confirm(title: GGStrings.Music.removeSelected, text: GGStrings.Music.removeSelectedInfo, destructive: true) { [weak self] _ in
+                self?.mutate { $0.tracks.removeAll(where: { $0.id == track.id }) }
+            }
+        }
+        self.presentOptions(title: track.title, options: [play, lyrics, download, remove])
+    }
+
+    fileprivate override func select(_ row: GGMusicRow) {
+        guard let playlist = self.playlist else { return }
+        let tracks = playlist.tracks.filter { self.selected.contains($0.id) }
+        switch row {
+        case let .track(track, _, _):
+            if self.selecting { if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }; self.refresh() }
+            else if track.externalURL != nil { self.openService(track, playlist: playlist.tracks) }
+            else { self.session.play(track, in: self.id) }
+        case let .action(id, _, _):
+            switch id {
+            case "select": self.selecting.toggle(); self.selected = []; self.refresh()
+            case "all": self.selected.formUnion(playlist.tracks.filter { self.matches($0.title + " " + $0.performer) }.map(\.id)); self.refresh()
+            case "none": self.selected = []; self.refresh()
+            case "download": self.confirmDownload(tracks)
+            case "offline": self.confirm(title: GGStrings.Music.removeOffline, text: GGStrings.Music.removeOfflineInfo, destructive: true) { [weak self] _ in self?.session.removeOffline(tracks) }
+            case "remove":
+                self.confirm(title: GGStrings.Music.removeSelected, text: GGStrings.Music.removeSelectedInfo, destructive: true) { [weak self] _ in
+                    self?.mutate { $0.tracks.removeAll(where: { track in tracks.contains(track) }) }
+                }
+            case "cancelDownloads": self.session.downloads.cancel()
+            case "songs": self.findSongs(in: self.id)
+            case "channel": self.pickChannel(target: self.id)
+            case "file": self.pickAudioFile()
+            case "link":
+                self.prompt(title: GGStrings.Music.addLink, url: true) { [weak self] url in
+                    guard let self else { return }
+                    guard let link = GGMusicServiceLink(url) else { self.error(GGStrings.Music.invalidLink); return }
+                    if link.isSpotifyPlaylist || link.youtubePlaylistID != nil {
+                        self.importServicePlaylist(link, target: self.id)
+                    } else {
+                        self.mutate { $0.tracks.append(GGMusicTrack(url: link.original.absoluteString)) }
+                    }
+                }
+            case "rename": self.prompt(title: GGStrings.Music.rename, text: playlist.title) { [weak self] title in
+                guard !title.isEmpty else { return }
+                self?.mutate { $0.title = String(title.prefix(256)) }
+            }
+            case "delete":
+                self.confirm(title: GGStrings.Music.deletePlaylist, text: GGStrings.Music.deletePlaylistInfo, destructive: true) { [weak self] _ in
+                    guard let self else { return }
+                    if self.session.save(self.session.playlists.filter { $0.id != self.id }) { self.navigationController?.popViewController(animated: true) }
+                }
+            default: break
+            }
+        default: break
+        }
+    }
+
+    private func pickAudioFile() {
+        guard self.fileImportAction == nil, self.fileImportLease == nil else { return }
+        self.fileImportAction = self.session.libraryAction()
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
+        picker.delegate = self
+        self.native(picker)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        self.fileImportAction = nil
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let action = self.fileImportAction
+        self.fileImportAction = nil
+        guard let action, let url = urls.first, self.session.consume(action) else { return }
+        let directory = GGMusicLibrary.directory(self.session.context)
+        let lease = GGMusicFileLease()
+        self.fileImportLease = lease
+        Task { [weak self] in
+            do {
+                let track = try await GGMusicLocalImport.prepare(url, directory: directory, lease: lease)
+                let accepted = self?.commitAudioFile(track, action: action) ?? false
+                if !accepted {
+                    try? FileManager.default.removeItem(at: directory.appendingPathComponent(GGMusicLibrary.offlineFileName(track)))
+                }
+            } catch {
+                if lease.isActive && self?.session.isCurrent(action) == true { self?.error(GGStrings.Music.audioImportFailed) }
+            }
+            if self?.fileImportLease === lease { self?.fileImportLease = nil }
+        }
+    }
+
+    private func commitAudioFile(_ track: GGMusicTrack, action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
+        guard self.session.isCurrent(action) else { return false }
+        var playlists = self.session.playlists
+        guard let index = playlists.firstIndex(where: { $0.id == self.id }) else { return false }
+        playlists[index].tracks.append(track)
+        if self.session.save(playlists) { return true }
+        self.error(GGStrings.Music.libraryLimit)
+        return false
+    }
+
+    deinit { self.fileImportLease?.cancel() }
+
+    private func mutate(_ edit: (inout GGMusicPlaylist) -> Void) {
+        var values = self.session.playlists
+        guard let index = values.firstIndex(where: { $0.id == self.id }) else { return }
+        edit(&values[index])
+        if !self.session.save(values) { self.error(GGStrings.Music.libraryLimit) }
+    }
+}
+
+private final class GGMusicSongSearchController: GGMusicScreen {
+    private enum State {
+        case idle, loading, results(songs: [GGMusicTrack], playlists: [GGMusicTrack]), failed
+    }
+
+    private let initialQuery: String
+    private let target: String?
+    private let request = MetaDisposable()
+    private var generation = UUID()
+    private var state: State = .idle
+    private var didStart = false
+    override var screenTitle: String { return GGStrings.Music.findSongs }
+    override var allowsPlayer: Bool { return false }
+
+    init(session: GGMusicSession, query: String, target: String?) {
+        self.initialQuery = String(query.prefix(160))
+        self.target = target
+        super.init(session: session)
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !self.didStart else { return }
+        self.didStart = true
+        self.search.text = self.initialQuery
+        self.startSearch(self.initialQuery, delay: 0)
+        if self.query.isEmpty { self.search.becomeFirstResponder() }
+    }
+
+    override func refresh() {
+        super.refresh()
+        self.search.placeholder = GGStrings.Music.songSearchPlaceholder
+    }
+
+    override func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        guard searchBar.searchTextField.markedTextRange == nil else { return }
+        let query = String(searchText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        if query != self.query { self.startSearch(query, delay: 0.35) }
+    }
+
+    override func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        super.searchBarSearchButtonClicked(searchBar)
+        self.startSearch(searchBar.text ?? "", delay: 0)
+    }
+
+    private func startSearch(_ text: String, delay seconds: Double) {
+        let query = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        let generation = UUID()
+        self.generation = generation
+        self.request.set(nil)
+        self.query = query
+        self.state = query.isEmpty ? .idle : .loading
+        self.refresh()
+        guard !query.isEmpty else { return }
+        let result = Signal<String, NoError>.single(query)
+        |> delay(seconds, queue: .mainQueue())
+        |> mapToSignal { query in
+            combineLatest(GGMusicSongSearch.search(query), GGMusicSongSearch.searchPlaylists(query))
+        }
+        |> deliverOnMainQueue
+        self.request.set(result.start(next: { [weak self] tracks, playlists in
+            guard let self, self.generation == generation else { return }
+            if tracks == nil && playlists == nil {
+                self.state = .failed
+            } else {
+                self.state = .results(songs: tracks ?? [], playlists: playlists ?? [])
+            }
+            self.refresh()
+        }))
+    }
+
+    fileprivate override func makeSections() -> [GGMusicSection] {
+        switch self.state {
+        case .idle: return [GGMusicSection(title: "", footer: GGStrings.Music.songSearchHint, rows: [])]
+        case .loading: return [GGMusicSection(title: "", footer: GGStrings.Music.loading, rows: [])]
+        case let .results(songs, playlists):
+            var sections = [GGMusicSection(title: "", footer: songs.isEmpty ? GGStrings.Music.noSongsFound : "",
+                                           rows: songs.map { .track($0, nil, false) })]
+            let saved = self.session.playlists.filter { self.matches($0.title) }.map { GGMusicRow.playlist($0) }
+            let online = playlists.map { GGMusicRow.track($0, nil, false) }
+            if !saved.isEmpty || !online.isEmpty {
+                sections.append(GGMusicSection(title: GGStrings.Music.playlists, footer: "", rows: saved + online))
+            }
+            return sections
+        case .failed:
+            return [GGMusicSection(title: "", footer: GGStrings.Music.songSearchFailed,
+                                   rows: [.action("retry", GGStrings.Music.retrySongSearch, true)])]
+        }
+    }
+
+    fileprivate override func select(_ row: GGMusicRow) {
+        switch row {
+        case let .playlist(playlist):
+            (self.navigationController as? NavigationController)?.pushViewController(GGMusicPlaylistController(session: self.session, id: playlist.id))
+        case let .track(track, _, _):
+            self.view.endEditing(true)
+            (self.navigationController as? NavigationController)?.pushViewController(
+                GGMusicSongResultController(session: self.session, track: track, target: self.target)
+            )
+        case .action("retry", _, _):
+            self.startSearch(self.query, delay: 0)
+        default: break
+        }
+    }
+
+    deinit { self.request.dispose() }
+}
+
+private final class GGMusicSongResultController: GGMusicScreen {
+    private let track: GGMusicTrack
+    private let target: String?
+    override var screenTitle: String { return self.track.title }
+    override var allowsPlayer: Bool { return false }
+
+    init(session: GGMusicSession, track: GGMusicTrack, target: String?) {
+        self.track = track
+        self.target = target
+        super.init(session: session)
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    fileprivate override func makeSections() -> [GGMusicSection] {
+        if self.track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil {
+            var actions: [GGMusicRow] = [.action("play", GGStrings.Music.play, true), .action("import", GGStrings.Music.addLink, true)]
+            if self.target != nil { actions.append(.action("importNew", GGStrings.Music.newPlaylist, true)) }
+            return [GGMusicSection(title: "", footer: self.track.performer, rows: actions)]
+        }
+        let lists = self.session.playlists
+        let ordered = lists.filter { $0.id == self.target } + lists.filter { $0.id != self.target }
+        let matching = ordered.filter { self.matches($0.title) }
+        let playlistRows: [GGMusicRow] = matching.map { .action($0.id, $0.title, !self.containsTrack($0)) }
+        var actions: [GGMusicRow] = [.action("play", GGStrings.Music.play, true)]
+        if !self.track.performer.isEmpty {
+            actions.append(.action("lyrics", GGStrings.Music.lyrics, true))
+        }
+        return [
+            GGMusicSection(title: "", footer: self.track.performer, rows: actions),
+            GGMusicSection(title: GGStrings.Music.addToPlaylist, footer: "",
+                           rows: [.action("new", GGStrings.Music.newPlaylist, true)] + playlistRows)
+        ]
+    }
+
+    fileprivate override func select(_ row: GGMusicRow) {
+        guard case let .action(id, _, _) = row, let url = self.track.externalURL else { return }
+        let track = GGMusicTrack(url: url, title: self.track.title, performer: self.track.performer, duration: self.track.duration, artworkURL: self.track.artworkURL)
+        switch id {
+        case "play": self.openService(self.track)
+        case "lyrics": self.openLyrics(self.track)
+        case "import", "importNew":
+            guard let link = GGMusicServiceLink(url), link.youtubePlaylistID != nil else { return }
+            self.importServicePlaylist(link, target: id == "import" ? self.target : nil, title: self.track.title)
+        case "new":
+            self.prompt(title: GGStrings.Music.newPlaylist) { [weak self] title in
+                guard let self, !title.isEmpty else { return }
+                let playlist = GGMusicPlaylist(id: UUID().uuidString, title: String(title.prefix(256)), channelId: nil, tracks: [track])
+                self.save(self.session.playlists + [playlist], name: playlist.title)
+            }
+        default:
+            var playlists = self.session.playlists
+            let authorization = self.session.libraryAction()
+            guard self.session.consume(authorization), let index = playlists.firstIndex(where: { $0.id == id }),
+                  !self.containsTrack(playlists[index]) else { return }
+            playlists[index].tracks.append(track)
+            self.save(playlists, name: playlists[index].title)
+        }
+    }
+
+    private func containsTrack(_ playlist: GGMusicPlaylist) -> Bool {
+        guard let url = self.track.externalURL, let link = GGMusicServiceLink(url) else { return false }
+        return playlist.tracks.contains { track in
+            track.externalURL.flatMap(GGMusicServiceLink.init)?.embed == link.embed
+        }
+    }
+
+    private func save(_ playlists: [GGMusicPlaylist], name: String) {
+        guard self.session.save(playlists) else { self.error(GGStrings.Music.libraryLimit); return }
+        let alert = UIAlertController(title: GGStrings.Music.songAddedToPlaylist(name: name), message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: GGStrings.Music.ok, style: .default, handler: { [weak self] _ in
+            self?.navigationController?.popViewController(animated: true)
+        }))
+        self.native(alert)
+    }
+}
+
+final class GGMusicImportController: GGMusicScreen {
+    enum Source {
+        case channel(EnginePeer)
+        case spotify(GGMusicServiceLink)
+        case youtube(String, String?)
+    }
+
+    private let source: Source
+    private var spotifyPage: GGSpotifyPlaylistPage?
+    private let target: String?
+    private var libraryAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>
+    private let scan = GGMusicChannelScan()
+    private let youtubeScan = MetaDisposable()
+    private var tracks: [GGMusicTrack] = []
+    private var selected = Set<String>()
+    private var total: Int = 0
+    private var scanning = true
+    private var complete = false
+    private var scanStarted = false
+    private var scannedCount = 0
+    private var serviceTitle: String?
+    override var allowsPlayer: Bool { return false }
+    override var screenTitle: String {
+        switch self.source {
+        case let .channel(channel): return channel.compactDisplayTitle
+        case let .spotify(link): return self.serviceTitle ?? link.service.rawValue
+        case let .youtube(_, title): return self.serviceTitle ?? title ?? GGMusicServiceLink.Service.youtube.rawValue
+        }
+    }
+
+    init(session: GGMusicSession, channel: EnginePeer, target: String?, libraryAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
+        self.source = .channel(channel)
+        self.target = target
+        self.libraryAction = libraryAction
+        super.init(session: session)
+    }
+    init(session: GGMusicSession, source: Source, target: String?, libraryAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
+        self.source = source
+        self.target = target
+        self.libraryAction = libraryAction
+        super.init(session: session)
+    }
+
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !self.scanStarted else { return }
+        self.beginScan()
+    }
+
+    private func beginScan() {
+        self.scanStarted = true
+        self.scanning = true
+        self.complete = false
+        self.tracks = []
+        self.selected = []
+        self.total = 0
+        self.scannedCount = 0
+        self.refresh()
+        switch self.source {
+        case let .channel(channel):
+            self.scan.start(context: self.session.context, peerId: channel.id) { [weak self] tracks, total, complete, scanning in
+                guard let self else { return }
+                self.tracks = tracks
+                self.total = Int(total)
+                self.complete = complete
+                self.scanning = scanning
+                self.refresh()
+            }
+        case let .spotify(link):
+            self.beginSpotifyScan(link)
+        case let .youtube(id, _):
+            self.youtubeScan.set((GGMusicSongSearch.loadPlaylist(id: id) |> deliverOnMainQueue).start(next: { [weak self] result in
+                guard let self else { return }
+                self.scanning = false
+                if let result {
+                    self.serviceTitle = result.title
+                    self.tracks = result.tracks
+                    self.total = result.total
+                    self.complete = result.complete
+                } else {
+                    self.error(GGStrings.Music.serviceImportFailed)
+                }
+                self.refresh()
+            }))
+        }
+    }
+
+    private func beginSpotifyScan(_ link: GGMusicServiceLink) {
+        let page = GGSpotifyPlaylistPage(url: link.original, maximumTracks: GGMusicLibrary.maximumTracks)
+        self.spotifyPage = page
+        page.load(progress: { [weak self, weak page] found, total in
+            guard let self, let page, self.spotifyPage === page else { return }
+            self.total = total
+            self.scannedCount = found
+            self.refresh()
+        }, completion: { [weak self, weak page] result in
+            guard let self, let page, self.spotifyPage === page else { return }
+            self.spotifyPage = nil
+            self.scanning = false
+            switch result {
+            case let .success(snapshot):
+                self.serviceTitle = snapshot.title.flatMap { $0.isEmpty ? nil : $0 }
+                self.total = snapshot.total
+                self.scannedCount = 0
+                var positions = Set<Int>()
+                self.tracks = snapshot.rows.sorted { $0.position < $1.position }.compactMap { row in
+                    guard (0 ..< snapshot.total).contains(row.position),
+                          let item = GGMusicServiceLink(row.url), item.service == .spotify,
+                          let kind = item.embed.path.split(separator: "/").dropFirst().first,
+                          kind == "track" || kind == "episode",
+                          positions.insert(row.position).inserted else { return nil }
+                    return GGMusicTrack(url: item.original.absoluteString, title: row.title.isEmpty ? nil : row.title,
+                                        performer: row.artist.isEmpty ? nil : row.artist, duration: Self.spotifyDuration(row.duration), artworkURL: row.image)
+                }
+                self.complete = positions.count == snapshot.total
+            case let .failure(error):
+                if case .tooLarge? = error as? GGSpotifyPlaylistPage.Failure {
+                    self.error(GGStrings.Music.serviceImportLimit)
+                } else {
+                    self.error(GGStrings.Music.serviceImportFailed)
+                }
+            }
+            self.refresh()
+        })
+    }
+
+    private static func spotifyDuration(_ text: String) -> Int {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2 ... 3).contains(parts.count) else { return 0 }
+        var duration = 0
+        for (index, part) in parts.enumerated() {
+            guard part.utf8.count <= 3, let value = Int(part), value >= 0, index == 0 || value < 60 else { return 0 }
+            duration = duration * 60 + value
+        }
+        return duration <= 604_800 ? duration : 0
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        self.cancelScan()
+        super.viewWillDisappear(animated)
+    }
+
+    private func cancelScan() {
+        self.scan.cancel()
+        self.youtubeScan.set(nil)
+        self.spotifyPage?.cancel()
+        self.spotifyPage = nil
+        self.scanning = false
+    }
+
+    deinit { self.youtubeScan.dispose() }
+
+    fileprivate override func makeSections() -> [GGMusicSection] {
+        let tracks = self.tracks.filter { self.matches($0.title + " " + $0.performer) }
+        var info = GGStrings.Music.scanProgress(found: String(max(self.tracks.count, self.scannedCount)), total: String(self.total))
+        info += "\n" + (self.scanning ? GGStrings.Music.loading : self.complete ? GGStrings.Music.importInfo : GGStrings.Music.scanIncomplete)
+        var actions: [GGMusicRow] = [.action("all", GGStrings.Music.selectAll, !tracks.isEmpty), .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty), .action("import", GGStrings.Music.importSelected(count: String(self.selected.count)), !self.selected.isEmpty && !self.scanning)]
+        if !self.scanning && !self.complete { actions.append(.action("retry", GGStrings.Music.retryScan, true)) }
+        return [GGMusicSection(title: "", footer: info, rows: actions), GGMusicSection(title: GGStrings.Music.selectTracks, footer: "", rows: tracks.map { .track($0, self.selected.contains($0.id), false) })]
+    }
+
+    fileprivate override func select(_ row: GGMusicRow) {
+        switch row {
+        case let .track(track, _, _): if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }; self.refresh()
+        case let .action(id, _, _):
+            if id == "all" { self.selected.formUnion(self.tracks.filter { self.matches($0.title + " " + $0.performer) }.map(\.id)); self.refresh() }
+            else if id == "none" { self.selected = []; self.refresh() }
+            else if id == "import" { self.importSelected() }
+            else if id == "retry" { self.beginScan() }
+        default: break
+        }
+    }
+
+    private func importSelected() {
+        guard !self.scanning else { return }
+        let tracks = self.tracks.filter { self.selected.contains($0.id) }
+        guard !tracks.isEmpty else { return }
+        var values = self.session.playlists
+        if let target = self.target {
+            guard let index = values.firstIndex(where: { $0.id == target }) else { self.error(GGStrings.Music.unavailable); return }
+            var keys = Set(values[index].tracks.map(\.sourceKey))
+            values[index].tracks += tracks.filter { keys.insert($0.sourceKey).inserted }
+        } else {
+            let channelId: Int64?
+            if case let .channel(channel) = self.source {
+                channelId = channel.id.toInt64()
+            } else {
+                channelId = nil
+            }
+            values.append(GGMusicPlaylist(id: UUID().uuidString, title: String(self.screenTitle.prefix(256)), channelId: channelId, tracks: tracks))
+        }
+        // A selection over the metadata limit must remain editable/retryable.
+        guard GGMusicLibrary.validate(values) else { self.error(GGStrings.Music.libraryLimit); return }
+        guard self.session.consume(self.libraryAction) else { self.error(GGStrings.Music.unavailable); return }
+        guard self.session.save(values) else {
+            let current = GGMusicLibrary.playlists.snapshot(for: self.session.context.account.id.gg)
+            if let retry = self.libraryAction.retryAfterRejectedMutation(if: current) { self.libraryAction = retry }
+            self.error(GGStrings.Music.libraryLimit)
+            return
+        }
+        // Saving is metadata-only. Open the playlist, where Select → Download still asks first.
+        self.cancelScan()
+        let id = self.target ?? values.last!.id
+        if let navigation = self.navigationController as? NavigationController {
+            navigation.replaceController(self, with: GGMusicPlaylistController(session: self.session, id: id), animated: true)
+        }
+    }
+}

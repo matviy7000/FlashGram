@@ -1,0 +1,67 @@
+{
+  "generator": "ffmpeg version 8.1.1-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+  "sourceSampleRate": 48000,
+  "sourceSamples": 59376,
+  "fixtures": [
+    {
+      "name": "offline-stereo.wav",
+      "sha256": "e0d3cbe3c61338a6a0ac37470aa506600500098a54fa79c57f7a3408fda3f1e5",
+      "bytes": 237548,
+      "samples16k": 19792,
+      "streams": [
+        {
+          "codec_name": "pcm_s16le",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 2
+        }
+      ]
+    },
+    {
+      "name": "offline-voice.ogg",
+      "sha256": "f4f4cb893f691871e06404103065e148830e65370017d05d730ecc3d104d4938",
+      "bytes": 12419,
+      "samples16k": 19792,
+      "streams": [
+        {
+          "codec_name": "opus",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 1
+        }
+      ]
+    },
+    {
+      "name": "offline-aac.m4a",
+      "sha256": "e8d6034d919baeb9df588e4f2772ae618034e10713acae6a73becbf4c9a1633b",
+      "bytes": 16203,
+      "samples16k": 19797,
+      "streams": [
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 1
+        }
+      ]
+    },
+    {
+      "name": "offline-round.mp4",
+      "sha256": "68c095e84aa53d170a886f0c76c26edb0fd37113a38d9c34811b801fe6d1dd14",
+      "bytes": 18678,
+      "samples16k": 19797,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video"
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 1
+        }
+      ]
+    }
+  ]
+}

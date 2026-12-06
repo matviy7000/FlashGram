@@ -1,0 +1,51 @@
+--- a/Sources/ZIPFoundation/Data+Compression.swift
++++ b/Sources/ZIPFoundation/Data+Compression.swift
+@@ -105,9 +105,7 @@
+         var crc32 = CRC32(0)
+         let destPointer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+         defer { destPointer.deallocate() }
+-        let streamPointer = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+-        defer { streamPointer.deallocate() }
+-        var stream = streamPointer.pointee
++        var stream = compression_stream()
+         var status = compression_stream_init(&stream, operation, COMPRESSION_ZLIB)
+         guard status != COMPRESSION_STATUS_ERROR else { throw CompressionError.invalidStream }
+         defer { compression_stream_destroy(&stream) }
+@@ -124,20 +122,31 @@
+                     position += Int64(stream.prepare(for: sourceData))
+                 } catch { throw error }
+             }
++            let inputCount = stream.src_size
+             if let sourceData = sourceData {
+                 sourceData.withUnsafeBytes { rawBufferPointer in
+-                    if let baseAddress = rawBufferPointer.baseAddress {
+-                        let pointer = baseAddress.assumingMemoryBound(to: UInt8.self)
+-                        stream.src_ptr = pointer.advanced(by: sourceData.count - stream.src_size)
+-                        let flags = sourceData.count < bufferSize ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0
+-                        status = compression_stream_process(&stream, flags)
+-                    }
++                    stream.src_ptr = rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
++                        .advanced(by: sourceData.count - stream.src_size)
++                    // Process EOF too: skipping an empty source leaves status at OK forever
++                    // on a truncated deflate stream. A full final input chunk is EOF as well.
++                    let flags = position == size ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0
++                    status = compression_stream_process(&stream, flags)
+                 }
+                 if operation == COMPRESSION_STREAM_ENCODE &&
+                     isExhausted && skipCRC32 == false { crc32 = sourceData.crc32(checksum: crc32) }
+             }
+             switch status {
+             case COMPRESSION_STATUS_OK, COMPRESSION_STATUS_END:
++                // A successful iteration must finish, consume input, or produce output.
++                // Bound malformed-input work without depending on a user pressing Cancel.
++                guard status == COMPRESSION_STATUS_END || stream.src_size < inputCount ||
++                    stream.dst_size < bufferSize else { throw CompressionError.corruptedData }
++                if operation == COMPRESSION_STREAM_DECODE && status == COMPRESSION_STATUS_END {
++                    // A CRC of the decoded prefix cannot validate unconsumed ZIP payload bytes.
++                    guard position == size && stream.src_size == 0 else {
++                        throw CompressionError.corruptedData
++                    }
++                }
+                 let outputData = Data(bytesNoCopy: destPointer, count: bufferSize - stream.dst_size, deallocator: .none)
+                 try consumer(outputData)
+                 if operation == COMPRESSION_STREAM_DECODE && !skipCRC32 { crc32 = outputData.crc32(checksum: crc32) }

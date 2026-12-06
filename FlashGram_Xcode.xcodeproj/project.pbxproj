@@ -1,0 +1,102 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		D744598C7C204CB79D9A0001 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = D744598C7C204CB79D9A0007 /* Project configurations */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = D744598C7C204CB79D9A0002 /* Main Group */;
+			productRefGroup = D744598C7C204CB79D9A0003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (D744598C7C204CB79D9A0005 /* FlashGram */);
+		};
+		D744598C7C204CB79D9A0002 /* Main Group */ = {
+			isa = PBXGroup;
+			children = (D744598C7C204CB79D9A0003 /* Products */);
+			sourceTree = "<group>";
+		};
+		D744598C7C204CB79D9A0003 /* Products */ = {
+			isa = PBXGroup;
+			children = (D744598C7C204CB79D9A0004 /* FlashGram.app */);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D744598C7C204CB79D9A0004 /* FlashGram.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = FlashGram.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		D744598C7C204CB79D9A0005 /* FlashGram */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D744598C7C204CB79D9A0008 /* Target configurations */;
+			buildPhases = (D744598C7C204CB79D9A0006 /* Compile with Bazel */);
+			buildRules = ();
+			dependencies = ();
+			name = FlashGram;
+			productName = FlashGram;
+			productReference = D744598C7C204CB79D9A0004 /* FlashGram.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D744598C7C204CB79D9A0006 /* Compile with Bazel */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Compile with Bazel";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(FULL_PRODUCT_NAME)/Telegram");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec /usr/bin/env python3 -u \"$SRCROOT/build-system/Make/FlashGramCloudBuild.py\"\n";
+			showEnvVarsInLog = 0;
+		};
+		D744598C7C204CB79D9A0007 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D744598C7C204CB79D9A0009 /* Debug */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D744598C7C204CB79D9A0008 /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D744598C7C204CB79D9A000A /* Debug */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D744598C7C204CB79D9A0009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = iphoneos;
+			};
+			name = Debug;
+		};
+		D744598C7C204CB79D9A000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				EXECUTABLE_NAME = Telegram;
+				GENERATE_INFOPLIST_FILE = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.telegram;
+				PRODUCT_NAME = FlashGram;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = NO;
+			};
+			name = Debug;
+		};
+	};
+	rootObject = D744598C7C204CB79D9A0001 /* Project object */;
+}

@@ -1,0 +1,26 @@
+test_suite(
+    name = "AllTests",
+    tests = [
+        "//FlashGram/GGCore:GGCoreTests",
+        "//FlashGram/Features/Shared:GGFeaturesSharedTests",
+        "//FlashGram/Features/Voice:GGVoiceTranscriptionModelTests",
+        "//submodules/MediaPlayer:OfflineAudioReaderTests",
+        "//submodules/MediaPlayer:MediaPlayerShutdownTests",
+        "//submodules/MediaPlayer:MediaPlayerValueTests",
+        "//FlashGram/Features/Messages:GGMessagesTests",
+        "//FlashGram/Features/AntiDelete:GGAntiDeleteTests",
+        "//FlashGram/Features/Appearance:GGAppearanceChoicesTests",
+        "//FlashGram/Features/CallsMedia:GGCallRecordingModeTests",
+        "//FlashGram/Features/Interface:GGAvatarCornersTests",
+        "//FlashGram/Features/Music:GGMusicFileLeaseTests",
+        "//FlashGram/Features/Music:GGMusicValueTests",
+        "//FlashGram/Features/Music:GGMusicLibraryActionTests",
+        "//FlashGram/Features/SigningManager:GGSigningCoreTests",
+        "//submodules/TelegramUI:SharedMediaPlayerGuardTests",
+        "//FlashGram/Features/RegDate:GGRegDateTests",
+        "//FlashGram/GGSettingsUI:GGSettingsUIModelTests",
+    ],
+    visibility = [
+        "//visibility:public",
+    ],
+)

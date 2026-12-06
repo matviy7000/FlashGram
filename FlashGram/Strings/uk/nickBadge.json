@@ -1,0 +1,11 @@
+{
+  "nickBadge.bulletin.more": "Детальніше",
+  "nickBadge.bulletin.someone": "Ця людина",
+  "nickBadge.bulletin.supporter": "У {name} є значок підтримки",
+  "nickBadge.bulletin.team": "У {name} є значок команди",
+  "nickBadge.screen.offFooter": "Значки недоступні в цій збірці.",
+  "nickBadge.screen.status": "Ваш значок",
+  "nickBadge.screen.statusHeader": "Статус",
+  "nickBadge.screen.title": "Значок біля ніка",
+  "nickBadge.status.off": "Показ вимкнено"
+}

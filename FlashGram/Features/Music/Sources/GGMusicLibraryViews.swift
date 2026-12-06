@@ -1,0 +1,252 @@
+import UIKit
+import AccountContext
+import GGCore
+import SwiftSignalKit
+import Display
+
+final class GGMusicCoverGrid: UIView {
+    private let tiles: [UIImageView] = (0 ..< 4).map { _ in
+        let image = UIImageView()
+        image.clipsToBounds = true
+        return image
+    }
+    private let requests = MetaDisposable()
+    private var representedTracks: [GGMusicTrack]?
+    private var usedTiles = 1
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.clipsToBounds = true
+        self.layer.cornerRadius = 12
+        self.layer.cornerCurve = .continuous
+        self.accessibilityElementsHidden = true
+        for tile in self.tiles { self.addSubview(tile) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func display(_ tracks: [GGMusicTrack], context: AccountContext, tint: UIColor, background: UIColor) {
+        let tracks = Array(tracks.prefix(4))
+        for (index, tile) in self.tiles.enumerated() {
+            tile.tintColor = tint.withAlphaComponent(0.82)
+            tile.backgroundColor = background.mixedWith(tint, alpha: CGFloat(index + 1) * 0.045)
+        }
+        guard self.representedTracks != tracks else { return }
+        self.representedTracks = tracks
+        self.usedTiles = tracks.count > 1 ? 4 : 1
+        let requests = DisposableSet()
+        self.requests.set(requests)
+        for (index, tile) in self.tiles.enumerated() {
+            tile.isHidden = index >= self.usedTiles
+            tile.image = UIImage(systemName: "music.note")
+            tile.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: self.usedTiles == 1 ? 28 : 19, weight: .medium)
+            tile.contentMode = .center
+        }
+        for (index, track) in tracks.enumerated() {
+            requests.add((GGMusicArtwork.image(track, context: context) |> deliverOnMainQueue).start(next: { [weak self] image in
+                guard let self, self.representedTracks == tracks, let image else { return }
+                self.tiles[index].image = image
+                self.tiles[index].contentMode = .scaleAspectFill
+            }))
+        }
+        self.setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if self.usedTiles == 1 {
+            self.tiles[0].frame = self.bounds
+        } else {
+            let width = floor(self.bounds.width / 2)
+            let height = floor(self.bounds.height / 2)
+            for (index, tile) in self.tiles.enumerated() {
+                tile.frame = CGRect(x: index.isMultiple(of: 2) ? 0 : width, y: index < 2 ? 0 : height,
+                                    width: index.isMultiple(of: 2) ? width : self.bounds.width - width,
+                                    height: index < 2 ? height : self.bounds.height - height)
+            }
+        }
+    }
+
+    deinit { self.requests.dispose() }
+}
+
+final class GGMusicPlaylistCard: UIControl {
+    private let cover = GGMusicCoverGrid(frame: .zero)
+    private let name = UILabel()
+    private let subtitle = UILabel()
+    private let offlineBadge = UIImageView(image: UIImage(systemName: "arrow.down.circle.fill"))
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let labels = UIStackView(arrangedSubviews: [self.name, self.subtitle])
+        labels.axis = .vertical
+        labels.spacing = 2
+        let card = UIStackView(arrangedSubviews: [self.cover, labels])
+        card.axis = .vertical
+        card.spacing = 8
+        self.name.font = .preferredFont(forTextStyle: .headline)
+        self.name.adjustsFontForContentSizeCategory = true
+        self.name.numberOfLines = 2
+        self.subtitle.font = .preferredFont(forTextStyle: .subheadline)
+        self.subtitle.adjustsFontForContentSizeCategory = true
+        self.subtitle.numberOfLines = 2
+        self.offlineBadge.contentMode = .center
+        self.offlineBadge.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
+        self.offlineBadge.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        self.offlineBadge.layer.cornerRadius = 13
+        self.cover.addSubview(self.offlineBadge)
+        self.addSubview(card)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        self.offlineBadge.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: self.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: self.trailingAnchor),
+            card.topAnchor.constraint(equalTo: self.topAnchor),
+            card.bottomAnchor.constraint(lessThanOrEqualTo: self.bottomAnchor),
+            self.cover.heightAnchor.constraint(equalTo: self.cover.widthAnchor),
+            self.offlineBadge.topAnchor.constraint(equalTo: self.cover.topAnchor, constant: 7),
+            self.offlineBadge.trailingAnchor.constraint(equalTo: self.cover.trailingAnchor, constant: -7),
+            self.offlineBadge.widthAnchor.constraint(equalToConstant: 26),
+            self.offlineBadge.heightAnchor.constraint(equalToConstant: 26)
+        ])
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = .button
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func display(_ playlist: GGMusicPlaylist, context: AccountContext, tint: UIColor, background: UIColor, foreground: UIColor, secondary: UIColor, offline: Bool) {
+        self.cover.display(playlist.tracks, context: context, tint: tint, background: background)
+        self.name.text = playlist.title
+        self.name.textColor = foreground
+        let count = GGStrings.Music.trackCount(count: playlist.tracks.count)
+        self.subtitle.text = offline ? count + " · " + GGStrings.Music.offlineLabel : count
+        self.subtitle.textColor = secondary
+        self.offlineBadge.isHidden = !offline
+        self.offlineBadge.tintColor = tint
+        self.accessibilityLabel = self.name.text
+        self.accessibilityValue = self.subtitle.text
+    }
+}
+
+final class GGMusicPlaylistGridCell: UITableViewCell {
+    let cards = [GGMusicPlaylistCard(frame: .zero), GGMusicPlaylistCard(frame: .zero)]
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.selectionStyle = .none
+        self.separatorInset.left = 10_000
+        self.backgroundColor = .clear
+        let stack = UIStackView(arrangedSubviews: self.cards)
+        stack.alignment = .fill
+        stack.distribution = .fillEqually
+        stack.spacing = 16
+        self.contentView.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -12)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+final class GGMusicPlaylistHeroCell: UITableViewCell {
+    let cover = GGMusicCoverGrid(frame: .zero)
+    let name = UILabel()
+    let subtitle = UILabel()
+    let download = UIButton(type: .system)
+    let play = UIButton(type: .system)
+    let shuffle = UIButton(type: .system)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.selectionStyle = .none
+        self.separatorInset.left = 10_000
+        self.backgroundColor = .clear
+        self.name.font = .preferredFont(forTextStyle: .largeTitle)
+        self.name.adjustsFontForContentSizeCategory = true
+        self.name.numberOfLines = 2
+        self.name.textAlignment = .center
+        self.subtitle.font = .preferredFont(forTextStyle: .subheadline)
+        self.subtitle.adjustsFontForContentSizeCategory = true
+        self.subtitle.numberOfLines = 2
+        self.subtitle.textAlignment = .center
+
+        let controls = UIStackView(arrangedSubviews: [self.download, self.play, self.shuffle])
+        controls.alignment = .center
+        controls.spacing = 24
+        let column = UIStackView(arrangedSubviews: [self.cover, self.name, self.subtitle, controls])
+        column.alignment = .center
+        column.axis = .vertical
+        column.spacing = 8
+        column.setCustomSpacing(16, after: self.subtitle)
+        self.contentView.addSubview(column)
+        column.translatesAutoresizingMaskIntoConstraints = false
+        let coverWidth = self.cover.widthAnchor.constraint(equalToConstant: 216)
+        coverWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            column.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
+            column.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16),
+            column.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 10),
+            column.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -16),
+            self.cover.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
+            self.cover.heightAnchor.constraint(equalTo: self.cover.widthAnchor),
+            coverWidth
+        ])
+        for (button, image, size) in [(self.download, "arrow.down", CGFloat(46)), (self.play, "play.fill", 60), (self.shuffle, "shuffle", 46)] {
+            button.setImage(UIImage(systemName: image, withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.41, weight: .semibold)), for: .normal)
+            button.layer.cornerRadius = size * 0.5
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: size), button.heightAnchor.constraint(equalToConstant: size)])
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+final class GGMusicTrackCell: UITableViewCell {
+    let cover = GGMusicCoverGrid(frame: .zero)
+    let name = UILabel()
+    let subtitle = UILabel()
+    let duration = UILabel()
+    let more = UIButton(type: .system)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.cover.layer.cornerRadius = 8
+        self.name.font = .preferredFont(forTextStyle: .body)
+        self.name.adjustsFontForContentSizeCategory = true
+        self.name.numberOfLines = 2
+        self.subtitle.font = .preferredFont(forTextStyle: .subheadline)
+        self.subtitle.adjustsFontForContentSizeCategory = true
+        self.subtitle.numberOfLines = 2
+        self.duration.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        self.duration.setContentCompressionResistancePriority(.required, for: .horizontal)
+        self.more.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+        let labels = UIStackView(arrangedSubviews: [self.name, self.subtitle])
+        labels.axis = .vertical
+        labels.spacing = 2
+        let row = UIStackView(arrangedSubviews: [self.cover, labels, self.duration, self.more])
+        row.alignment = .center
+        row.spacing = 12
+        self.contentView.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -10),
+            row.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 7),
+            row.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -7),
+            self.cover.widthAnchor.constraint(equalToConstant: 48),
+            self.cover.heightAnchor.constraint(equalToConstant: 48),
+            self.more.widthAnchor.constraint(equalToConstant: 38),
+            self.more.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        self.separatorInset.left = 76
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}

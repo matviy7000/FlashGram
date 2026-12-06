@@ -1,0 +1,252 @@
+import Foundation
+import GGCore
+import SwiftSignalKit
+
+enum GGMusicSongSearch {
+    struct PlaylistContents {
+        let title: String?
+        let tracks: [GGMusicTrack]
+        let total: Int
+        let complete: Bool
+    }
+
+    private static let browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+    static func search(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
+        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        guard !query.isEmpty else { return .single([]) }
+        let payload: [String: Any] = [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
+            "query": query
+        ]
+        let body = try? JSONSerialization.data(withJSONObject: payload)
+        let primary: Signal<[GGMusicTrack]?, NoError>
+        if let body, let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") {
+            let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
+                                           allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
+            primary = self.fetch(request)
+            |> map { $0.flatMap(Self.musicResults) }
+        } else {
+            primary = .single(nil)
+        }
+        return primary
+        |> mapToSignal { music -> Signal<[GGMusicTrack]?, NoError> in
+            if let music, !music.isEmpty { return .single(music) }
+            return self.webPage(query) |> map { $0.flatMap(Self.webResults) ?? music }
+        }
+    }
+
+    static func searchPlaylists(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
+        return self.webPage(query, filter: "EgIQAw==") |> map { $0.flatMap(Self.webPlaylistResults) }
+    }
+
+    static func loadPlaylist(id: String) -> Signal<PlaylistContents?, NoError> {
+        guard (10 ... 128).contains(id.count), self.isVideoIdentifier(id),
+              let url = URL(string: "https://www.youtube.com/playlist?list=\(id)&ucbcb=1") else { return .single(nil) }
+        let request = GGNetworkRequest(url: url, maxBytes: 4 * 1024 * 1024,
+                                       allowedHosts: ["www.youtube.com", "youtube.com"], userAgent: self.browserAgent)
+        return self.fetch(request) |> map { $0.flatMap { Self.playlistContents($0, id: id) } }
+    }
+
+    private static func webPage(_ query: String, filter: String? = nil) -> Signal<Data?, NoError> {
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "www.youtube.com"
+        url.path = "/results"
+        var items = [URLQueryItem(name: "search_query", value: query), URLQueryItem(name: "ucbcb", value: "1")]
+        if let filter { items.append(URLQueryItem(name: "sp", value: filter)) }
+        url.queryItems = items
+        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let address = url.url else { return .single(nil) }
+        let request = GGNetworkRequest(url: address, maxBytes: 4 * 1024 * 1024,
+                                       allowedHosts: ["www.youtube.com", "youtube.com", "consent.youtube.com"], userAgent: self.browserAgent)
+        return self.fetch(request)
+    }
+
+    private static func fetch(_ request: GGNetworkRequest) -> Signal<Data?, NoError> {
+        return GGNetwork.shared.fetch(request)
+        |> map { $0.data }
+        |> `catch` { _ -> Signal<Data?, NoError> in .single(nil) }
+        |> timeout(7.0, queue: .mainQueue(), alternate: .single(nil))
+    }
+
+    static func musicResults(_ data: Data) -> [GGMusicTrack]? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let contents = root["contents"] else { return nil }
+        return self.tracks(in: contents) { dictionary in
+            guard let row = dictionary["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
+            let thumbnail = (row["overlay"] as? [String: Any])?["musicItemThumbnailOverlayRenderer"] as? [String: Any]
+            let content = thumbnail?["content"] as? [String: Any]
+            let button = content?["musicPlayButtonRenderer"] as? [String: Any]
+            let endpoint = button?["playNavigationEndpoint"] as? [String: Any]
+            let watch = endpoint?["watchEndpoint"] as? [String: Any]
+            let item = row["playlistItemData"] as? [String: Any]
+            let columns = (row["flexColumns"] as? [[String: Any]] ?? []).compactMap {
+                ($0["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
+            }
+            let details = columns.dropFirst().first.flatMap(Self.label) ?? ""
+            let performer = details.components(separatedBy: " • ").first { $0 != "Song" && $0 != "Video" } ?? ""
+            let duration = details.components(separatedBy: " • ").reversed().lazy.compactMap(Self.duration).first ?? 0
+            return Self.track(id: (watch?["videoId"] as? String) ?? (item?["videoId"] as? String),
+                              title: columns.first.flatMap(Self.label), performer: performer, duration: duration)
+        }
+    }
+
+    static func webResults(_ data: Data) -> [GGMusicTrack]? {
+        guard let contents = self.webContents(data) else { return nil }
+        return self.tracks(in: contents) { dictionary in
+            guard let row = dictionary["videoRenderer"] as? [String: Any],
+                  let duration = Self.label(row["lengthText"]).flatMap(Self.duration) else { return nil }
+            return Self.track(id: row["videoId"] as? String, title: Self.label(row["title"]),
+                              performer: Self.label(row["ownerText"]) ?? Self.label(row["longBylineText"]) ?? "", duration: duration)
+        }
+    }
+
+    static func webPlaylistResults(_ data: Data) -> [GGMusicTrack]? {
+        guard let contents = self.webContents(data) else { return nil }
+        return self.tracks(in: contents) { dictionary in
+            let id: String?
+            let title: String?
+            if let lockup = dictionary["lockupViewModel"] as? [String: Any],
+               lockup["contentType"] as? String == "LOCKUP_CONTENT_TYPE_PLAYLIST" {
+                id = lockup["contentId"] as? String
+                let metadata = lockup["metadata"] as? [String: Any]
+                let viewModel = metadata?["lockupMetadataViewModel"] as? [String: Any]
+                title = (viewModel?["title"] as? [String: Any])?["content"] as? String
+            } else if let playlist = dictionary["playlistRenderer"] as? [String: Any] {
+                id = playlist["playlistId"] as? String
+                title = Self.label(playlist["title"])
+            } else {
+                return nil
+            }
+            guard let id, (10 ... 128).contains(id.count), Self.isVideoIdentifier(id),
+                  let title, !title.isEmpty else { return nil }
+            return GGMusicTrack(url: "https://music.youtube.com/playlist?list=\(id)", title: title, performer: "YouTube Music")
+        }
+    }
+
+    static func playlistContents(_ data: Data, id: String) -> PlaylistContents? {
+        guard let root = self.webRoot(data),
+              let contents = root["contents"] as? [String: Any],
+              let browse = contents["twoColumnBrowseResultsRenderer"] as? [String: Any],
+              let tabs = browse["tabs"] as? [[String: Any]] else { return nil }
+        let renderers = tabs.compactMap { $0["tabRenderer"] as? [String: Any] }
+        guard let tab = renderers.first(where: { $0["selected"] as? Bool == true }) ?? (renderers.count == 1 ? renderers.first : nil),
+              let content = tab["content"] as? [String: Any], let list = Self.playlistRows(content) else { return nil }
+
+        let header = (root["header"] as? [String: Any])?["playlistHeaderRenderer"] as? [String: Any]
+        let metadata = (root["metadata"] as? [String: Any])?["playlistMetadataRenderer"] as? [String: Any]
+        let primary = ((root["sidebar"] as? [String: Any])?["playlistSidebarRenderer"] as? [String: Any])?["items"] as? [[String: Any]]
+        let sidebar = primary?.compactMap { $0["playlistSidebarPrimaryInfoRenderer"] as? [String: Any] }.first
+        let titleRuns = (sidebar?["title"] as? [String: Any])?["runs"] as? [[String: Any]]
+        let watch = (titleRuns?.first?["navigationEndpoint"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
+        let indexURL = (metadata?["androidAppindexingLink"] as? String) ?? (metadata?["iosAppindexingLink"] as? String)
+        let metadataID = indexURL.flatMap { URLComponents(string: $0)?.queryItems?.first(where: { $0.name == "list" })?.value }
+        let pageIDs = [list.id, header?["playlistId"] as? String, watch?["playlistId"] as? String, metadataID].compactMap { $0 }
+        guard !pageIDs.isEmpty, pageIDs.allSatisfy({ $0 == id }) else { return nil }
+
+        let maxTracks = GGMusicLibrary.maximumTracks
+        let tracks = list.rows.prefix(maxTracks).compactMap(Self.playlistTrack)
+        guard !tracks.isEmpty else { return nil }
+        let stats = sidebar?["stats"] as? [[String: Any]]
+        let stat = (stats?.first?["runs"] as? [[String: Any]])?.first?["text"] as? String
+        let count = stat.flatMap { Int($0.filter { $0.isASCII && $0.isNumber }) } ?? 0
+        let total = max(tracks.count, count)
+        return PlaylistContents(title: (metadata?["title"] as? String) ?? Self.label(header?["title"]), tracks: tracks, total: total,
+                                complete: tracks.count == list.rows.count && tracks.count == total)
+    }
+
+    private static func playlistRows(_ content: [String: Any]) -> (rows: [[String: Any]], id: String?)? {
+        if let list = content["playlistVideoListRenderer"] as? [String: Any], let rows = list["contents"] as? [[String: Any]] {
+            return (rows, list["playlistId"] as? String)
+        }
+        guard let section = content["sectionListRenderer"] as? [String: Any], let sections = section["contents"] as? [[String: Any]] else { return nil }
+        for section in sections {
+            guard let item = section["itemSectionRenderer"] as? [String: Any], let rows = item["contents"] as? [[String: Any]] else { continue }
+            for row in rows {
+                if let list = row["playlistVideoListRenderer"] as? [String: Any], let tracks = list["contents"] as? [[String: Any]] {
+                    return (tracks, list["playlistId"] as? String)
+                }
+            }
+            if rows.contains(where: { $0["playlistVideoRenderer"] != nil || ($0["lockupViewModel"] as? [String: Any])?["contentType"] as? String == "LOCKUP_CONTENT_TYPE_VIDEO" }) {
+                return (rows, nil)
+            }
+        }
+        return nil
+    }
+
+    private static func playlistTrack(_ object: [String: Any]) -> GGMusicTrack? {
+        if let row = object["playlistVideoRenderer"] as? [String: Any], row["isPlayable"] as? Bool != false {
+            let seconds = (row["lengthSeconds"] as? String).flatMap(Int.init) ?? Self.label(row["lengthText"]).flatMap(Self.duration) ?? 0
+            return Self.track(id: row["videoId"] as? String, title: Self.label(row["title"]),
+                              performer: Self.label(row["shortBylineText"]) ?? "", duration: seconds)
+        }
+        guard let lockup = object["lockupViewModel"] as? [String: Any],
+              lockup["contentType"] as? String == "LOCKUP_CONTENT_TYPE_VIDEO" else { return nil }
+        let metadata = (lockup["metadata"] as? [String: Any])?["lockupMetadataViewModel"] as? [String: Any]
+        let content = (metadata?["metadata"] as? [String: Any])?["contentMetadataViewModel"] as? [String: Any]
+        let rows = content?["metadataRows"] as? [[String: Any]]
+        let parts = rows?.first?["metadataParts"] as? [[String: Any]]
+        return Self.track(id: lockup["contentId"] as? String, title: Self.label(metadata?["title"]),
+                          performer: Self.label(parts?.first?["text"]) ?? "", duration: 0)
+    }
+
+    private static func webContents(_ data: Data) -> Any? {
+        return self.webRoot(data)?["contents"]
+    }
+
+    private static func webRoot(_ data: Data) -> [String: Any]? {
+        guard let html = String(data: data, encoding: .utf8),
+              let assignment = html.range(of: #"\bytInitialData(?:["']\])?\s*=\s*(?=\{)"#, options: .regularExpression),
+              let scriptEnd = html.range(of: "</script>", range: assignment.upperBound ..< html.endIndex),
+              let jsonEnd = html[assignment.upperBound ..< scriptEnd.lowerBound].lastIndex(of: "}") else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(html[assignment.upperBound ... jsonEnd].utf8))) as? [String: Any]
+    }
+
+    private static func tracks(in contents: Any, parse: ([String: Any]) -> GGMusicTrack?) -> [GGMusicTrack] {
+        var results: [GGMusicTrack] = []
+        var seen = Set<String>()
+        func visit(_ node: Any, depth: Int) {
+            guard depth < 48, results.count < 24 else { return }
+            if let dictionary = node as? [String: Any] {
+                if let track = parse(dictionary), seen.insert(track.sourceKey).inserted {
+                    results.append(track)
+                }
+                for child in dictionary.values { visit(child, depth: depth + 1) }
+            } else if let rows = node as? [Any] {
+                for row in rows { visit(row, depth: depth + 1) }
+            }
+        }
+        visit(contents, depth: 0)
+        return results
+    }
+
+    private static func track(id: String?, title: String?, performer: String, duration: Int) -> GGMusicTrack? {
+        guard let id, id.count == 11, self.isVideoIdentifier(id),
+              let title, !title.isEmpty, (0 ... 604_800).contains(duration) else { return nil }
+        return GGMusicTrack(url: "https://music.youtube.com/watch?v=\(id)", title: title, performer: performer, duration: duration,
+                            artworkURL: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+    }
+
+    private static func isVideoIdentifier(_ value: String) -> Bool {
+        return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+
+    private static func label(_ value: Any?) -> String? {
+        guard let label = value as? [String: Any] else { return nil }
+        if let text = (label["simpleText"] as? String) ?? (label["content"] as? String) { return text }
+        return (label["runs"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
+    }
+
+    private static func duration(_ text: String) -> Int? {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2 ... 3).contains(parts.count) else { return nil }
+        var seconds = 0
+        for (index, part) in parts.enumerated() {
+            guard part.utf8.count <= 3,
+                  let number = Int(part), number >= 0, index == 0 || number < 60 else { return nil }
+            seconds = seconds * 60 + number
+        }
+        return seconds <= 604_800 ? seconds : nil
+    }
+}

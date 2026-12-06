@@ -1,0 +1,166 @@
+import Darwin
+import Foundation
+import SwiftSignalKit
+import GGCore
+import GGLocalAssistantBridge
+
+/// One device-local model, outside the account database and excluded from backups.
+/// No request downloads it implicitly. Only the explicit confirmation UI calls downloadConfirmed().
+final class GGLocalAssistantModel {
+    static let shared = GGLocalAssistantModel()
+    static let expectedBytes: Int64 = 190085487
+    static let sha256 = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+    static let downloadURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin")!
+
+    enum State: Equatable {
+        case checking
+        case missing
+        case downloading(Int64)
+        case ready(URL)
+        case failed
+    }
+
+    private let queue = DispatchQueue(label: "org.flashgram.assistant-model", qos: .utility)
+    private let promise = ValuePromise<State>(.checking, ignoreRepeated: true)
+    private var currentState: State = .checking
+    private var download: Disposable?
+    private let directory: URL?
+    private var modelURL: URL? { return self.directory?.appendingPathComponent("ggml-small-q5_1.bin") }
+
+    private init() {
+        self.directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("FlashGramAssistant/Model", isDirectory: true)
+        self.queue.async {
+            guard let path = self.modelURL else { self.setState(.failed); return }
+            // Interrupted downloads are never promoted to a model. Remove only our own staging files.
+            if let directory = self.directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                for file in files where file.lastPathComponent.hasPrefix("download-") && file.pathExtension == "partial" {
+                    let name = file.deletingPathExtension().lastPathComponent
+                    guard UUID(uuidString: String(name.dropFirst("download-".count))) != nil else { continue }
+                    GGFileIntegrity.removeRegularFile(file)
+                }
+            }
+            if !FileManager.default.fileExists(atPath: path.path) {
+                self.setState(.missing)
+            } else {
+                self.setState(GGFileIntegrity.verify(path, expectedBytes: Self.expectedBytes, sha256: Self.sha256) ? .ready(path) : .failed)
+            }
+        }
+    }
+
+    var state: Signal<State, NoError> { return self.promise.get() }
+
+    private func setState(_ state: State) {
+        self.currentState = state
+        self.promise.set(state)
+    }
+
+    func downloadConfirmed() {
+        self.queue.async {
+            if case .ready = self.currentState { return }
+            guard GGLocalAssistantIsAvailable(), self.currentState != .checking, self.download == nil,
+                var directory = self.directory, let model = self.modelURL else { return }
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try directory.setResourceValues(values)
+            } catch {
+                self.setState(.failed)
+                return
+            }
+            let staging = directory.appendingPathComponent("download-\(UUID().uuidString).partial")
+            self.setState(.downloading(0))
+            // The owned event survives this queue hop. Installation rechecks its descriptor/hash
+            // and policy before rename; dropped/failed events clean only their own staging file.
+            self.download = GGNetwork.shared.download(url: Self.downloadURL, to: staging, expectedBytes: Self.expectedBytes, sha256: Self.sha256).start(next: { event in
+                self.queue.async {
+                    switch event {
+                    case let .progress(bytes):
+                        self.setState(.downloading(bytes))
+                    case let .complete(file):
+                        self.setState(file.install(to: model) ? .ready(model) : .failed)
+                    }
+                }
+            }, error: { _ in
+                self.queue.async {
+                    self.download?.dispose()
+                    self.download = nil
+                    self.setState(.failed)
+                }
+            }, completed: {
+                self.queue.async {
+                    self.download?.dispose()
+                    self.download = nil
+                }
+            })
+        }
+    }
+}
+
+enum GGLocalAssistantInference {
+    static var isAvailable: Bool { return GGLocalAssistantIsAvailable() }
+    private static let queue = DispatchQueue(label: "org.flashgram.assistant-inference", qos: .userInitiated)
+
+    struct Prediction: Decodable {
+        let index: Int
+        let action: String
+        let value: String
+
+        var operation: GGSettingsAssistantCommand.Operation? {
+            switch self.action {
+            case "find": return .find
+            case "on": return .toggle(true)
+            case "off": return .toggle(false)
+            case "set": return self.value.isEmpty || self.value.count > 80 ? nil : .set(self.value)
+            case "up": return .step(1)
+            case "down": return .step(-1)
+            default: return nil
+            }
+        }
+    }
+
+    static func predict(
+        input: String, candidates: [String], modelPath: URL,
+        completion: @escaping (Prediction?) -> Void
+    ) -> Disposable {
+        let cancellation = GGLocalAssistantCancellation()
+        let deadline = DispatchWorkItem { cancellation.cancel() }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 55, execute: deadline)
+        let catalogue = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        let safeInput = input.replacingOccurrences(of: "<|", with: "< |")
+        let prompt = """
+        <|im_start|>system
+        Match the request to a numbered FlashGram setting. Return JSON with keys action, index, value in that order. value is empty except for a requested setting value. For a setting that is not listed use unavailable and index 0. If the setting or action is unclear use clarify and index 0.
+        off: disable, вимкни, виключи, відключи, выключи, отключи.
+        on: enable, увімкни, включи, включить.
+        find: show, where, знайди, де, де знаходиться, найди, где.
+        down: reduce, зменш, приглуши, уменьши. up: increase, збільш, увеличь.
+        set: set a specific number, встанови на, поставь на.
+        Numbered settings:
+        \(catalogue)
+        <|im_end|>
+        <|im_start|>user
+        де налаштування галереї, якщо галереї немає в переліку?<|im_end|>
+        <|im_start|>assistant
+        {"action":"unavailable","index":0,"value":""}<|im_end|>
+        <|im_start|>user
+        \(safeInput)<|im_end|>
+        <|im_start|>assistant
+
+        """
+        self.queue.async {
+            defer { deadline.cancel() }
+            let prediction: Prediction? = autoreleasepool {
+                guard !cancellation.isCancelled(), let raw = GGLocalAssistantRun(modelPath.path, prompt, cancellation),
+                      let data = raw.data(using: .utf8) else { return nil }
+                return try? JSONDecoder().decode(Prediction.self, from: data)
+            }
+            DispatchQueue.main.async { completion(prediction) }
+        }
+        return ActionDisposable {
+            deadline.cancel()
+            cancellation.cancel()
+        }
+    }
+}

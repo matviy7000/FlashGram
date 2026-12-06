@@ -1,0 +1,265 @@
+import Foundation
+import CryptoKit
+import Postbox
+import TelegramCore
+import AccountContext
+import SwiftSignalKit
+import GGCore
+
+struct GGMusicTrack: Codable, Equatable, GGSettingValue {
+    struct LocalAudio: Codable, Equatable {
+        static let maximumBytes = 256 * 1_024 * 1_024
+        let bytes: Int
+        let name: String
+        let mimeType: String
+        let resourceId: Int64
+    }
+
+    let id: String
+    let title: String
+    let performer: String
+    let duration: Int
+    let peerId: Int64?
+    let namespace: Int32?
+    let messageId: Int32?
+    let fileData: Data?
+    let externalURL: String?
+    let artworkURL: String?
+    let localAudio: LocalAudio?
+
+    var canDownload: Bool { return self.externalURL == nil && self.localAudio == nil }
+    var offlineBytes: Int64? { return self.localAudio.map { Int64($0.bytes) } ?? self.file?.size }
+
+    var message: MessageId? {
+        guard let peerId, let namespace, let messageId else { return nil }
+        return MessageId(peerId: PeerId(peerId), namespace: namespace, id: messageId)
+    }
+
+    var file: TelegramMediaFile? {
+        guard let fileData else { return nil }
+        return PostboxDecoder(buffer: MemoryBuffer(data: fileData)).decodeRootObject() as? TelegramMediaFile
+    }
+
+    var sourceKey: String {
+        if let externalURL { return externalURL }
+        if self.localAudio != nil { return self.id }
+        return "\(peerId ?? 0):\(namespace ?? 0):\(messageId ?? 0)"
+    }
+
+    init(message: Message, file: TelegramMediaFile) {
+        self.id = UUID().uuidString
+        var title = file.fileName ?? GGStrings.Music.untitled
+        var performer = ""
+        var duration = 0
+        for attribute in file.attributes {
+            if case let .Audio(_, value, name, artist, _) = attribute {
+                if let name, !name.isEmpty { title = name }
+                performer = artist ?? ""
+                duration = value
+            }
+        }
+        self.title = String(title.prefix(512))
+        self.performer = String(performer.prefix(512))
+        self.duration = duration
+        self.peerId = message.id.peerId.toInt64()
+        self.namespace = message.id.namespace
+        self.messageId = message.id.id
+        let encoder = PostboxEncoder()
+        encoder.encodeRootObject(file)
+        self.fileData = encoder.makeData()
+        self.externalURL = nil
+        self.artworkURL = nil
+        self.localAudio = nil
+    }
+
+    init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil) {
+        let link = GGMusicServiceLink(url)
+        let original = link?.original.absoluteString ?? url
+        self.id = UUID().uuidString
+        self.title = title.map { String($0.prefix(512)) } ?? original
+        self.performer = performer.map { String($0.prefix(512)) } ?? link?.service.rawValue ?? ""
+        self.duration = duration
+        self.peerId = nil
+        self.namespace = nil
+        self.messageId = nil
+        self.fileData = nil
+        self.externalURL = original
+        self.artworkURL = artworkURL.flatMap { GGMusicArtwork.allowedURL($0)?.absoluteString }
+        self.localAudio = nil
+    }
+
+    init(localAudio: LocalAudio, duration: Int) {
+        self.id = UUID().uuidString
+        self.title = String(URL(fileURLWithPath: localAudio.name).deletingPathExtension().lastPathComponent.prefix(512))
+        self.performer = ""
+        self.duration = duration
+        self.peerId = nil
+        self.namespace = nil
+        self.messageId = nil
+        self.fileData = nil
+        self.externalURL = nil
+        self.artworkURL = nil
+        self.localAudio = localAudio
+    }
+}
+
+struct GGMusicPlaylist: Codable, Equatable, GGSettingValue {
+    let id: String
+    var title: String
+    let channelId: Int64?
+    var tracks: [GGMusicTrack]
+}
+
+enum GGMusicLibrary {
+    static let maximumTracks = 10000
+    static let maximumMetadataBytes = 32 * 1024 * 1024
+    static let playlists = GGAccountSetting<[GGMusicPlaylist]>("music.playlists", default: [], flags: [.noExport], validate: validate)
+
+    static func validate(_ values: [GGMusicPlaylist]) -> Bool {
+        guard values.count <= 100, Set(values.map(\.id)).count == values.count else { return false }
+        var trackIds = Set<String>()
+        var bytes = 0
+        for playlist in values {
+            guard UUID(uuidString: playlist.id) != nil, playlist.title.count <= 256, playlist.tracks.count <= maximumTracks else { return false }
+            for track in playlist.tracks {
+                guard UUID(uuidString: track.id) != nil, trackIds.insert(track.id).inserted,
+                      track.title.count <= 4096, track.performer.count <= 512,
+                      track.duration >= 0, track.duration <= 604800,
+                      (track.fileData?.count ?? 0) <= 256 * 1024 else { return false }
+                bytes += (track.fileData?.count ?? 0) + track.title.utf8.count + track.performer.utf8.count
+                guard bytes <= maximumMetadataBytes, trackIds.count <= maximumTracks else { return false }
+                if let audio = track.localAudio {
+                    guard track.externalURL == nil, track.fileData == nil, track.peerId == nil, track.namespace == nil,
+                          track.messageId == nil, track.artworkURL == nil, audio.bytes > 0,
+                          audio.bytes <= GGMusicTrack.LocalAudio.maximumBytes, !audio.name.isEmpty, audio.name.utf8.count <= 512,
+                          !audio.name.contains("/"), audio.resourceId > 0,
+                          audio.mimeType.hasPrefix("audio/"), audio.mimeType.utf8.count <= 128 else { return false }
+                } else if let url = track.externalURL {
+                    guard GGMusicServiceLink(url) != nil, track.fileData == nil, track.message == nil else { return false }
+                    if let image = track.artworkURL, GGMusicArtwork.allowedURL(image) == nil { return false }
+                } else {
+                    guard track.fileData != nil, let message = track.message,
+                          message.peerId.namespace == Namespaces.Peer.CloudChannel,
+                          message.namespace == Namespaces.Message.Cloud else { return false }
+                }
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    static func save(_ values: [GGMusicPlaylist], context: AccountContext) -> Bool {
+        return save(values, for: context.account.id.gg)
+    }
+
+    @discardableResult
+    static func save(_ values: [GGMusicPlaylist], for account: GGAccountID) -> Bool {
+        guard validate(values) else { return false }
+        playlists.set(values, for: account)
+        return playlists.value(for: account) == values
+    }
+
+    static func musicFile(_ message: Message) -> TelegramMediaFile? {
+        // Raw flags: the fork's display/copy overrides must not authorise permanent offline copies.
+        guard message.id.peerId.namespace == Namespaces.Peer.CloudChannel,
+              message.id.namespace == Namespaces.Message.Cloud,
+              !message.flags.contains(.CopyProtected), !message.ggRawContainsSecretMedia,
+              !peerIsProtected(message.peers[message.id.peerId]),
+               message.ggRawMinAutoremoveOrClearTimeout == nil,
+               message.peers[message.id.peerId] != nil else { return nil }
+        return message.media.compactMap { $0 as? TelegramMediaFile }.first(where: { $0.isMusic && !$0.isVoice && !$0.isInstantVideo })
+    }
+
+    static func peerIsProtected(_ peer: Peer?) -> Bool {
+        if let channel = peer as? TelegramChannel { return channel.flags.contains(.copyProtectionEnabled) }
+        if let group = peer as? TelegramGroup { return group.flags.contains(.copyProtectionEnabled) }
+        return false
+    }
+
+    static func matchingFile(_ message: Message, track: GGMusicTrack) -> TelegramMediaFile? {
+        guard message.id == track.message, let current = musicFile(message), let saved = track.file,
+               current.fileId == saved.fileId, current.resource.id == saved.resource.id else { return nil }
+        return current
+    }
+
+    static func directory(_ context: AccountContext) -> URL {
+        return URL(fileURLWithPath: context.account.basePath, isDirectory: true).appendingPathComponent("ghostgram/music/offline", isDirectory: true)
+    }
+
+    static func offlineURL(_ track: GGMusicTrack, context: AccountContext) -> URL {
+        return directory(context).appendingPathComponent(offlineFileName(track))
+    }
+
+    static func offlineFileName(_ track: GGMusicTrack) -> String {
+        // Bind the file to the entire accepted snapshot, not just its UUID. Replacing a
+        // track under the same UUID must neither play the old bytes nor delete the new copy.
+        // All fields are bounded by validate(); the suffix contains no user/provider path.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(track)) ?? Data()
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return track.id + "." + digest + ".audio"
+    }
+
+    static func isOffline(_ track: GGMusicTrack, context: AccountContext) -> Bool {
+        return isOffline(track, directory: directory(context))
+    }
+
+    static func isOffline(_ track: GGMusicTrack, directory: URL) -> Bool {
+        guard track.externalURL == nil, UUID(uuidString: track.id) != nil else { return false }
+        let url = directory.appendingPathComponent(offlineFileName(track))
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, size > 0 else { return false }
+        if let expected = track.offlineBytes, expected > 0 { return Int64(size) == expected }
+        return true
+    }
+
+    /// Search returns locally-rendered messages, not stored history. Resolve an online item through
+    /// the engine instead of assuming transaction.getMessage() can find an imported old post.
+    static func playbackReference(_ track: GGMusicTrack, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
+        if let audio = track.localAudio {
+            guard isOffline(track, context: context) else { return .single(nil) }
+            let size = Int64(audio.bytes)
+            let resource = LocalFileReferenceMediaResource(localFilePath: offlineURL(track, context: context).path,
+                randomId: audio.resourceId, isUniquelyReferencedTemporaryFile: false, size: size)
+            let file = TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: audio.resourceId),
+                partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil,
+                mimeType: audio.mimeType, size: size, attributes: [.FileName(fileName: audio.name),
+                    .Audio(isVoice: false, duration: track.duration, title: track.title, performer: nil, waveform: nil)], alternativeRepresentations: [])
+            return .single(.standalone(media: file))
+        }
+        guard let id = track.message else { return .single(nil) }
+        if isOffline(track, context: context) {
+            return context.account.postbox.transaction { transaction -> FileMediaReference? in
+                guard let peer = transaction.getPeer(id.peerId), !peerIsProtected(peer), let file = track.file else { return nil }
+                if let message = transaction.getMessage(id), matchingFile(message, track: track) == nil { return nil }
+                let resource = LocalFileReferenceMediaResource(localFilePath: offlineURL(track, context: context).path, randomId: file.fileId.id)
+                return .standalone(media: file.withUpdatedResource(resource))
+            }
+        }
+        return onlineReference(track, context: context)
+    }
+
+    static func onlineReference(_ track: GGMusicTrack, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
+        guard let id = track.message else { return .single(nil) }
+        return context.engine.messages.downloadMessage(messageId: id, forceRemote: true)
+        |> map { message -> FileMediaReference? in
+            guard let message = message?._asMessage(), let file = matchingFile(message, track: track) else { return nil }
+            return .message(message: MessageReference(message), media: file)
+        }
+        |> then(.single(nil))
+        |> take(1)
+        |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
+    }
+
+    static func artworkReference(_ track: GGMusicTrack, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
+        if track.localAudio != nil { return playbackReference(track, context: context) }
+        guard let id = track.message else { return .single(nil) }
+        if self.isOffline(track, context: context) { return self.playbackReference(track, context: context) }
+        return context.account.postbox.transaction { transaction -> FileMediaReference? in
+            guard let peer = transaction.getPeer(id.peerId), !peerIsProtected(peer),
+                  let message = transaction.getMessage(id), let file = matchingFile(message, track: track) else { return nil }
+            return .message(message: MessageReference(message), media: file)
+        }
+    }
+}

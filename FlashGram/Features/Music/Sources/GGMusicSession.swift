@@ -1,0 +1,225 @@
+import Foundation
+import AccountContext
+import SwiftSignalKit
+import TelegramUIPreferences
+import GGCore
+
+/// Owned by one account's root tab. No global account/player cache. Pushed screens share this
+/// owner, while Telegram's MediaManager owns the actual audio session and lock-screen controls.
+final class GGMusicSession {
+    let context: AccountContext
+    let downloads: GGMusicDownloads
+    private var librarySnapshot: GGAccountSettingSnapshot<[GGMusicPlaylist]>
+    var playlists: [GGMusicPlaylist] { return self.librarySnapshot.value }
+    private(set) var downloadState = GGMusicDownloadState()
+    private(set) var playerState: SharedMediaPlayerItemPlaybackState?
+    private(set) var queueState: SharedMediaPlaylistState?
+    private(set) var requestedTrack: GGMusicTrack?
+    private var playback: GGMusicPlaybackPlaylist?
+    private var startShuffled = false
+    private var playlistId: String?
+    private var previewTrackId: String?
+    private var previewFailure: (() -> Void)?
+    private var queue: MetaDisposable?
+    private var sleepTimer: Foundation.Timer?
+    var hasSleepTimer: Bool { return self.sleepTimer != nil }
+    private let disposables = DisposableSet()
+    private var generation = UUID()
+    private var revision = 0
+    private let promise = GGMusicValue(0)
+
+    init(context: AccountContext) {
+        self.context = context
+        self.librarySnapshot = GGMusicLibrary.playlists.snapshot(for: context.account.id.gg)
+        self.downloads = GGMusicDownloads(context: context)
+        self.disposables.add((GGMusicLibrary.playlists.snapshots(for: context.account.id.gg)
+        |> deliverOnMainQueue).start(next: { [weak self] snapshot in
+            guard let self, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
+            self.librarySnapshot = snapshot
+            let playlists = snapshot.value
+            if let id = self.playlistId {
+                self.playback?.updateTracks(playlists.first(where: { $0.id == id })?.tracks ?? [])
+            }
+            // A synchronous playback observer may have saved another snapshot already.
+            guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
+            self.downloads.updateTracks(playlists.flatMap(\.tracks))
+            self.changed()
+        }))
+        self.disposables.add((self.downloads.state |> deliverOnMainQueue).start(next: { [weak self] state in
+            guard let self else { return }
+            self.downloadState = state
+            self.changed()
+        }))
+        self.disposables.add((context.sharedContext.mediaManager.musicMediaPlayerState
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self else { return }
+            self.playerState = nil
+            if let (account, state, _) = value, account.id == context.account.id,
+               case let .state(state) = state, let playlist = self.playback,
+               state.playlistId.isEqual(to: playlist.id) {
+                self.playerState = state
+                if self.startShuffled {
+                    self.startShuffled = false
+                    let generation = self.generation
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == generation else { return }
+                        self.control(.setOrder(.random))
+                    }
+                }
+            }
+            self.changed()
+        }))
+    }
+
+    var changes: Signal<Int, NoError> { return self.promise.signal }
+    private func changed() { self.revision &+= 1; self.promise.set(self.revision) }
+
+    func play(_ track: GGMusicTrack, in id: String, shuffled: Bool = false) {
+        guard let saved = self.playlists.first(where: { $0.id == id }), saved.tracks.contains(track), track.externalURL == nil else { return }
+        let action = self.libraryAction()
+        guard self.consume(action) else { return }
+        let token = self.detachPlayback()
+        guard self.generation == token, self.isCurrent(action) else { return }
+        self.playerState = nil
+        self.requestedTrack = track
+        self.playlistId = id
+        let context = self.context
+        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(id):\(UUID().uuidString)", tracks: saved.tracks, startId: track.id, resolver: {
+            GGMusicLibrary.playbackReference($0, context: context)
+        })
+        guard self.generation == token, self.isCurrent(action) else { playlist.invalidate(); return }
+        self.playback = playlist
+        self.startShuffled = shuffled
+        let subscription = MetaDisposable()
+        self.queue = subscription
+        subscription.set((playlist.state |> deliverOnMainQueue).start(next: { [weak self, weak playlist] state in
+            guard let self, let playlist, self.playback === playlist else { return }
+            self.queueState = state
+            if let selected = playlist.selectedTrack { self.requestedTrack = selected }
+            self.changed()
+        }))
+        guard self.generation == token, self.playback === playlist, self.isCurrent(action) else {
+            if self.playback === playlist { self.detachPlayback() }
+            return
+        }
+        context.sharedContext.mediaManager.setPlaylist((context, playlist), type: .music, control: .playback(.play))
+        // MediaManager construction/publication can also synchronously change settings.
+        if self.playback === playlist, !self.isCurrent(action) { self.detachPlayback() }
+    }
+
+    func control(_ action: SharedMediaPlayerControlAction) {
+        // Never issue a global command for another account/playlist (including the same
+        // account's chat player). Its latest published item must still be this session's.
+        guard let state = self.playerState, let playlist = self.playback, playlist.isValidForPlayback, state.playlistId.isEqual(to: playlist.id) else { return }
+        // Another synchronous state subscriber can replace the global slot before
+        // this session receives the new state. Authorize against the actual slot too.
+        self.context.sharedContext.mediaManager.playlistControl(action, accountId: self.context.account.id, playlist: playlist, type: .music)
+    }
+
+    func setSleepTimer(minutes: Int?) {
+        self.sleepTimer?.invalidate()
+        self.sleepTimer = nil
+        if let minutes, minutes > 0, self.playback != nil {
+            let timer = Foundation.Timer(timeInterval: Double(minutes) * 60, repeats: false) { [weak self] timer in
+                guard let self, self.sleepTimer === timer else { return }
+                self.sleepTimer = nil
+                self.control(.playback(.pause))
+                self.changed()
+            }
+            self.sleepTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        self.changed()
+    }
+
+    @discardableResult
+    private func detachPlayback() -> UUID {
+        self.sleepTimer?.invalidate()
+        self.sleepTimer = nil
+        self.generation = UUID()
+        let token = self.generation
+        self.promise.invalidate()
+        let previous = self.playback
+        let previousQueue = self.queue
+        self.playback = nil
+        self.startShuffled = false
+        self.queue = nil
+        self.playerState = nil
+        self.queueState = nil
+        self.requestedTrack = nil
+        self.playlistId = nil
+        previous?.invalidate()
+        // Dispose only the detached subscription, after stopping owned audio. Either
+        // cancellation or disposal can synchronously create a new playback/subscription.
+        previousQueue?.dispose()
+        return token
+    }
+
+    func pauseForExternalPlayback() {
+        if self.playerState != nil {
+            self.control(.playback(.pause))
+        } else {
+            // A pending owned load must not start later underneath the embed. Invalidating
+            // only this playlist does not issue a global command for somebody else's audio.
+            self.detachPlayback()
+            self.changed()
+        }
+    }
+
+    @discardableResult
+    func save(_ values: [GGMusicPlaylist]) -> Bool {
+        // Accepted settings publication is the one mutation path. A rejected/read-only save
+        // has no playback or download side effects.
+        return GGMusicLibrary.save(values, context: self.context)
+    }
+
+    func libraryAction() -> GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>> {
+        let account = self.context.account.id.gg
+        // The prompt acts on the displayed list, which can lag a queued store update.
+        // The signal's initial value rejects that lag rather than authorizing stale UI.
+        // Version identity also catches a nested change/restoration whose intermediate
+        // value was superseded before this observer received it.
+        return GGMusicLibraryAction(expected: self.librarySnapshot, changes: GGMusicLibrary.playlists.snapshots(for: account))
+    }
+
+    func consume(_ action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
+        return action.consume(if: GGMusicLibrary.playlists.snapshot(for: self.context.account.id.gg))
+    }
+
+    func isCurrent(_ action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
+        return action.isCurrent(if: GGMusicLibrary.playlists.snapshot(for: self.context.account.id.gg))
+    }
+
+    func continueAfterNavigation(_ action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>? {
+        return action.continuationAfterNavigation(if: GGMusicLibrary.playlists.snapshot(for: self.context.account.id.gg))
+    }
+
+    func startDownloads(_ tracks: [GGMusicTrack], action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
+        // The alert already consumed this attempt. Do not create a fresh permission
+        // after disposal/publication restores equal content with another identity.
+        self.downloads.start(tracks, isAuthorized: { [weak self] in self?.isCurrent(action) == true })
+    }
+
+    func removeOffline(_ tracks: [GGMusicTrack]) {
+        let saved = self.playlists.flatMap(\.tracks)
+        let tracks = tracks.filter { saved.contains($0) && $0.canDownload }
+        guard !tracks.isEmpty else { return }
+        let action = self.libraryAction()
+        guard self.consume(action) else { return }
+        if let selected = self.playback?.selectedTrack, tracks.contains(selected) {
+            let token = self.detachPlayback()
+            guard self.generation == token else { return }
+        }
+        guard self.isCurrent(action) else { return }
+        self.downloads.removeOffline(tracks, completion: { [weak self] in self?.changed() })
+        self.changed()
+    }
+
+    deinit {
+        self.sleepTimer?.invalidate()
+        self.promise.invalidate()
+        self.playback?.invalidate()
+        self.queue?.dispose()
+        self.disposables.dispose()
+    }
+}

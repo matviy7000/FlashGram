@@ -1,0 +1,73 @@
+name: Build FlashGram
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Device build configuration
+        type: choice
+        required: true
+        default: debug_arm64
+        options:
+          - debug_arm64
+          - release_arm64
+      runner:
+        description: GitHub-hosted Apple silicon runner
+        type: choice
+        required: true
+        default: xcode-27
+        options:
+          - xcode-27
+          - xcode-27-xlarge
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - name: Check out FlashGram
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          pinned="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          developer_dir="/Applications/Xcode_${pinned}.app/Contents/Developer"
+          if [[ ! -d "$developer_dir" ]]; then
+            echo "::error::This runner does not have the pinned Xcode ${pinned}."
+            exit 1
+          fi
+          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer_dir" xcodebuild -version
+
+      - name: Set up Go for the VPN framework
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: FlashGram/Features/Vless/Core/go/go.mod
+          cache: false
+
+      - name: Build FlashGram for iPhone
+        shell: bash
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
+          python3 -u build-system/Make/FlashGramCloudBuild.py \
+            --configuration "$BUILD_CONFIGURATION" \
+            --build-number "$build_number" \
+            --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
+
+      - name: Upload FlashGram.ipa
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: ${{ runner.temp }}/flashgram/FlashGram.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

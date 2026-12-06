@@ -1,0 +1,209 @@
+import Foundation
+import AccountContext
+import SwiftSignalKit
+import TelegramCore
+import TelegramUIPreferences
+
+struct GGMusicPlaylistIdentity: SharedMediaPlaylistId, SharedMediaPlaylistLocation {
+    let value: String
+
+    func isEqual(to: SharedMediaPlaylistId) -> Bool { return (to as? GGMusicPlaylistIdentity)?.value == self.value }
+    func isEqual(to: SharedMediaPlaylistLocation) -> Bool { return (to as? GGMusicPlaylistIdentity)?.value == self.value }
+}
+
+private struct GGMusicItemIdentity: SharedMediaPlaylistItemId {
+    let value: String
+    func isEqual(to: SharedMediaPlaylistItemId) -> Bool { return (to as? GGMusicItemIdentity)?.value == self.value }
+}
+
+final class GGMusicPlaybackItem: SharedMediaPlaylistItem {
+    let track: GGMusicTrack
+    let reference: FileMediaReference?
+
+    init(track: GGMusicTrack, reference: FileMediaReference?) {
+        self.track = track
+        self.reference = reference
+    }
+
+    var stableId: AnyHashable { return self.track.id }
+    var id: SharedMediaPlaylistItemId { return GGMusicItemIdentity(value: self.track.id) }
+    var playbackData: SharedMediaPlaybackData? {
+        guard let reference = self.reference else { return nil }
+        return SharedMediaPlaybackData(type: .music, source: .telegramFile(reference: reference, isCopyProtected: false, isViewOnce: false))
+    }
+    var displayData: SharedMediaPlaybackDisplayData? {
+        return .music(title: self.track.title, performer: self.track.performer, albumArt: nil, long: self.track.duration > 600, caption: nil)
+    }
+}
+
+/// Uses Telegram's audio session, lock-screen controls and background player, not a second AVPlayer.
+final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
+    private let identity: GGMusicPlaylistIdentity
+    private var tracks: [GGMusicTrack]
+    private let resolver: (GGMusicTrack) -> Signal<FileMediaReference?, NoError>
+    private let resolution = MetaDisposable()
+    private var generation = UUID()
+    private var current: GGMusicPlaybackItem?
+    private var loading = false
+    private var indices: [Int]
+    private var position: Int
+    private var order: MusicPlaybackSettingsOrder = .regular
+    private(set) var looping: MusicPlaybackSettingsLooping = .none
+    private var ended = false
+    private var invalidated = false
+    private let promise = GGMusicValue<SharedMediaPlaylistState>()
+    var currentItemDisappeared: (() -> Void)?
+
+    init(id: String, tracks: [GGMusicTrack], startId: String, resolver: @escaping (GGMusicTrack) -> Signal<FileMediaReference?, NoError>) {
+        self.identity = GGMusicPlaylistIdentity(value: id)
+        self.tracks = tracks.filter { $0.externalURL == nil }
+        self.resolver = resolver
+        self.indices = Array(self.tracks.indices)
+        self.position = self.tracks.firstIndex(where: { $0.id == startId }) ?? 0
+        self.loadCurrent()
+    }
+
+    var id: SharedMediaPlaylistId { return self.identity }
+    var location: SharedMediaPlaylistLocation { return self.identity }
+    var isValidForPlayback: Bool { return !self.invalidated }
+    var state: Signal<SharedMediaPlaylistState, NoError> { return self.promise.signal }
+    var selectedTrack: GGMusicTrack? { return self.track(at: self.position) }
+
+    private func track(at position: Int) -> GGMusicTrack? {
+        guard !self.indices.isEmpty else { return nil }
+        var position = position
+        if self.looping == .all { position = (position % self.indices.count + self.indices.count) % self.indices.count }
+        guard self.indices.indices.contains(position) else { return nil }
+        return self.tracks[self.indices[position]]
+    }
+
+    private func publish() {
+        // Neighbours are display-only until selected. Each selection resolves a fresh reference;
+        // otherwise a prefetched, edited channel message could be played from the saved snapshot.
+        self.promise.set(SharedMediaPlaylistState(loading: self.loading, playedToEnd: self.ended, item: self.current, nextItem: self.track(at: self.position + 1).map { GGMusicPlaybackItem(track: $0, reference: nil) }, previousItem: self.track(at: self.position - 1).map { GGMusicPlaybackItem(track: $0, reference: nil) }, order: self.order, looping: self.looping))
+    }
+
+    private func loadCurrent() {
+        guard !self.invalidated else { return }
+        self.generation = UUID()
+        let token = self.generation
+        self.promise.invalidate()
+        let request = MetaDisposable()
+        self.resolution.set(request)
+        guard self.generation == token, !self.invalidated else { return }
+        self.current = nil
+        guard let track = self.track(at: self.position) else {
+            self.loading = false
+            self.ended = true
+            self.publish()
+            return
+        }
+        self.loading = true
+        self.ended = false
+        self.publish()
+        // Promise and main-queue delivery can call back synchronously. A subscriber
+        // may select another track or invalidate this playlist during publication/resolution.
+        guard self.generation == token, !self.invalidated else { return }
+        let signal = self.resolver(track)
+        guard self.generation == token, !self.invalidated else { return }
+        request.set((signal |> then(.single(nil)) |> take(1)
+        |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
+        |> deliverOnMainQueue).start(next: { [weak self] reference in
+            guard let self, self.generation == token else { return }
+            self.loading = false
+            self.ended = reference == nil
+            self.current = reference.map { GGMusicPlaybackItem(track: track, reference: $0) }
+            self.publish()
+        }))
+    }
+
+    func control(_ action: SharedMediaPlaylistControlAction) {
+        guard !self.invalidated else { return }
+        let delta: Int
+        switch action { case .next: delta = 1; case .previous: delta = -1 }
+        if self.track(at: self.position + delta) != nil {
+            self.position = (self.position + delta + self.indices.count) % self.indices.count
+            self.loadCurrent()
+        } else if delta > 0 {
+            // A next-at-end command can arrive while the last reference is loading.
+            // Its late delivery must not revive a queue that already reached its end.
+            self.generation = UUID()
+            let token = self.generation
+            self.promise.invalidate()
+            self.loading = false
+            self.ended = true
+            self.resolution.set(nil)
+            guard self.generation == token, !self.invalidated else { return }
+            self.publish()
+        }
+    }
+
+    func setOrder(_ order: MusicPlaybackSettingsOrder) {
+        guard !self.invalidated, self.order != order else { return }
+        let current = self.track(at: self.position)?.id
+        self.order = order
+        self.indices = Array(self.tracks.indices)
+        switch order { case .regular: break; case .reversed: self.indices.reverse(); case .random: self.indices.shuffle() }
+        self.position = self.indices.firstIndex(where: { self.tracks[$0].id == current }) ?? 0
+        self.publish()
+    }
+
+    func setLooping(_ looping: MusicPlaybackSettingsLooping) {
+        guard !self.invalidated, self.looping != looping else { return }
+        self.looping = looping
+        self.publish()
+    }
+    func onItemPlaybackStarted(_ item: SharedMediaPlaylistItem) {}
+
+    func updateTracks(_ tracks: [GGMusicTrack]) {
+        guard !self.invalidated else { return }
+        let tracks = tracks.filter { $0.externalURL == nil }
+        guard self.tracks != tracks else { return }
+        let selected = self.track(at: self.position)
+        let previousOrder = self.indices.map { self.tracks[$0].id }
+        self.tracks = tracks
+        self.indices = Array(self.tracks.indices)
+        switch self.order {
+        case .regular: break
+        case .reversed: self.indices.reverse()
+        case .random:
+            // Keep the shuffled journey on rename/reorder/removal; append only new items.
+            let byId = Dictionary(uniqueKeysWithValues: self.tracks.enumerated().map { ($0.element.id, $0.offset) })
+            let retained = previousOrder.compactMap { byId[$0] }
+            let previousIds = Set(previousOrder)
+            self.indices = retained + self.tracks.indices.filter { !previousIds.contains(self.tracks[$0].id) }.shuffled()
+        }
+        guard let selected, let position = self.indices.firstIndex(where: { self.tracks[$0] == selected }) else {
+            self.invalidate()
+            return
+        }
+        self.position = position
+        self.publish()
+    }
+
+    /// Terminal cancellation, including a pending reference. Notify MediaManager's
+    /// identity-gated cancellation before publishing UI callbacks or deleting offline files.
+    func invalidate() {
+        guard !self.invalidated else { return }
+        self.invalidated = true
+        self.generation = UUID()
+        self.promise.invalidate()
+        self.tracks = []
+        self.indices = []
+        self.position = 0
+        self.current = nil
+        self.loading = false
+        self.ended = true
+        let disappeared = self.currentItemDisappeared
+        self.currentItemDisappeared = nil
+        // Stop the owned player before request disposal can reenter a download/removal.
+        disappeared?()
+        self.resolution.set(nil)
+        self.publish()
+    }
+
+    deinit {
+        self.promise.invalidate()
+        self.resolution.dispose()
+    }
+}

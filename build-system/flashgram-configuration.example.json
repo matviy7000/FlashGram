@@ -1,0 +1,14 @@
+{
+	"bundle_id": "com.local.telegram",
+	"api_id": "<Telegram API ID from my.telegram.org>",
+	"api_hash": "<Telegram API hash from my.telegram.org>",
+	"team_id": "<Apple Team ID>",
+	"app_center_id": "0",
+	"is_internal_build": "false",
+	"is_appstore_build": "false",
+	"appstore_id": "0",
+	"app_specific_url_scheme": "tg",
+	"premium_iap_product_id": "",
+	"enable_siri": false,
+	"enable_icloud": false
+}

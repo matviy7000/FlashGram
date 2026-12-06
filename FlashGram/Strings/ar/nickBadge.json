@@ -1,0 +1,11 @@
+{
+  "nickBadge.bulletin.more": "المزيد",
+  "nickBadge.bulletin.someone": "هذا الشخص",
+  "nickBadge.bulletin.supporter": "لدى {name} شارة داعم",
+  "nickBadge.bulletin.team": "لدى {name} شارة فريق",
+  "nickBadge.screen.offFooter": "الشارات غير متاحة في هذا الإصدار.",
+  "nickBadge.screen.status": "شارتك",
+  "nickBadge.screen.statusHeader": "الحالة",
+  "nickBadge.screen.title": "شارة الاسم",
+  "nickBadge.status.off": "الإظهار متوقف"
+}

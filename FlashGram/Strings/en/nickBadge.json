@@ -1,0 +1,11 @@
+{
+  "nickBadge.bulletin.more": "More",
+  "nickBadge.bulletin.someone": "This person",
+  "nickBadge.bulletin.supporter": "{name} has a supporter badge",
+  "nickBadge.bulletin.team": "{name} has a team badge",
+  "nickBadge.screen.offFooter": "Badges are unavailable in this build.",
+  "nickBadge.screen.status": "Your badge",
+  "nickBadge.screen.statusHeader": "Status",
+  "nickBadge.screen.title": "Nickname Badge",
+  "nickBadge.status.off": "Turned off"
+}
