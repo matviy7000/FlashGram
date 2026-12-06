@@ -1,4 +1,6 @@
 .DS_Store
 DerivedData/
 build/
+# libvpx keeps its configure scripts and Makefile in this source directory.
+!/third-party/libvpx/libvpx/build/
 *.xcuserdata
