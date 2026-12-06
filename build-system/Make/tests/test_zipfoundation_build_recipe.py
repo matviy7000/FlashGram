@@ -54,6 +54,7 @@ class ZIPFoundationBuildRecipeTests(unittest.TestCase):
         expected = {
             'urls': ['https://codeload.github.com/weichsel/ZIPFoundation/tar.gz/22787ffb59de99e5dc1fbfe80b19c97a904ad48d'],
             'sha256': 'ba757a26a7a7cdad2729e0f19b24aace24f7a06264fed0ba69afb6bb1e1091c3',
+            'type': 'tar.gz',
             'strip_prefix': 'ZIPFoundation-22787ffb59de99e5dc1fbfe80b19c97a904ad48d',
             'build_file': '//third-party/zipfoundation:zipfoundation.BUILD',
             'patches': ['//third-party/zipfoundation:bounded-apple-decompression.patch'],

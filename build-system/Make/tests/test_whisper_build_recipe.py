@@ -74,6 +74,7 @@ class WhisperBuildRecipeTests(unittest.TestCase):
         expected = {
             'urls': ['https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.5'],
             'sha256': 'ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720',
+            'type': 'tar.gz',
             'strip_prefix': 'whisper.cpp-1.9.5',
             'build_file': '//third-party/whisper:whisper.BUILD',
         }
