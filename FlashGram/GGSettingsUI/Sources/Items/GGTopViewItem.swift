@@ -4,24 +4,20 @@ import Display
 import AsyncDisplayKit
 import SwiftSignalKit
 import TelegramPresentationData
-import AccountContext
 import ItemListUI
-import LottieSettings
 import AnimatedStickerNode
 import TelegramAnimatedStickerNode
 
 /// Header of a sub-screen: a short centered text, under a bundled animated sticker when the tab has
 /// one. Emoji are not drawn (owner, 2026-10-27: no emoji at the top of tabs). No block background.
 final class GGTopViewItem: ListViewItem, ItemListItem {
-    let context: AccountContext
     let theme: PresentationTheme
     let content: GGMenuTopView.Content
     let text: String
     let sectionId: ItemListSectionId
     let isAlwaysPlain: Bool = true
 
-    init(context: AccountContext, theme: PresentationTheme, content: GGMenuTopView.Content, text: String, sectionId: ItemListSectionId) {
-        self.context = context
+    init(theme: PresentationTheme, content: GGMenuTopView.Content, text: String, sectionId: ItemListSectionId) {
         self.theme = theme
         self.content = content
         self.text = text
@@ -30,7 +26,7 @@ final class GGTopViewItem: ListViewItem, ItemListItem {
 
     func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
         async {
-            let node = GGTopViewItemNode(lottieSettings: self.context.lottieRenderingSettings)
+            let node = GGTopViewItemNode()
             let (layout, apply) = node.asyncLayout()(self, params, itemListNeighbors(item: self, topFacet: neighbors.previous?.base(ItemListNeighborFacet.self), bottomFacet: neighbors.next?.base(ItemListNeighborFacet.self)))
 
             node.contentSize = layout.contentSize
@@ -69,12 +65,12 @@ private final class GGTopViewItemNode: ListViewItemNode {
     private var item: GGTopViewItem?
     private var setupAnimationName: String?
 
-    init(lottieSettings: LottieRenderingSettings) {
+    init() {
         self.textNode = TextNode()
         self.textNode.isUserInteractionEnabled = false
         self.textNode.displaysAsynchronously = false
 
-        self.animationNode = DefaultAnimatedStickerNodeImpl(lottieSettings: lottieSettings)
+        self.animationNode = DefaultAnimatedStickerNodeImpl()
 
         super.init(layerBacked: false)
 

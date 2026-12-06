@@ -138,7 +138,7 @@ struct GGMenuEntry: ItemListNodeEntry {
             return GGHeaderItem(theme: theme, fontSize: presentationData.fontSize, title: title, version: version, variant: variant, tiles: tiles,
                                 sectionId: self.section, activate: arguments.activate)
         case let .topView(content, text):
-            return GGTopViewItem(context: self.menuContext.context, theme: theme, content: content, text: text, sectionId: self.section)
+            return GGTopViewItem(theme: theme, content: content, text: text, sectionId: self.section)
         case let .search(text, placeholder):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: ""), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .search, clearType: .always, sectionId: self.section, textUpdated: { value in
                 arguments.queryUpdated(value)
