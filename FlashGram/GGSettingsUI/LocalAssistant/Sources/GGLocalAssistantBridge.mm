@@ -124,7 +124,7 @@ NSString *GGLocalAssistantRun(NSString *modelPath, NSString *prompt, GGLocalAssi
     std::string answer;
     for (int i = 0; i < 80; ++i) {
         if (cancellation.isCancelled) { return nil; }
-        llama_token token = [REDACTED_SECRET] context.get(), -1);
+        llama_token token = runtime.llama_sampler_sample(sampler.get(), context.get(), -1);
         if (runtime.llama_vocab_is_eog(vocabulary, token)) { break; }
         char piece[256];
         const int length = runtime.llama_token_to_piece(vocabulary, token, piece, sizeof(piece), 0, false);

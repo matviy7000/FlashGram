@@ -19,6 +19,10 @@ on:
         options:
           - xcode-27
           - xcode-27-xlarge
+      keep_going:
+        description: Continue after a build error to report independent failures
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,11 +61,14 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           BUILD_CONFIGURATION: ${{ inputs.configuration }}
+          BUILD_KEEP_GOING: ${{ inputs.keep_going }}
         run: |
           build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
-          python3 -u build-system/Make/FlashGramCloudBuild.py \
-            --configuration "$BUILD_CONFIGURATION" \
-            --build-number "$build_number" \
+          args=(--configuration "$BUILD_CONFIGURATION" --build-number "$build_number")
+          if [[ "$BUILD_KEEP_GOING" == true ]]; then
+            args+=(--keep-going)
+          fi
+          python3 -u build-system/Make/FlashGramCloudBuild.py "${args[@]}" \
             --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
 
       - name: Upload FlashGram.ipa
