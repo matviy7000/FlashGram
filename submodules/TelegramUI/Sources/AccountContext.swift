@@ -2,6 +2,7 @@ import PasscodeCore
 import PasscodeUI
 import LocalAuthentication
 import Foundation
+import GGHooks
 import SwiftSignalKit
 import TelegramAudio
 import UIKit

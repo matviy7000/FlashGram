@@ -501,6 +501,7 @@ public final class TabBarComponent: Component {
     /// A horizontal regular bar takes iOS 27's portrait tab bar layout (`tabBarSystemItemsLayout`); without it, its
     /// items share the available width (`tabBarItemsLayout`), as where iOS would switch to its wide bar.
     public let usesSystemLayout: Bool
+    public let ggStyle: GGTabBarStyle
 
     public init(
         theme: PresentationTheme,
@@ -513,7 +514,8 @@ public final class TabBarComponent: Component {
         outerInsets: UIEdgeInsets,
         axis: Axis,
         isCompact: Bool,
-        usesSystemLayout: Bool = true
+        usesSystemLayout: Bool = true,
+        ggStyle: GGTabBarStyle = .upstream
     ) {
         self.ggStyle = ggStyle // GHOST: see the property
         self.theme = theme
@@ -563,6 +565,9 @@ public final class TabBarComponent: Component {
         if lhs.usesSystemLayout != rhs.usesSystemLayout {
             return false
         }
+        if lhs.ggStyle != rhs.ggStyle {
+            return false
+        }
         return true
     }
 
@@ -599,6 +604,7 @@ public final class TabBarComponent: Component {
         /// Along the bar's axis: where the drag started, where the lens is now, and the item's length.
         private var selectionGestureState: (start: CGFloat, current: CGFloat, itemLength: CGFloat, itemId: AnyHashable)?
         private var pendingDoubleTapItem: (id: AnyHashable, timer: Foundation.Timer)?
+        private var overrideSelectedItemId: AnyHashable?
 
         public var currentSearchNode: ASDisplayNode? {
             return self.searchView?.searchBarNode
@@ -785,6 +791,7 @@ public final class TabBarComponent: Component {
                                     }
                                 self.pendingDoubleTapItem = (itemId, timer)
                             } else {
+                                self.overrideSelectedItemId = itemId
                                 item.action(false)
                             }
                         }
@@ -989,7 +996,7 @@ public final class TabBarComponent: Component {
                     self.selectedItemViews[item.id] = selectedItemView
                 }
                 
-                let isItemSelected = component.selectedId == item.id
+                let isItemSelected = (self.overrideSelectedItemId ?? component.selectedId) == item.id
                 
                 let _ = itemView.update(
                     transition: itemTransition,
@@ -1064,7 +1071,7 @@ public final class TabBarComponent: Component {
                     itemTransition.setBounds(view: selectedItemComponentView, bounds: CGRect(origin: CGPoint(), size: itemFrame.size))
                     itemTransition.setScale(view: selectedItemComponentView, scale: (self.selectionGestureState != nil && component.isLiftedStateEnabled) ? 1.15 : 1.0)
                     
-                    if let previousComponent, previousComponent.selectedId != item.id, isItemSelected {
+                    if let previousComponent, previousComponent.selectedId != item.id, component.selectedId == item.id {
                         itemComponentView.playSelectionAnimation()
                         selectedItemComponentView.playSelectionAnimation()
                     }

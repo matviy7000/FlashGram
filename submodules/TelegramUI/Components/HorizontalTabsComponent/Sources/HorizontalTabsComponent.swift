@@ -308,6 +308,7 @@ public final class HorizontalTabsComponent: Component {
     /// The titles' colour animates as a layer property through the update's transition (white text, tinted), with no
     /// cross-fade: for a theme update that must not cross-fade (Profile v2's look switch).
     public let tintsTitles: Bool
+    public let ggCompactSpacing: Bool
 
     public init(
         context: AccountContext?,
@@ -317,7 +318,8 @@ public final class HorizontalTabsComponent: Component {
         isEditing: Bool,
         layout: Layout = .fill,
         liftWhileSwitching: Bool = true,
-        tintsTitles: Bool = false
+        tintsTitles: Bool = false,
+        ggCompactSpacing: Bool = false
     ) {
         self.ggCompactSpacing = ggCompactSpacing // GHOST: see the property
         self.context = context
@@ -350,6 +352,9 @@ public final class HorizontalTabsComponent: Component {
             return false
         }
         if lhs.tintsTitles != rhs.tintsTitles {
+            return false
+        }
+        if lhs.ggCompactSpacing != rhs.ggCompactSpacing {
             return false
         }
         return true
@@ -925,7 +930,8 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: false,
                         editing: itemEditing,
-                        tintsTitles: component.tintsTitles
+                        tintsTitles: component.tintsTitles,
+                        ggCompactSpacing: component.ggCompactSpacing
                     )),
                     environment: {},
                     containerSize: CGSize(width: 1000.0, height: sizeHeight - lensInset * 2.0)
@@ -938,7 +944,8 @@ public final class HorizontalTabsComponent: Component {
                         tab: tab,
                         isSelected: true,
                         editing: itemEditing,
-                        tintsTitles: component.tintsTitles
+                        tintsTitles: component.tintsTitles,
+                        ggCompactSpacing: component.ggCompactSpacing
                     )),
                     environment: {},
                     containerSize: CGSize(width: 1000.0, height: sizeHeight - lensInset * 2.0)
@@ -1166,14 +1173,16 @@ private final class ItemComponent: Component {
     let isSelected: Bool
     let editing: Editing?
     let tintsTitles: Bool
+    let ggCompactSpacing: Bool
 
-    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, tintsTitles: Bool) {
+    init(context: AccountContext?, theme: PresentationTheme, tab: HorizontalTabsComponent.Tab, isSelected: Bool, editing: Editing?, tintsTitles: Bool, ggCompactSpacing: Bool) {
         self.context = context
         self.theme = theme
         self.tab = tab
         self.isSelected = isSelected
         self.editing = editing
         self.tintsTitles = tintsTitles
+        self.ggCompactSpacing = ggCompactSpacing
     }
     
     static func ==(lhs: ItemComponent, rhs: ItemComponent) -> Bool {

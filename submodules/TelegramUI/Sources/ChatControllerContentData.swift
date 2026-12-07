@@ -16,6 +16,7 @@ import TelegramUIPreferences
 import TranslateUI
 import TelegramNotices
 import PeerInfoData
+import GGFeaturesShared
 
 extension ChatControllerImpl {
     final class ContentData {

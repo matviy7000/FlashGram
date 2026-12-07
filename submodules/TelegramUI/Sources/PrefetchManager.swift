@@ -10,6 +10,7 @@ import UniversalMediaPlayer
 import ChatMessageInteractiveMediaNode
 import ChatMessageAnimatedStickerItemNode
 import TelegramUniversalVideoContent
+import GGFeaturesShared
 
 private final class PrefetchMediaContext {
     let fetchDisposable = MetaDisposable()

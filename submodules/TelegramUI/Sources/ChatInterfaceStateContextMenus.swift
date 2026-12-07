@@ -1,4 +1,5 @@
 import Foundation
+import GGHooks
 import UIKit
 import TelegramCore
 import AsyncDisplayKit

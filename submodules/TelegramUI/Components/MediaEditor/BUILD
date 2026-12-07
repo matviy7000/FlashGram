@@ -78,6 +78,7 @@ swift_library(
         "//submodules/TelegramUI/Components/MediaEditor/ImageObjectSeparation",
         "//submodules/TelegramUI/Components/MediaAssetsContext",
         "//submodules/TelegramUI/Components/MediaEditor/StoryCaptionsModel",
+        "//FlashGram/Features/CameraMasks:GGCameraPipeline",
     ],
     visibility = [
         "//visibility:public",

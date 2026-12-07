@@ -24,6 +24,7 @@ import ContextUI
 import NewsFeedSupport
 import NewsChannelIsland
 import ChatOverscrollIsland
+import GGFeaturesShared
 
 private enum SubscriberAction: Equatable, Hashable {
     case join

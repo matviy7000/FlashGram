@@ -53,6 +53,7 @@ swift_library(
         ":CameraNeoBundle",
     ],
     deps = [
+        "//FlashGram/Features/CameraMasks:GGCameraPipeline",
         "//submodules/AppBundle",
         "//submodules/Camera",
         "//submodules/Display:Display",
