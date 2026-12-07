@@ -1,17 +1,18 @@
 --- a/Sources/ZIPFoundation/Data+Compression.swift
 +++ b/Sources/ZIPFoundation/Data+Compression.swift
-@@ -105,9 +105,7 @@
+@@ -105,9 +105,8 @@
          var crc32 = CRC32(0)
          let destPointer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
          defer { destPointer.deallocate() }
 -        let streamPointer = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
 -        defer { streamPointer.deallocate() }
 -        var stream = streamPointer.pointee
-+        var stream = compression_stream()
++        var stream = compression_stream(dst_ptr: destPointer, dst_size: 0,
++                                        src_ptr: UnsafePointer(destPointer), src_size: 0, state: nil)
          var status = compression_stream_init(&stream, operation, COMPRESSION_ZLIB)
          guard status != COMPRESSION_STATUS_ERROR else { throw CompressionError.invalidStream }
          defer { compression_stream_destroy(&stream) }
-@@ -124,20 +122,31 @@
+@@ -124,20 +123,31 @@
                      position += Int64(stream.prepare(for: sourceData))
                  } catch { throw error }
              }
@@ -24,8 +25,8 @@
 -                        let flags = sourceData.count < bufferSize ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0
 -                        status = compression_stream_process(&stream, flags)
 -                    }
-+                    stream.src_ptr = rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
-+                        .advanced(by: sourceData.count - stream.src_size)
++                    let sourcePointer = rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self) ?? UnsafePointer(destPointer)
++                    stream.src_ptr = sourcePointer.advanced(by: sourceData.count - stream.src_size)
 +                    // Process EOF too: skipping an empty source leaves status at OK forever
 +                    // on a truncated deflate stream. A full final input chunk is EOF as well.
 +                    let flags = position == size ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0

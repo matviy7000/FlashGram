@@ -14,6 +14,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//FlashGram/Features/CallsMedia/CallAudio:GGCallAudio",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",

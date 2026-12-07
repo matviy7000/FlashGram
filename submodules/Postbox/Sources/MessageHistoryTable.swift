@@ -398,9 +398,10 @@ final class MessageHistoryTable: Table {
                     processIndexOperationsCommitAccumulatedRemoveIndices(peerId: peerId, accumulatedRemoveIndices: &accumulatedRemoveIndices, updatedCombinedState: &updatedCombinedState, invalidateReadState: &invalidateReadState, unsentMessageOperations: &unsentMessageOperations, outputOperations: &outputOperations, globalTagsOperations: &globalTagsOperations, pendingActionsOperations: &pendingActionsOperations, updatedMessageActionsSummaries: &updatedMessageActionsSummaries, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations)
                     
                     var updatedGroupInfos: [MessageId: MessageGroupInfo] = [:]
+                    var mediaOperationsByPeerId: [PeerId: [MessageHistoryOperation]] = [:]
                     let counterKinds = counterKeys.isEmpty ? [] : self.storedVersionCounterKinds(storeMessage.id, attributes: storeMessage.attributes, media: storeMessage.media, threadId: storeMessage.threadId, keys: counterKeys)
                     let previousCounterKinds = counterKinds.isEmpty ? [] : (self.getMessage(storeMessage.index).map(self.storedCounterKinds) ?? [])
-                    if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: self.keptOutVersion(storeMessage), keepLocalTags: true, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
+                    if let (message, previousTags, previousThreadId) = self.justUpdate(storeMessage.index, message: self.keptOutVersion(storeMessage), keepLocalTags: true, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations, mediaOperationsByPeerId: &mediaOperationsByPeerId) {
                         if !counterKeys.isEmpty {
                             self.counterUpdate(storeMessage.id, kinds: counterKinds, previousKinds: previousCounterKinds, previousThreadId: previousThreadId, threadId: storeMessage.threadId, keys: counterKeys)
                         }
@@ -409,7 +410,7 @@ final class MessageHistoryTable: Table {
                         if !updatedGroupInfos.isEmpty {
                             outputOperations.append(.UpdateGroupInfos(updatedGroupInfos))
                         }
-                }
+                    }
                     self.appendMediaUpdateOperations(mediaOperationsByPeerId, peerId: peerId, outputOperations: &outputOperations, processedOperationsByPeerId: &processedOperationsByPeerId)
                 case let .Remove(index):
                     commitAccumulatedAddedIndices()
@@ -430,9 +431,10 @@ final class MessageHistoryTable: Table {
                     processIndexOperationsCommitAccumulatedRemoveIndices(peerId: peerId, accumulatedRemoveIndices: &accumulatedRemoveIndices, updatedCombinedState: &updatedCombinedState, invalidateReadState: &invalidateReadState, unsentMessageOperations: &unsentMessageOperations, outputOperations: &outputOperations, globalTagsOperations: &globalTagsOperations, pendingActionsOperations: &pendingActionsOperations, updatedMessageActionsSummaries: &updatedMessageActionsSummaries, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations)
                     
                     var updatedGroupInfos: [MessageId: MessageGroupInfo] = [:]
+                    var mediaOperationsByPeerId: [PeerId: [MessageHistoryOperation]] = [:]
                     let counterKinds = counterKeys.isEmpty ? [] : self.storedVersionCounterKinds(storeMessage.id, attributes: storeMessage.attributes, media: storeMessage.media, threadId: storeMessage.threadId, keys: counterKeys)
                     let previousCounterKinds = counterKinds.isEmpty ? [] : (self.getMessage(index).map(self.storedCounterKinds) ?? [])
-                    if let (message, previousTags, previousThreadId) = self.justUpdate(index, message: self.keptOutVersion(storeMessage), keepLocalTags: false, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations) {
+                    if let (message, previousTags, previousThreadId) = self.justUpdate(index, message: self.keptOutVersion(storeMessage), keepLocalTags: false, sharedKey: sharedKey, sharedBuffer: sharedBuffer, sharedEncoder: sharedEncoder, unsentMessageOperations: &unsentMessageOperations, updatedMessageTagSummaries: &updatedMessageTagSummaries, invalidateMessageTagSummaries: &invalidateMessageTagSummaries, updatedGroupInfos: &updatedGroupInfos, localTagsOperations: &localTagsOperations, timestampBasedMessageAttributesOperations: &timestampBasedMessageAttributesOperations, updatedMedia: &updatedMedia, globalTagsOperations: &globalTagsOperations, mediaOperationsByPeerId: &mediaOperationsByPeerId) {
                         if !counterKeys.isEmpty {
                             if index.id != storeMessage.id {
                                 // Another id (`updateMessage`'s merge case, a local message sent): the old id leaves the

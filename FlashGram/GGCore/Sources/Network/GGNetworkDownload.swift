@@ -14,7 +14,7 @@ extension GGNetwork {
     /// Retain the completed file for asynchronous install. Disposal deletes incomplete files;
     /// a completed file not consumed by its caller is discarded automatically.
     public func download(url: URL, to path: URL, expectedBytes: Int64, sha256: String) -> Signal<GGNetworkDownloadEvent, GGNetworkError> {
-        return Signal { subscriber in
+        return Signal { [self] subscriber in
             let proxy = self.proxyProvider?()
             guard url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil,
                 path.isFileURL, expectedBytes > 0, GGFileIntegrity.isSHA256(sha256),
@@ -57,7 +57,7 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
     private var acceptedResponse = false
     private var received: Int64 = 0
     private var lastReported: Int64 = -1
-    private var hash = SHA256()
+    private var hasher = SHA256()
 
     init(url: URL, path: URL, expectedBytes: Int64, sha256: String, proxy: GGProxy?, configuration: URLSessionConfiguration? = nil, policyAllows: @escaping () -> Bool, event: @escaping (GGNetworkDownloadEvent) -> Void, completion: @escaping (GGNetworkError?) -> Void) {
         self.url = url
@@ -161,7 +161,7 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
         guard Int64(data.count) <= self.expectedBytes - self.received else { self.finish(.tooLarge); return }
         do {
             try handle.write(contentsOf: data)
-            self.hash.update(data: data)
+            self.hasher.update(data: data)
             self.received += Int64(data.count)
             if self.lastReported < 0 || self.received - self.lastReported >= 1024 * 1024 || self.received == self.expectedBytes {
                 self.lastReported = self.received
@@ -191,7 +191,7 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
             self.finish((error as? URLError)?.code == .cancelled ? .cancelled : .network)
             return
         }
-        let digest = self.hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let digest = self.hasher.finalize().map { String(format: "%02x", $0) }.joined()
         guard self.acceptedResponse, self.received == self.expectedBytes, digest == self.sha256 else {
             self.finish(.badSignature)
             return

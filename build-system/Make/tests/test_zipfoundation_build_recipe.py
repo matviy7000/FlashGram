@@ -76,8 +76,14 @@ class ZIPFoundationBuildRecipeTests(unittest.TestCase):
     def test_patch_hunk_counts_match(self):
         self.assertEqual(validate_hunks(PATCH.read_text(encoding='utf-8')), 2)
 
-    def test_hunk_validator_rejects_the_original_count_mismatch(self):
-        text = PATCH.read_text(encoding='utf-8').replace('@@ -124,20 +122,31 @@', '@@ -124,21 +122,33 @@')
+    def test_hunk_validator_rejects_mismatched_counts(self):
+        text = re.sub(
+            r'^(@@ -\d+,\d+ \+\d+,)(\d+)( @@)$',
+            lambda match: f'{match[1]}{int(match[2]) + 1}{match[3]}',
+            PATCH.read_text(encoding='utf-8'),
+            count=1,
+            flags=re.MULTILINE,
+        )
         with self.assertRaisesRegex(ValueError, 'Hunk counts'):
             validate_hunks(text)
 

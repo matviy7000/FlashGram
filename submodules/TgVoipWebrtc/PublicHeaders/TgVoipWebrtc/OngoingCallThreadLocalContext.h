@@ -2,6 +2,7 @@
 #define OngoingCallContext_h
 
 #import <Foundation/Foundation.h>
+#import <GGCallAudio/GGCallAudio.h>
 #import <TgVoipWebrtc/BroadcastAudioCoreC.h>
 
 #if TARGET_OS_IOS
