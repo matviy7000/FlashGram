@@ -8,9 +8,11 @@ import AppBundle
 final class ConferenceButtonView: HighlightTrackingButton, OverlayMaskContainerViewProtocol {
     private struct Params: Equatable {
         var size: CGSize
+        var palette: ContentOverlayButton.Palette?
         
-        init(size: CGSize) {
+        init(size: CGSize, palette: ContentOverlayButton.Palette?) {
             self.size = size
+            self.palette = palette
         }
     }
     

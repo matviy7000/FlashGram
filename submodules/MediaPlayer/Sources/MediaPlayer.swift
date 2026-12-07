@@ -169,8 +169,51 @@ final class MediaPlayerContext {
     private var pendingSourceTransitions = 0
     private var stopAcknowledgement: (() -> Void)?
     private var requestingStop = false
-    
-    init(queue: Queue, audioSessionManager: ManagedAudioSession, playerStatus: Promise<MediaPlayerStatus>, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap, postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resourceReference: MediaResourceReference, tempFilePath: String?, limitedFileRange: Range<Int64>?, streamable: MediaPlayerStreaming, video: Bool, preferSoftwareDecoding: Bool, playAutomatically: Bool, enableSound: Bool, baseRate: Double, fetchAutomatically: Bool, playAndRecord: Bool, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool, continuePlayingWithoutSoundOnLostAudioSession: Bool, storeAfterDownload: (() -> Void)? = nil, isAudioVideoMessage: Bool) {
+
+    var isStopped: Bool { self.stopState.isStopped || self.resourceBlocked }
+
+    convenience init(
+        queue: Queue, audioSessionManager: ManagedAudioSession,
+        playerStatus: MediaPlayerValue<MediaPlayerStatus>, audioLevelPipe: ValuePipe<Float>,
+        audioFeatureTap: MediaPlayerAudioFeatureTap, postbox: Postbox,
+        userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType,
+        resourceReference: MediaResourceReference, tempFilePath: String?, limitedFileRange: Range<Int64>?,
+        streamable: MediaPlayerStreaming, video: Bool, preferSoftwareDecoding: Bool, playAutomatically: Bool,
+        enableSound: Bool, baseRate: Double, fetchAutomatically: Bool, playAndRecord: Bool, soundMuted: Bool,
+        ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool,
+        continuePlayingWithoutSoundOnLostAudioSession: Bool, storeAfterDownload: (() -> Void)? = nil,
+        isAudioVideoMessage: Bool
+    ) {
+        let localFilePath = tempFilePath ?? (resourceReference.resource as? LocalFileReferenceMediaResource)?.localFilePath
+        self.init(
+            queue: queue, audioSessionManager: audioSessionManager, playerStatus: playerStatus,
+            audioLevelPipe: audioLevelPipe, audioFeatureTap: audioFeatureTap, makeFrameSource: {
+                let (stallDuration, lowWaterDuration, highWaterDuration) = streamable.parameters
+                return FFMpegMediaFrameSource(
+                    queue: queue, postbox: postbox, userLocation: userLocation, userContentType: userContentType,
+                    resourceReference: resourceReference, tempFilePath: localFilePath, limitedFileRange: limitedFileRange,
+                    streamable: streamable.enabled, isSeekable: streamable.isSeekable, video: video,
+                    preferSoftwareDecoding: preferSoftwareDecoding, fetchAutomatically: fetchAutomatically,
+                    stallDuration: stallDuration, lowWaterDuration: lowWaterDuration, highWaterDuration: highWaterDuration,
+                    storeAfterDownload: storeAfterDownload, isAudioVideoMessage: isAudioVideoMessage
+                )
+            }, localFilePath: localFilePath, video: video, playAutomatically: playAutomatically, enableSound: enableSound,
+            baseRate: baseRate, playAndRecord: playAndRecord, soundMuted: soundMuted, ambient: ambient,
+            mixWithOthers: mixWithOthers, keepAudioSessionWhilePaused: keepAudioSessionWhilePaused,
+            continuePlayingWithoutSoundOnLostAudioSession: continuePlayingWithoutSoundOnLostAudioSession,
+            isAudioVideoMessage: isAudioVideoMessage
+        )
+    }
+
+    init(
+        queue: Queue, audioSessionManager: ManagedAudioSession,
+        playerStatus: MediaPlayerValue<MediaPlayerStatus>, audioLevelPipe: ValuePipe<Float>,
+        audioFeatureTap: MediaPlayerAudioFeatureTap = MediaPlayerAudioFeatureTap(),
+        makeFrameSource: @escaping () -> MediaFrameSource, localFilePath: String?, video: Bool,
+        playAutomatically: Bool, enableSound: Bool, baseRate: Double, playAndRecord: Bool, soundMuted: Bool,
+        ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool,
+        continuePlayingWithoutSoundOnLostAudioSession: Bool, isAudioVideoMessage: Bool
+    ) {
         assert(queue.isCurrent())
         
         self.queue = queue
@@ -367,7 +410,7 @@ final class MediaPlayerContext {
     private func makeAudioRenderer() -> MediaPlayerAudioRendererContext {
         let id = UUID()
         let queue = self.queue
-        let renderer = MediaPlayerAudioRenderer(audioSession: .manager(self.audioSessionManager), forAudioVideoMessage: self.isAudioVideoMessage, playAndRecord: self.playAndRecord, soundMuted: self.soundMuted, ambient: self.ambient, mixWithOthers: self.mixWithOthers, forceAudioToSpeaker: self.forceAudioToSpeaker, baseRate: self.baseRate, audioLevelPipe: self.audioLevelPipe, updatedRate: { [weak self] in
+        let renderer = MediaPlayerAudioRenderer(audioSession: .manager(self.audioSessionManager), forAudioVideoMessage: self.isAudioVideoMessage, playAndRecord: self.playAndRecord, soundMuted: self.soundMuted, ambient: self.ambient, mixWithOthers: self.mixWithOthers, forceAudioToSpeaker: self.forceAudioToSpeaker, baseRate: self.baseRate, audioLevelPipe: self.audioLevelPipe, audioFeatureTap: self.audioFeatureTap, updatedRate: { [weak self] in
             queue.async {
                 guard let self, !self.isStopped, self.audioRenderer?.id == id else { return }
                 self.tick()
@@ -584,32 +627,10 @@ final class MediaPlayerContext {
             if let currentRenderer = self.audioRenderer, !currentRenderer.requestedFrames {
                 renderer = currentRenderer.renderer
             } else {
-                self.audioRenderer?.renderer.stop()
-                self.audioRenderer = nil
-                
-                let queue = self.queue
-                renderer = MediaPlayerAudioRenderer(audioSession: .manager(self.audioSessionManager), forAudioVideoMessage: self.isAudioVideoMessage, playAndRecord: self.playAndRecord, soundMuted: self.soundMuted, ambient: self.ambient, mixWithOthers: self.mixWithOthers, forceAudioToSpeaker: self.forceAudioToSpeaker, baseRate: self.baseRate, audioLevelPipe: self.audioLevelPipe, audioFeatureTap: self.audioFeatureTap, updatedRate: { [weak self] in
-                    queue.async {
-                        if let strongSelf = self {
-                            strongSelf.tick()
-                        }
-                    }
-                }, audioPaused: { [weak self] in
-                    queue.async {
-                        if let strongSelf = self {
-                            if strongSelf.enableSound {
-                                if strongSelf.continuePlayingWithoutSoundOnLostAudioSession {
-                                    strongSelf.continuePlayingWithoutSound(seek: .start)
-                                } else {
-                                    strongSelf.pause(lostAudioSession: true, faded: false)
-                                }
-                            } else {
-                                strongSelf.seek(timestamp: 0.0, action: .play)
-                            }
-                        }
-                    }
-                })
-                self.audioRenderer = MediaPlayerAudioRendererContext(renderer: renderer)
+                self.retireAudioRenderer()
+                let rendererContext = self.makeAudioRenderer()
+                self.audioRenderer = rendererContext
+                renderer = rendererContext.renderer
                 renderer.start()
             }
             

@@ -157,7 +157,7 @@ final class MediaPlayerShutdownTests: XCTestCase {
     func testReadWaitDeinitUnregistersWithoutRetainCycle() {
         let cancellation = MediaPlayerReadCancellation()
         var wait: MediaPlayerReadWait<Int>? = MediaPlayerReadWait(cancellations: [cancellation])
-        weak var weakWait = wait
+        weak let weakWait = wait
         wait = nil
         XCTAssertNil(weakWait)
         cancellation.cancel()

@@ -17,13 +17,15 @@ final class ContentOverlayButton: HighlightTrackingButton, OverlayMaskContainerV
         var isSelected: Bool
         var isDestructive: Bool
         var isEnabled: Bool
+        var palette: Palette?
         
-        init(size: CGSize, image: UIImage?, isSelected: Bool, isDestructive: Bool, isEnabled: Bool) {
+        init(size: CGSize, image: UIImage?, isSelected: Bool, isDestructive: Bool, isEnabled: Bool, palette: Palette?) {
             self.size = size
             self.image = image
             self.isSelected = isSelected
             self.isDestructive = isDestructive
             self.isEnabled = isEnabled
+            self.palette = palette
         }
     }
     

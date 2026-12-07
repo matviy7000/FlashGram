@@ -88,7 +88,7 @@ public enum MediaPlayerResourceFile {
 
     // Integration tests must observe the production reservation, not a separate
     // registry or a timing-based guess about when its IO worker started waiting.
-    static func remove(path: String, onReserved: () -> Void, action: () throws -> Void) rethrows {
+    static func remove(path: String, onReserved: @escaping () -> Void, action: () throws -> Void) rethrows {
         try self.registry.remove(path: path, onReserved: onReserved, action: action)
     }
 }

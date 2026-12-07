@@ -175,6 +175,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         var seekFromMinTimestamp: Double?
         var audioBufferTimingState: AudioBufferTimingState?
         var videoRotationAngle: Double = 0.0
+        var ggEqualizer: GGPlaybackEqualizer?
     }
     
     private static let sharedDataQueue = Queue(name: "ChunkMediaPlayerV2-DataQueue")

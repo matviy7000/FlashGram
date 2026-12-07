@@ -25,10 +25,12 @@ final class EmojiTooltipView: OverlayMaskContainerView {
     private struct Params: Equatable {
         var constrainedWidth: CGFloat
         var subjectWidth: CGFloat
+        var backgroundFill: UIColor?
         
-        init(constrainedWidth: CGFloat, subjectWidth: CGFloat) {
+        init(constrainedWidth: CGFloat, subjectWidth: CGFloat, backgroundFill: UIColor?) {
             self.constrainedWidth = constrainedWidth
             self.subjectWidth = subjectWidth
+            self.backgroundFill = backgroundFill
         }
     }
     

@@ -66,7 +66,7 @@ final class MediaPlayerValueTests: XCTestCase {
         var value: MediaPlayerValue<Int>? = MediaPlayerValue()
         value!.set(1)
         let signal = value!.signal
-        weak var weakValue = value
+        weak let weakValue = value
         value = nil
         XCTAssertNil(weakValue)
 

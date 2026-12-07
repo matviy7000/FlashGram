@@ -232,7 +232,7 @@ final class FFMpegMediaFrameSourceLifecycleTests: XCTestCase {
         }
         self.wait(for: [reserved], timeout: 5.0)
         queue.sync {
-            weak var weakSource = source
+            weak let weakSource = source
             source = nil // No explicit stop and no seek-result/disposable ownership.
             XCTAssertNil(weakSource)
             XCTAssertTrue(workerContext.isAlive)
@@ -333,7 +333,7 @@ final class FFMpegMediaFrameSourceLifecycleTests: XCTestCase {
         self.wait(for: [reserved], timeout: 5.0)
         let disposing = self.expectation(description: "renderer requested holder detachment")
         audioPlayerRendererQueue.sync { holder.onDispose = { disposing.fulfill() } }
-        weak var weakPlayer = player
+        weak let weakPlayer = player
         player = nil
         self.wait(for: [disposing], timeout: 5.0)
         XCTAssertNil(weakPlayer, "The public wrapper must not stay alive to finish terminal cleanup")

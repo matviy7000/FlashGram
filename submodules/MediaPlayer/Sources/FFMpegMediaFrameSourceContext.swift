@@ -428,29 +428,15 @@ final class FFMpegMediaFrameSourceContext: NSObject {
             if let localPath = self.tempFilePath {
                 directFilePath = localPath
             } else {
-            let data = postbox.mediaBox.resourceData(resourceReference.resource, pathExtension: nil, option: .complete(waitUntilFetchStatus: false))
-            let semaphore = DispatchSemaphore(value: 0)
-            let _ = self.currentSemaphore.swap(semaphore)
-            var resultFilePath: String?
-            let disposable = data.start(next: { next in
-                if next.complete {
-                    resultFilePath = next.storagePath
-                    semaphore.signal()
+                let data = postbox.mediaBox.resourceData(resourceReference.resource, pathExtension: nil, option: .complete(waitUntilFetchStatus: false))
+                guard let completeData = self.waitForData(data, accept: { $0.complete }) else {
+                    self.readingError = true
+                    return
                 }
-            })
-            semaphore.wait()
-            let _ = self.currentSemaphore.swap(nil)
-            disposable.dispose()
-            
-            if let resultFilePath {
-                if !MediaBoxContent.isProtected(path: resultFilePath) {
-                    directFilePath = resultFilePath
+                if !MediaBoxContent.isProtected(path: completeData.storagePath) {
+                    directFilePath = completeData.storagePath
                 }
-            } else {
-                self.readingError = true
-                return
             }
-        }
         }
         
         let avFormatContext = FFMpegAVFormatContext()
