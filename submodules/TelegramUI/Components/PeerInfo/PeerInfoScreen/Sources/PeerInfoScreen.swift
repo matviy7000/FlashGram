@@ -6907,10 +6907,12 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
             }
             |> distinctUntilChanged
             
-            let accountTabBarAvatar: Signal<(UIImage, UIImage)?, NoError> = combineLatest(avatarPeerAndOthersBadge, context.sharedContext.presentationData)
-            |> map { avatarPeerAndOthersBadge, presentationData -> (Account, EnginePeer, PresentationTheme)? in
+            // Recompute the tab avatar when its corner setting changes, including during launch.
+            let ggTabAvatarSource: Signal<(Account, EnginePeer, PresentationTheme, CGFloat)?, NoError> = combineLatest(avatarPeerAndOthersBadge, context.sharedContext.presentationData, GGSettingsStore.shared.revision)
+            |> map { avatarPeerAndOthersBadge, presentationData, _ -> (Account, EnginePeer, PresentationTheme, CGFloat)? in
                 if let (account, peer) = avatarPeerAndOthersBadge.0 {
-                    return (account, peer, presentationData.theme)
+                    let corner = ggAvatarCornerRadius(side: 31.0, isForum: false, upstream: 15.5)
+                    return (account, peer, presentationData.theme, corner)
                 } else {
                     return nil
                 }

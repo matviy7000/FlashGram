@@ -123,6 +123,8 @@ public final class ManagedAudioSessionClientParams {
     /// it next to a call instead of making it wait (the call mutes itself meanwhile, `isRecordingDuringCall`).
     /// A video message pushes the same type and does not set it.
     public let recordsDuringCalls: Bool
+    /// The stack activates fallback playback only when no higher-priority holder is present.
+    public let fallbackPlayback: Bool
     public let manualActivate: (ManagedAudioSessionControl) -> Void
     public let deactivate: (Bool) -> Signal<Void, NoError>
     public let headsetConnectionStatusChanged: (Bool) -> Void
@@ -135,6 +137,7 @@ public final class ManagedAudioSessionClientParams {
         activateImmediately: Bool = false,
         restartsAudioOnActivation: Bool = false,
         recordsDuringCalls: Bool = false,
+        fallbackPlayback: Bool = false,
         manualActivate: @escaping (ManagedAudioSessionControl) -> Void,
         deactivate: @escaping (Bool) -> Signal<Void, NoError>,
         headsetConnectionStatusChanged: @escaping (Bool) -> Void,
@@ -146,6 +149,7 @@ public final class ManagedAudioSessionClientParams {
         self.activateImmediately = activateImmediately
         self.restartsAudioOnActivation = restartsAudioOnActivation
         self.recordsDuringCalls = recordsDuringCalls
+        self.fallbackPlayback = fallbackPlayback
         self.manualActivate = manualActivate
         self.deactivate = deactivate
         self.headsetConnectionStatusChanged = headsetConnectionStatusChanged

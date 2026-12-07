@@ -3144,6 +3144,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         // The field as it is over a voice draft (`voiceDraftTextWidthDelta`).
         var voiceDraftFieldInsets = textFieldInsets
+        var ggRecordSlotIsEmpty = GGInputPanelHooks.hidesRecordButton(context: self.context) && !interfaceState.canStopIncomingStreamingMessage
+        if case .media = interfaceState.inputMode {
+            ggRecordSlotIsEmpty = false
+        }
         if inputHasText || self.extendedSearchLayout || hasMediaDraft || hasForward || hasSlowmodeButton || isEditingMedia {
         } else {
             if let customRightAction = self.customRightAction, case .empty = customRightAction {

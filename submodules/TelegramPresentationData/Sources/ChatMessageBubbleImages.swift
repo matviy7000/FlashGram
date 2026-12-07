@@ -190,6 +190,9 @@ public func messageBubbleImage(maxCornerRadius: CGFloat, minCornerRadius: CGFloa
         bottomRightRadius = maxCornerRadius
         drawTail = false
     }
+    if let ggDrawsTail {
+        drawTail = ggDrawsTail
+    }
     // `tail: false` (bubble mode off) keeps the neighbor corner shapes and the tail's reserved column, and draws no tail.
     if !tail {
         drawTail = false

@@ -2172,6 +2172,7 @@ private final class ProfileGiftsContextImpl {
     private let cacheDisposable = MetaDisposable()
     private let actionDisposable = MetaDisposable()
     private let confirmedGiftUpdatesDisposable = MetaDisposable()
+    private var ggInvalidationDisposable: Disposable?
     
     private var sorting: ProfileGiftsContext.Sorting
     private var filter: ProfileGiftsContext.Filters
@@ -2230,6 +2231,7 @@ private final class ProfileGiftsContextImpl {
         self.cacheDisposable.dispose()
         self.actionDisposable.dispose()
         self.confirmedGiftUpdatesDisposable.dispose()
+        self.ggInvalidationDisposable?.dispose()
     }
     
     func reload() {

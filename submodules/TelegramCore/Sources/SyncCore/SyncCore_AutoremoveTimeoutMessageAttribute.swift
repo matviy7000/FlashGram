@@ -197,6 +197,12 @@ public extension Message {
     
     // GHOST: what the screens see (blur, secret viewer, menus); see `minAutoremoveOrClearTimeout`
     var containsSecretMedia: Bool {
+        let isSecretMedia = self.ggRawContainsSecretMedia
+        return isSecretMedia && !ggShowsSecretMediaAsRegular(self, isSecretMedia: isSecretMedia)
+    }
+
+    // The timer classification used by TelegramCore before applying any display override.
+    var ggRawContainsSecretMedia: Bool {
         if !self.hasMediaViewTimer {
             return false
         }
