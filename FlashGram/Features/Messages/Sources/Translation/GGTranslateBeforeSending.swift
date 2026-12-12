@@ -51,7 +51,7 @@ enum GGTranslateBeforeSending {
     private final class Pending {
         let disposable = MetaDisposable()
         var hasResponse = false
-        weak var progress: OverlayStatusController?
+        weak var progress: ViewController?
         weak var alert: AlertScreen?
     }
 

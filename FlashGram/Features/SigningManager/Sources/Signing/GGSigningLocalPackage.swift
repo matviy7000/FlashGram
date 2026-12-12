@@ -125,7 +125,7 @@ enum GGSigningLocalPackage {
         guard entries.count == indexed.count, indexed.count == manifest.count else { throw GGSigningLocalError.invalidPackage }
         for (entry, index) in zip(entries, indexed) {
             try cancellation.check()
-            guard entry.path(using: .utf8)?.utf8.elementsEqual(index.path.utf8) == true,
+            guard entry.path(using: .utf8).utf8.elementsEqual(index.path.utf8),
                   let expected = manifest.removeValue(forKey: Data(index.path.utf8)), expected.size == index.expandedBytes else {
                 throw GGSigningLocalError.invalidPackage
             }

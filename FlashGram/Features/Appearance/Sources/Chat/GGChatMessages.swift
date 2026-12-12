@@ -107,7 +107,7 @@ private final class GGChatProfileSwipe: NSObject, UIGestureRecognizerDelegate {
         return snapshot.hideTitlePanel && snapshot.hideAvatar
     }
 
-    @objc private func handle(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+    @MainActor @objc private func handle(_ recognizer: UIScreenEdgePanGestureRecognizer) {
         guard case .began = recognizer.state else {
             return
         }
@@ -117,10 +117,9 @@ private final class GGChatProfileSwipe: NSObject, UIGestureRecognizerDelegate {
             guard let self, let peer, let controller = self.controller, let navigationController = controller.navigationController as? NavigationController else {
                 return
             }
-            guard let infoController = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: true, requestsContext: nil) else {
-                return
+            context.sharedContext.pushPeerInfoController(context: context, peer: peer, fromChat: true, source: controller) { [weak navigationController] infoController in
+                navigationController?.pushViewController(infoController)
             }
-            navigationController.pushViewController(infoController)
         }))
     }
 }

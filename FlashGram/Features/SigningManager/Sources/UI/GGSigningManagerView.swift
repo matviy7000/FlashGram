@@ -533,7 +533,7 @@ private struct GGSigningSettingsView: View {
                 if reminders.state == .denied {
                     Button(GGStrings.SigningManager.openNotificationSettings) {
                         let address: String
-                        if #available(iOS 15.4, *) { address = UIApplication.openNotificationSettingsURLString }
+                        if #available(iOS 16.0, *) { address = UIApplication.openNotificationSettingsURLString }
                         else { address = UIApplication.openSettingsURLString }
                         if let url = URL(string: address) { UIApplication.shared.open(url) }
                     }

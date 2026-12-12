@@ -26,10 +26,10 @@ enum GGExtrasLinks {
             let present = link.present
             return [
                 GGExtrasLinkAction(title: GGStrings.Extras.Link.forward, iconName: "Chat/Context Menu/Forward", action: {
-                    present(context.sharedContext.makeShareController(context: context, params: ShareControllerParams(subject: .url(url))))
+                    present(context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(subject: .url(url))))
                 }),
                 GGExtrasLinkAction(title: GGStrings.Extras.Link.share, iconName: "Chat/Context Menu/Share", action: {
-                    present(context.sharedContext.makeShareController(context: context, params: ShareControllerParams(subject: .url(url), externalShare: true, immediateExternalShare: true)))
+                    context.sharedContext.presentExternalShare(context: context, subject: .url(url), shareAsLink: false)
                 })
             ]
         })

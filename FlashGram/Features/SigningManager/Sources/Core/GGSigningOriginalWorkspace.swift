@@ -105,7 +105,7 @@ final class GGSigningOriginalWorkspace {
         var completed: UInt64 = 0
         for (entry, index) in zip(entries, indexed) {
             try cancellation.check()
-            guard entry.path(using: .utf8)?.utf8.elementsEqual(index.path.utf8) == true,
+            guard entry.path(using: .utf8).utf8.elementsEqual(index.path.utf8),
                   entry.uncompressedSize == index.expandedBytes, entry.compressedSize == index.compressedBytes,
                   entry.type == (index.directory ? .directory : .file) else { throw GGSigningError.invalidArchive }
             let destination = try self.destination(index, contents: contents)

@@ -282,7 +282,7 @@ final class GGFormattingToolbar: UIView {
 
     /// The chat panel: places the toolbar under the text field (inside the panel) and returns the
     /// height it adds to the panel, or removes it and returns 0.
-    static func layoutBelow(_ request: GGInputBarAccessoryRequest) -> CGFloat {
+    static func layoutBelow(_ request: GGInputBarAccessoryRequest, offset: CGFloat) -> CGFloat {
         let existing = objc_getAssociatedObject(request.hostView, &ggFormattingToolbarKey) as? GGFormattingToolbar
         guard InterfaceSnapshots.shared.current.formattingToolbar && request.isFocused else {
             if let existing {
@@ -295,7 +295,7 @@ final class GGFormattingToolbar: UIView {
         }
         let sideInset: CGFloat = 8.0
         let width = max(0.0, request.contentFrame.width - sideInset * 2.0)
-        let frame = CGRect(x: request.contentFrame.minX + sideInset, y: request.contentFrame.maxY + GGFormattingToolbar.spacing, width: width, height: GGFormattingToolbar.height)
+        let frame = CGRect(x: request.contentFrame.minX + sideInset, y: request.contentFrame.maxY + offset + GGFormattingToolbar.spacing, width: width, height: GGFormattingToolbar.height)
         if let existing {
             existing.allowsQuoteAndSpoiler = request.allowsQuoteAndSpoiler
             existing.apply(theme: request.theme, width: width)

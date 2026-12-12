@@ -97,9 +97,9 @@ public enum GGInputBarHooks {
     /// composer. Every composer calls this after its layout.
     public static let formattingToolbar = GGHookPoint<(GGFormattingToolbarRequest) -> Void>("inputBar.formattingToolbar")
 
-    /// Handlers that place a toolbar under the chat composer's text field (SG-F11) and return the
-    /// height it takes (0 = none). Asked on every layout of the chat panel; the largest answer wins.
-    public static let bottomAccessory = GGHookPoint<(GGInputBarAccessoryRequest) -> CGFloat>("inputBar.bottomAccessory")
+    /// Handlers place accessories under the composer in hook order. Each receives the
+    /// height already occupied and returns the additional height it uses.
+    public static let bottomAccessory = GGHookPoint<(GGInputBarAccessoryRequest, CGFloat) -> CGFloat>("inputBar.bottomAccessory")
 
     /// Policy: the view of the formatting toolbar a composer's view (`hostView`) holds over its top edge
     /// that takes a touch at `point` (in `hostView`), nil = none. Asked first by the composer's hitTest.
@@ -113,7 +113,7 @@ public func ggInputBarBottomAccessoryHeight(_ request: @autoclosure () -> GGInpu
     let value = request()
     var height: CGFloat = 0.0
     for handler in GGInputBarHooks.bottomAccessory.handlers {
-        height = max(height, handler(value))
+        height += max(0.0, handler(value, height))
     }
     return height
 }

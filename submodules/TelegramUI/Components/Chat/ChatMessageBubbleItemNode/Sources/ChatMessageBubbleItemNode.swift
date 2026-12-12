@@ -2354,6 +2354,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
         
         var authorNameString: String?
+        var ggAuthorBadge: GGMessageAuthorBadge?
         var authorRank: CachedChannelAdminRank?
         var authorIsChannel: Bool = false
         switch content {
@@ -2803,6 +2804,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 authorNameColor = nameColors?.main
             } else if let effectiveAuthor = effectiveAuthor {
                 authorNameString = EnginePeer(effectiveAuthor).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                ggAuthorBadge = ggBubbleAuthorBadge(item: item, authorId: effectiveAuthor.id)
                 // Not when the author is the chat itself (an anonymous admin), which the chat header already badges, as
                 // a broadcast channel's own posts above.
                 if effectiveAuthor.id != item.message.id.peerId {
@@ -5323,6 +5325,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             strongSelf.boostHighlightNode = nil
             strongSelf.applyBubblelessHeaderTime(nil, nameNodeFrame: CGRect(), animation: animation)
         }
+        ggLayoutBubbleAuthorBadge(strongSelf, container: strongSelf.clippingNode, badge: ggAuthorBadge, nameFrame: strongSelf.nameNode?.frame, iconFrame: strongSelf.credibilityIconView?.frame, animation: animation)
         if let ephemeralBadgeTextNode = ephemeralBadgeNodeSizeApply.2() {
             strongSelf.ephemeralBadgeTextNode = ephemeralBadgeTextNode
             ephemeralBadgeTextNode.displaysAsynchronously = !item.presentationData.isPreview && !item.presentationData.theme.theme.forceSync

@@ -55,9 +55,9 @@ enum GGInputFeature {
             return GGFormattingToolbar.hitTest(in: view, point: point, event: event)
         })
 
-        GGInputBarHooks.bottomAccessory.register({ request in
-            let toolbar = GGFormattingToolbar.layoutBelow(request)
-            return toolbar + GGCalculatorChip.layoutBelow(request, offset: toolbar)
+        GGInputBarHooks.bottomAccessory.register({ request, offset in
+            let toolbar = GGFormattingToolbar.layoutBelow(request, offset: offset)
+            return toolbar + GGCalculatorChip.layoutBelow(request, offset: offset + toolbar)
         })
 
         // The composers that are components (stories, gift message) call this point themselves.
