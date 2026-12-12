@@ -4,6 +4,22 @@ import GGCore
 import SwiftSignalKit
 import Display
 
+final class GGMusicControlButton: UIButton {
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != self.isHighlighted else { return }
+            if UIAccessibility.isReduceMotionEnabled {
+                self.transform = .identity
+                return
+            }
+            UIView.animate(withDuration: self.isHighlighted ? 0.12 : 0.22, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+            }
+        }
+    }
+}
+
 final class GGMusicCoverGrid: UIView {
     private let tiles: [UIImageView] = (0 ..< 4).map { _ in
         let image = UIImageView()
@@ -158,16 +174,16 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
     let cover = GGMusicCoverGrid(frame: .zero)
     let name = UILabel()
     let subtitle = UILabel()
-    let download = UIButton(type: .system)
-    let play = UIButton(type: .system)
-    let shuffle = UIButton(type: .system)
+    let download = GGMusicControlButton(frame: .zero)
+    let play = GGMusicControlButton(frame: .zero)
+    let shuffle = GGMusicControlButton(frame: .zero)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         self.selectionStyle = .none
         self.separatorInset.left = 10_000
         self.backgroundColor = .clear
-        self.name.font = .preferredFont(forTextStyle: .largeTitle)
+        self.name.font = UIFontMetrics(forTextStyle: .title1).scaledFont(for: .boldSystemFont(ofSize: 26))
         self.name.adjustsFontForContentSizeCategory = true
         self.name.numberOfLines = 2
         self.name.textAlignment = .center
@@ -183,6 +199,7 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         column.alignment = .center
         column.axis = .vertical
         column.spacing = 8
+        column.setCustomSpacing(16, after: self.cover)
         column.setCustomSpacing(16, after: self.subtitle)
         self.contentView.addSubview(column)
         column.translatesAutoresizingMaskIntoConstraints = false

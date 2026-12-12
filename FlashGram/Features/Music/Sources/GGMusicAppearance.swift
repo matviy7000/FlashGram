@@ -57,15 +57,21 @@ enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
     }
 
     func playerBackground(dark: Bool) -> UIColor {
+        if dark, let palette = self.flashVariant.palette {
+            return UIColor(rgb: palette.raised)
+        }
         let weight: CGFloat = dark ? 0.13 : 0.07
         return (dark ? UIColor(white: 0.08, alpha: 1) : .white).mixedWith(self.accent(dark: dark), alpha: weight)
     }
 
     func accent(dark: Bool) -> UIColor {
+        if dark, let palette = self.flashVariant.palette {
+            return UIColor(rgb: palette.accent)
+        }
         let value: UInt32
         switch self {
-        case .flashGram: value = dark ? 0xf25269 : 0xb51b3d
-        case .reverseFlash: value = dark ? 0xffc247 : 0x865416
+        case .flashGram: value = 0xb51b3d
+        case .reverseFlash: value = 0x865416
         case .appleMusic: value = dark ? 0xff5d7c : 0xb51f4a
         case .spotify: value = dark ? 0x1ed760 : 0x16723d
         case .deezer: value = dark ? 0xc183fc : 0x7432aa

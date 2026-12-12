@@ -11,6 +11,33 @@ public enum GGFlashThemeVariant: String, Codable, Equatable, CaseIterable {
     public var emblemImageName: String {
         return self == .reverseFlash ? "ReverseFlashEmblem" : "FlashGramEmblem"
     }
+
+    public var palette: GGFlashPalette? {
+        switch self {
+        case .off:
+            return nil
+        case .flash:
+            return GGFlashPalette(surface: 0x190a0e, raised: 0x291016, pressed: 0x43151e,
+                                  incoming: 0x21090d, outgoing: 0x370c15, accent: 0xff6873,
+                                  border: 0xbf3043, action: 0xb51b3e, check: 0xffbc53)
+        case .reverseFlash:
+            return GGFlashPalette(surface: 0x191207, raised: 0x2a1c0d, pressed: 0x49310f,
+                                  incoming: 0x211805, outgoing: 0x322009, accent: 0xffc33c,
+                                  border: 0xc28b18, action: 0x8c5306, check: 0xff536c)
+        }
+    }
+}
+
+public struct GGFlashPalette {
+    public let surface: UInt32
+    public let raised: UInt32
+    public let pressed: UInt32
+    public let incoming: UInt32
+    public let outgoing: UInt32
+    public let accent: UInt32
+    public let border: UInt32
+    public let action: UInt32
+    public let check: UInt32
 }
 
 /// Fast-path shared state for the FlashGram Speed Force & Reverse-Flash design system and local animated emoji status.

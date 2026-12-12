@@ -13,8 +13,7 @@ import GGAppearanceSettings
 /// keyboard, hidden separators, bubble paint and corners — all as theme values (checkmark colors are
 /// picked per state where the checks are drawn, see `derivedTheme`),
 /// so the upstream theme caches (bubble images, checks, list resources) work unchanged and every
-/// image is made once per value, never per layout. With the snapshot at its defaults the
-/// PresentationData passes through untouched (upstream byte for byte).
+/// image is made once per value, never per layout.
 enum GGAppearanceTheme {
     static func register() {
         GGThemeHooks.presentationData.register({ presentationData, _ in
@@ -53,7 +52,7 @@ enum GGAppearanceTheme {
 
     static func transform(_ presentationData: PresentationData) -> PresentationData {
         let snapshot = GGAppearanceSnapshot.current
-        if snapshot.isDefault {
+        if snapshot.isDefault && (!presentationData.theme.overallDarkAppearance || snapshot.flashVariant == .off) {
             return presentationData
         }
         let theme = GGAppearanceTheme.cache.theme(for: presentationData.theme, snapshot: snapshot)
@@ -98,7 +97,8 @@ enum GGAppearanceTheme {
             sourceCorners = source.corners
         }
         let snapshot = GGAppearanceSnapshot.current
-        let theme = snapshot.isDefault ? sourceTheme : GGAppearanceTheme.previewCache.theme(for: sourceTheme, snapshot: snapshot)
+        let usesFlashColors = sourceTheme.overallDarkAppearance && snapshot.flashVariant != .off
+        let theme = snapshot.isDefault && !usesFlashColors ? sourceTheme : GGAppearanceTheme.previewCache.theme(for: sourceTheme, snapshot: snapshot)
         return GGAppearanceTheme.presentationData(presentationData, theme: theme, chatBubbleCorners: GGAppearanceTheme.corners(sourceCorners, snapshot: snapshot))
     }
 
@@ -131,6 +131,63 @@ enum GGAppearanceTheme {
             actionSheet = actionSheet.withUpdated(opaqueItemBackgroundColor: elevated, opaqueItemHighlightedBackgroundColor: pressed)
             contextMenu = contextMenu.withUpdated(backgroundColor: elevated, itemHighlightedBackgroundColor: pressed)
             inAppNotification = inAppNotification.withUpdated(fillColor: elevated)
+        }
+
+        if source.overallDarkAppearance, let palette = snapshot.flashVariant.palette {
+            let surface = UIColor(rgb: palette.surface)
+            let raised = UIColor(rgb: palette.raised)
+            let pressed = UIColor(rgb: palette.pressed)
+            let accent = UIColor(rgb: palette.accent)
+            let border = UIColor(rgb: palette.border)
+            let action = UIColor(rgb: palette.action)
+            let check = UIColor(rgb: palette.check)
+            let message = chat.message
+
+            func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
+                func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
+                    return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: pressed,
+                                                stroke: border.withAlphaComponent(0.25), reactionInactiveBackground: raised,
+                                                reactionInactiveForeground: accent, reactionActiveBackground: action,
+                                                reactionActiveForeground: .white)
+                }
+                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.92),
+                                          withoutWallpaper: components(bubble.withoutWallpaper, alpha: 1))
+            }
+
+            func recolor(_ colors: PresentationThemePartedColors, fill: UInt32) -> PresentationThemePartedColors {
+                return colors.withUpdated(bubble: recolor(colors.bubble, fill: UIColor(rgb: fill)),
+                                          linkTextColor: accent, linkHighlightColor: accent.withAlphaComponent(0.25),
+                                          accentTextColor: accent, accentControlColor: accent,
+                                          mediaActiveControlColor: accent, pendingActivityColor: accent, fileTitleColor: accent,
+                                          actionButtonsFillColor: raised, actionButtonsStrokeColor: border,
+                                          actionButtonsTextColor: accent)
+            }
+
+            chat = chat.withUpdated(
+                animateMessageColors: false,
+                message: message.withUpdated(incoming: recolor(message.incoming, fill: palette.incoming),
+                                             outgoing: recolor(message.outgoing, fill: palette.outgoing),
+                                             infoLinkTextColor: accent, outgoingCheckColor: check),
+                inputPanel: chat.inputPanel.withUpdated(panelControlAccentColor: accent, inputBackgroundColor: raised,
+                                                       inputStrokeColor: border.withAlphaComponent(0.40),
+                                                       actionControlFillColor: action, actionControlForegroundColor: .white)
+            )
+            rootController = rootController.withUpdated(
+                navigationBar: rootController.navigationBar.withUpdated(buttonColor: accent, controlColor: accent,
+                                                                        accentTextColor: accent, segmentedBackgroundColor: raised,
+                                                                        segmentedForegroundColor: pressed),
+                navigationSearchBar: rootController.navigationSearchBar.withUpdated(accentColor: accent, inputFillColor: raised)
+            )
+            list = list.withUpdated(itemAccentColor: accent, itemHighlightedBackgroundColor: pressed)
+            chatList = chatList.withUpdated(itemHighlightedBackgroundColor: pressed, pinnedItemHighlightedBackgroundColor: pressed,
+                                            itemSelectedBackgroundColor: pressed, checkmarkColor: check,
+                                            unreadBadgeActiveBackgroundColor: action, unreadBadgeActiveTextColor: .white,
+                                            reactionBadgeActiveBackgroundColor: action, pinnedBadgeColor: accent)
+            actionSheet = actionSheet.withUpdated(opaqueItemBackgroundColor: surface, itemBackgroundColor: surface.withAlphaComponent(0.93),
+                                                  opaqueItemHighlightedBackgroundColor: pressed, itemHighlightedBackgroundColor: pressed,
+                                                  standardActionTextColor: accent, controlAccentColor: accent)
+            contextMenu = contextMenu.withUpdated(backgroundColor: surface, itemBackgroundColor: raised,
+                                                  itemHighlightedBackgroundColor: pressed)
         }
 
         if snapshot.amoledKeyboard {
@@ -171,10 +228,7 @@ enum GGAppearanceTheme {
             inAppNotification = inAppNotification.withUpdated(expandedNotification: expanded.withUpdated(navigationBar: expanded.navigationBar.withUpdated(separatorColor: hidden(expanded.navigationBar.separatorColor))))
         }
 
-        // Checkmark colors are not put into the theme: it has one color for read and delivered both,
-        // so «delivered» drew in the read color. The bubble picks per state (`ggCustomCheckImages`,
-        // ChatMessageDateAndStatusNode), the chat list too (`ggChatListCheckmarkColor`, ChatListItem);
-        // an automatic color keeps the theme's own.
+        // The per-state checkmark overrides are applied by the chat and chat-list nodes.
 
         if let bubbles = snapshot.bubbles, bubbles.outlineAlpha > 0.0 {
             let message = chat.message

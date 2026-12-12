@@ -8,6 +8,7 @@ public enum GGAppIconNames {
     public static let classicSelections = ["", "Alt", "Bard", "Chibi", "Chibi2", "Discord", "Extera",
                                            "Extera2", "Nothing", "Spotify", "Win95", "Yaplus"].map { classicPrefix + $0 }
     public static let stockSelections = ["Blue", "BlueClassic", "BlueFilled", "Black", "BlackClassic", "BlackFilled", "WhiteFilled", "New1", "New2"]
+    public static let premiumStockSelections = ["Premium", "PremiumBlack", "PremiumTurbo"]
 
     private static let suffixedSelections = Set(stockSelections.prefix(7))
 

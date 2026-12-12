@@ -1,5 +1,6 @@
 import UIKit
 import GGCore
+import Display
 
 struct GGMusicOption {
     let title: String
@@ -38,16 +39,16 @@ final class GGMusicOptionsController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let flash = self.style.flashVariant != .off
-        let accent = flash && self.dark ? UIColor(red: 1, green: 0.75, blue: 0.04, alpha: 1) : self.style.accent(dark: self.dark)
+        let palette = self.dark ? self.style.flashVariant.palette : nil
+        let accent = self.style.accent(dark: self.dark)
         let surface = self.dark ? UIColor(white: 0.045, alpha: 1) : UIColor(white: 0.97, alpha: 1)
-        let rowColor = flash && self.dark ? UIColor(red: 0.15, green: 0.055, blue: 0.075, alpha: 1) : UIColor(white: self.dark ? 0.13 : 1, alpha: 1)
+        let rowColor = palette.map { UIColor(rgb: $0.raised) } ?? UIColor(white: self.dark ? 0.13 : 1, alpha: 1)
         let textColor: UIColor = self.dark ? .white : .black
-        self.view.backgroundColor = flash && self.dark ? UIColor(red: 0.08, green: 0.036, blue: 0.046, alpha: 1) : surface
+        self.view.backgroundColor = palette.map { UIColor(rgb: $0.surface) } ?? surface
         self.overrideUserInterfaceStyle = self.dark ? .dark : .light
-        if flash {
+        if let palette {
             self.view.layer.borderWidth = 0.5
-            self.view.layer.borderColor = accent.withAlphaComponent(0.35).cgColor
+            self.view.layer.borderColor = UIColor(rgb: palette.border).withAlphaComponent(0.55).cgColor
         }
 
         let scroll = UIScrollView()
@@ -89,9 +90,11 @@ final class GGMusicOptionsController: UIViewController {
             configuration.imagePadding = 14
             configuration.image = UIImage(systemName: option.icon)?.withTintColor(option.destructive ? .systemRed : accent, renderingMode: .alwaysOriginal)
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 12)
-            let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
+            let button = GGMusicControlButton(frame: .zero)
+            button.configuration = configuration
+            button.addAction(UIAction { [weak self] _ in
                 self?.dismiss(animated: true, completion: option.action)
-            })
+            }, for: .touchUpInside)
             button.contentHorizontalAlignment = .leading
             button.isEnabled = option.enabled
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
@@ -100,9 +103,11 @@ final class GGMusicOptionsController: UIViewController {
         var cancel = UIButton.Configuration.filled()
         cancel.cornerStyle = .medium
         cancel.title = GGStrings.Music.cancel
-        cancel.baseBackgroundColor = flash && self.dark ? UIColor(red: 0.32, green: 0.05, blue: 0.10, alpha: 1) : rowColor
+        cancel.baseBackgroundColor = palette.map { UIColor(rgb: $0.action).mixedWith(rowColor, alpha: 0.45) } ?? rowColor
         cancel.baseForegroundColor = textColor
-        let close = UIButton(configuration: cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        let close = GGMusicControlButton(frame: .zero)
+        close.configuration = cancel
+        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         close.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
         list.addArrangedSubview(close)
     }

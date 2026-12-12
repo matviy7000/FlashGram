@@ -69,7 +69,7 @@ public struct GGAppearanceSnapshot: Equatable {
     public init() {
     }
 
-    /// All upstream: the theme transformer returns the PresentationData untouched.
+    /// The stored appearance matches FlashGram's defaults.
     public var isDefault: Bool {
         return self == GGAppearanceSnapshot()
     }

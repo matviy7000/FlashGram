@@ -1025,6 +1025,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     PresentationAppIcon(name: GGAppIconNames.defaultSelection, imageName: GGAppIconNames.defaultSelection, isDefault: true),
                     PresentationAppIcon(name: GGAppIconNames.reverseFlash, imageName: GGAppIconNames.reverseFlash)
                 ]
+                for name in GGAppIconNames.stockSelections + GGAppIconNames.premiumStockSelections {
+                    icons.append(PresentationAppIcon(
+                        name: name,
+                        imageName: GGAppIconNames.previewImageName(alternateIconName: name),
+                        isPremium: GGAppIconNames.premiumStockSelections.contains(name)
+                    ))
+                }
                 for name in GGAppIconNames.classicSelections {
                     icons.append(PresentationAppIcon(name: name, imageName: name))
                 }

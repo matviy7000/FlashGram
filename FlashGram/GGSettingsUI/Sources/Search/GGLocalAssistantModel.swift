@@ -8,9 +8,9 @@ import GGLocalAssistantBridge
 /// No request downloads it implicitly. Only the explicit confirmation UI calls downloadConfirmed().
 final class GGLocalAssistantModel {
     static let shared = GGLocalAssistantModel()
-    static let expectedBytes: Int64 = 190085487
-    static let sha256 = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
-    static let downloadURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin")!
+    static let expectedBytes: Int64 = 491_400_032
+    private static let sha256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    private static let downloadURL = URL(string: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf")!
 
     enum State: Equatable {
         case checking
@@ -25,7 +25,7 @@ final class GGLocalAssistantModel {
     private var currentState: State = .checking
     private var download: Disposable?
     private let directory: URL?
-    private var modelURL: URL? { return self.directory?.appendingPathComponent("ggml-small-q5_1.bin") }
+    private var modelURL: URL? { return self.directory?.appendingPathComponent(Self.downloadURL.lastPathComponent) }
 
     private init() {
         self.directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -65,6 +65,15 @@ final class GGLocalAssistantModel {
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
                 try directory.setResourceValues(values)
+                var filesystem = statvfs()
+                if statvfs(directory.path, &filesystem) == 0 {
+                    let blockSize = UInt64(filesystem.f_frsize)
+                    let requiredBytes = UInt64(Self.expectedBytes) + 64 * 1024 * 1024
+                    if blockSize > 0 && UInt64(filesystem.f_bavail) < (requiredBytes + blockSize - 1) / blockSize {
+                        self.setState(.failed)
+                        return
+                    }
+                }
             } catch {
                 self.setState(.failed)
                 return

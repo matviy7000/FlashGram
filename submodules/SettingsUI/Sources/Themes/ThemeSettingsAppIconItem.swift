@@ -388,18 +388,18 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                             var name = "Icon"
                             var bordered = true
                             switch icon.name {
-                                case "BlueIcon":
-                                    name = item.strings.Appearance_AppIconDefault
-                                case "BlackIcon":
+                                case "Blue":
+                                    name = "Telegram"
+                                case "Black":
                                     name = item.strings.Appearance_AppIconDefaultX
-                                case "BlueClassicIcon":
+                                case "BlueClassic":
                                     name = item.strings.Appearance_AppIconClassic
-                                case "BlackClassicIcon":
+                                case "BlackClassic":
                                     name = item.strings.Appearance_AppIconClassicX
-                                case "BlueFilledIcon":
+                                case "BlueFilled":
                                     name = item.strings.Appearance_AppIconFilled
                                     bordered = false
-                                case "BlackFilledIcon":
+                                case "BlackFilled":
                                     name = item.strings.Appearance_AppIconFilledX
                                     bordered = false
                                 case "WhiteFilled":

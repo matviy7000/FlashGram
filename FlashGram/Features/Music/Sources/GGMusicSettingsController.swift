@@ -92,8 +92,8 @@ final class GGMusicSettingsController: ViewController {
 
         for style in GGMusicThemeStyle.allCases {
             let picked = !follows && GGMusicAppearance.style.value == style
-            let button = GGMusicStyleCard(title: style.title, symbol: style.symbol, accent: style.accent(dark: dark),
-                                         background: surface, text: text, selected: picked)
+            let button = GGMusicStyleCard(style: style, accent: style.accent(dark: dark),
+                                          background: surface, text: text, selected: picked)
             button.addAction(UIAction { [weak self] _ in
                 GGSettingsStore.shared.performBatchChanges {
                     GGMusicAppearance.style.set(style)
@@ -115,14 +115,15 @@ final class GGMusicSettingsController: ViewController {
         config.baseForegroundColor = text
         config.background.strokeWidth = selected ? 2 : 0
         config.background.strokeColor = accent
-        let button = UIButton(configuration: config)
+        let button = GGMusicControlButton(frame: .zero)
+        button.configuration = config
         if selected { button.accessibilityTraits.insert(.selected) }
         return button
     }
 }
 
 private final class GGMusicStyleCard: UIControl {
-    init(title: String, symbol: String, accent: UIColor, background: UIColor, text: UIColor, selected: Bool) {
+    init(style: GGMusicThemeStyle, accent: UIColor, background: UIColor, text: UIColor, selected: Bool) {
         super.init(frame: .zero)
         self.backgroundColor = background
         self.layer.cornerRadius = 18
@@ -130,20 +131,36 @@ private final class GGMusicStyleCard: UIControl {
         self.layer.borderWidth = selected ? 2 : 0.5
         self.layer.borderColor = accent.withAlphaComponent(selected ? 1 : 0.13).cgColor
 
-        let icon = UIImageView(image: UIImage(systemName: symbol))
-        icon.backgroundColor = accent
+        let size = CGSize(width: 50, height: 50)
+        let colors: [UIColor]
+        switch style {
+        case .flashGram: colors = [UIColor(rgb: 0xffb400), UIColor(rgb: 0xd61136)]
+        case .reverseFlash: colors = [UIColor(rgb: 0xea143a), UIColor(rgb: 0xffb700)]
+        default: colors = [accent, accent.mixedWith(.black, alpha: 0.38)]
+        }
+        let icon = UIImageView(image: UIImage(systemName: style.symbol))
+        let gradient = CAGradientLayer()
+        gradient.frame = CGRect(origin: .zero, size: size)
+        gradient.startPoint = CGPoint(x: 0.05, y: 0)
+        gradient.endPoint = CGPoint(x: 0.95, y: 1)
+        gradient.colors = colors.map(\.cgColor)
+        let tile = UIView(frame: gradient.frame)
+        tile.layer.cornerRadius = 12
+        tile.layer.cornerCurve = .continuous
+        tile.clipsToBounds = true
+        tile.layer.addSublayer(gradient)
+        tile.addSubview(icon)
+        icon.frame = tile.bounds
         icon.tintColor = .white
-        icon.layer.cornerRadius = 12
-        icon.clipsToBounds = true
         icon.contentMode = .center
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
         let titleLabel = UILabel()
-        titleLabel.text = title
+        titleLabel.text = style.title
         titleLabel.textColor = text
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 2
-        let preview = GGMusicStylePreview(accent: accent)
+        let preview = GGMusicStylePreview(accent: accent, waveform: style.flashVariant.palette.map { UIColor(rgb: $0.check) } ?? accent)
         let info = UIStackView(arrangedSubviews: [titleLabel, preview])
         info.alignment = .leading
         info.axis = .vertical
@@ -151,7 +168,7 @@ private final class GGMusicStyleCard: UIControl {
         let tick = UIImageView(image: UIImage(systemName: selected ? "checkmark.circle.fill" : "circle"))
         tick.contentMode = .center
         tick.tintColor = selected ? accent : text.withAlphaComponent(0.30)
-        let row = UIStackView(arrangedSubviews: [icon, info, tick])
+        let row = UIStackView(arrangedSubviews: [tile, info, tick])
         row.isUserInteractionEnabled = false
         row.alignment = .center
         row.spacing = 12
@@ -162,15 +179,15 @@ private final class GGMusicStyleCard: UIControl {
             row.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: self.topAnchor, constant: 13),
             row.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -13),
-            icon.widthAnchor.constraint(equalToConstant: 50),
-            icon.heightAnchor.constraint(equalToConstant: 50),
+            tile.widthAnchor.constraint(equalToConstant: size.width),
+            tile.heightAnchor.constraint(equalToConstant: size.height),
             tick.widthAnchor.constraint(equalToConstant: 28),
             preview.widthAnchor.constraint(lessThanOrEqualTo: info.widthAnchor),
             preview.widthAnchor.constraint(equalToConstant: 140).withDefaultHighPriority(),
             preview.heightAnchor.constraint(equalToConstant: 19)
         ])
         self.isAccessibilityElement = true
-        self.accessibilityLabel = title
+        self.accessibilityLabel = style.title
         self.accessibilityTraits = selected ? [.button, .selected] : .button
     }
 
@@ -179,9 +196,11 @@ private final class GGMusicStyleCard: UIControl {
 
 private final class GGMusicStylePreview: UIView {
     let accent: UIColor
+    let waveform: UIColor
 
-    init(accent: UIColor) {
+    init(accent: UIColor, waveform: UIColor) {
         self.accent = accent
+        self.waveform = waveform
         super.init(frame: .zero)
         self.backgroundColor = UIColor(white: 0.06, alpha: 1)
         self.layer.cornerRadius = 5
@@ -192,9 +211,11 @@ private final class GGMusicStylePreview: UIView {
     override func draw(_ rect: CGRect) {
         self.accent.setFill()
         UIBezierPath(ovalIn: CGRect(x: 6, y: self.bounds.midY - 4, width: 8, height: 8)).fill()
-        for (index, height) in [5, 8, 11, 6, 8, 4].enumerated() {
+        for (index, height) in [5, 9, 6, 13, 9, 11, 6, 4].enumerated() {
             let level = CGFloat(height)
-            UIBezierPath(roundedRect: CGRect(x: 22 + CGFloat(index) * 4, y: self.bounds.midY - level * 0.5, width: 2, height: level), cornerRadius: 1).fill()
+            let opacity = CGFloat(8 - index) / 8.0
+            self.waveform.withAlphaComponent(opacity).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 22 + CGFloat(index) * 3.5, y: self.bounds.midY - level * 0.5, width: 2, height: level), cornerRadius: 1).fill()
         }
         self.accent.withAlphaComponent(0.30).setFill()
         UIBezierPath(roundedRect: CGRect(x: 53, y: self.bounds.midY - 4, width: max(0, self.bounds.width - 61), height: 8), cornerRadius: 2).fill()

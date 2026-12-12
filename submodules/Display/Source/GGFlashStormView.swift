@@ -66,6 +66,7 @@ public final class GGFlashStormView: UIView {
     private let veinsLayer = CALayer()
     private let strikeLayer = CALayer()
     private let veins = Bolt()
+    private let distantVeins = Bolt()
     private let flash = Bolt()
     private var variant: GGFlashThemeVariant?
     private var active = false
@@ -99,8 +100,9 @@ public final class GGFlashStormView: UIView {
         for layer in [self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
             self.layer.addSublayer(layer)
         }
-        self.veins.install(in: self.veinsLayer, widths: [5, 2.4, 0.8])
-        self.flash.install(in: self.strikeLayer, widths: [9, 3.2, 1.15])
+        self.distantVeins.install(in: self.veinsLayer, widths: [4, 1.6, 0.55])
+        self.veins.install(in: self.veinsLayer, widths: [7, 2.5, 0.9])
+        self.flash.install(in: self.strikeLayer, widths: [11, 4.1, 1.4])
         self.strikeLayer.opacity = 0
         self.isHidden = true
 
@@ -109,6 +111,8 @@ public final class GGFlashStormView: UIView {
         notifications.addObserver(self, selector: #selector(self.pauseAnimation), name: UIApplication.willResignActiveNotification, object: nil)
         notifications.addObserver(self, selector: #selector(self.updateAnimation), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         notifications.addObserver(self, selector: #selector(self.updateAnimation), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        notifications.addObserver(self, selector: #selector(self.sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)
+        notifications.addObserver(self, selector: #selector(self.sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil)
     }
 
     public required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -140,7 +144,7 @@ public final class GGFlashStormView: UIView {
         for layer in [self.farBuildings, self.nearBuildings] + self.windows {
             layer.isHidden = !cityVisible
         }
-        let baseOpacity: Double = self.style == .chatList ? 0.30 : self.style == .call ? 0.32 : 0.54
+        let baseOpacity: Double = self.style == .chatList || self.style == .call ? 0.34 : 0.51
         self.veinsLayer.opacity = Float(baseOpacity * intensity)
         CATransaction.commit()
         if changeAnimation { self.updateAnimation() }
@@ -163,6 +167,8 @@ public final class GGFlashStormView: UIView {
         let halo = UIColor(rgb: reverse ? 0xff364e : 0xff6e1d, alpha: 0.81)
         let core = UIColor(rgb: reverse ? 0xffb6bd : 0xffe2a2, alpha: 0.98)
         self.veins.setColors(bloom: bloom, halo: halo, core: core)
+        self.distantVeins.setColors(bloom: bloom.withAlphaComponent(0.14), halo: halo.withAlphaComponent(0.45),
+                                    core: core.withAlphaComponent(0.40))
         self.flash.setColors(bloom: bloom, halo: halo, core: core)
     }
 
@@ -181,10 +187,18 @@ public final class GGFlashStormView: UIView {
         let width = self.bounds.width
         let height = self.bounds.height
         let veins = CGMutablePath()
+        let distant = CGMutablePath()
         var random = SceneRandom(seed: 531)
-        self.drawBolt(into: veins, from: CGPoint(x: width * 0.28, y: 0), to: CGPoint(x: width * 0.90, y: height * 0.78), random: &random)
-        self.drawBolt(into: veins, from: CGPoint(x: width * 0.77, y: height * 0.03), to: CGPoint(x: width * 0.19, y: height * 0.92), random: &random)
+        for (start, end, reach) in [(0.19, 0.37, 0.75), (0.74, 0.50, 0.96), (0.93, 0.83, 0.70)] as [(CGFloat, CGFloat, CGFloat)] {
+            self.drawBolt(into: veins, from: CGPoint(x: width * start, y: 0),
+                          to: CGPoint(x: width * end, y: height * reach), width: width, random: &random)
+        }
+        for (start, end) in [(0.03, 0.14), (0.44, 0.69)] as [(CGFloat, CGFloat)] {
+            self.drawBolt(into: distant, from: CGPoint(x: width * start, y: height * 0.04),
+                          to: CGPoint(x: width * end, y: height * 0.82), width: width, random: &random)
+        }
         self.veins.setPath(veins, in: self.bounds)
+        self.distantVeins.setPath(distant, in: self.bounds)
         self.rebuildCityAndEmbers()
         CATransaction.commit()
         self.updateAnimation()
@@ -203,13 +217,16 @@ public final class GGFlashStormView: UIView {
             for column in 0 ..< count {
                 let x = step * CGFloat(column) - step * random.next() * 0.23
                 let buildingWidth = step * (0.65 + random.next() * 0.45)
-                let buildingHeight = height * (0.05 + random.next() * (depth == 0 ? 0.16 : 0.12))
+                let buildingHeight = height * (0.075 + random.next() * (depth == 0 ? 0.15 : 0.21))
                 let top = height - buildingHeight
                 path.addRect(CGRect(x: x, y: top, width: buildingWidth, height: buildingHeight))
-                if random.next() > 0.47 {
-                    path.addRect(CGRect(x: x + buildingWidth * 0.19, y: top - 7, width: buildingWidth * 0.55, height: 7))
-                    if random.next() > 0.52 {
-                        path.addRect(CGRect(x: x + buildingWidth * 0.50, y: top - 17, width: 1.3, height: 10))
+                if random.next() > 0.36 {
+                    let roofHeight = min(height * 0.024, buildingWidth * 0.24)
+                    path.addRect(CGRect(x: x + buildingWidth * 0.18, y: top - roofHeight, width: buildingWidth * 0.57, height: roofHeight))
+                    if random.next() > 0.46 {
+                        let antennaHeight = roofHeight * (1.0 + random.next())
+                        path.addRect(CGRect(x: x + buildingWidth * 0.48, y: top - roofHeight - antennaHeight,
+                                            width: 1.25, height: antennaHeight))
                     }
                 }
                 guard depth == 1, buildingWidth > 13 else { continue }
@@ -232,27 +249,52 @@ public final class GGFlashStormView: UIView {
         self.embers.path = embers
     }
 
-    private func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, random: inout SceneRandom) {
+    private func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, width: CGFloat,
+                          random: inout SceneRandom) {
         let dx = end.x - start.x
         let dy = end.y - start.y
-        let width = self.bounds.width
         var position = start
+        var drift: CGFloat = 0
         path.move(to: position)
-        for index in 1 ... 16 {
-            let step = CGFloat(index) / 16
-            let wobble = (random.next() - 0.5) * width * 0.12 * sin(step * .pi)
-            position = CGPoint(x: start.x + dx * step + wobble, y: start.y + dy * step)
+        for index in 1 ... 23 {
+            let step = CGFloat(index) / 23
+            drift = drift * 0.72 + (random.next() - 0.5) * width * 0.12
+            position = CGPoint(x: start.x + dx * step + drift * sin(step * .pi),
+                               y: start.y + dy * (step + (random.next() - 0.5) * 0.025 * sin(step * .pi)))
             path.addLine(to: position)
-            if index == 3 || index == 7 || index == 11 {
-                let direction: CGFloat = index == 7 ? -1 : 1
-                for branch in 1 ... 4 {
-                    let distance = CGFloat(branch)
-                    let spread = 0.035 + 0.022 * random.next()
-                    path.addLine(to: CGPoint(x: position.x + direction * width * distance * spread,
-                                            y: position.y + dy * distance * 0.035))
-                }
+            if [4, 9, 14, 18].contains(index) {
+                let direction: CGFloat = index.isMultiple(of: 3) ? -1 : 1
+                self.drawFork(into: path, from: position, dx: direction * width * (0.09 + 0.20 * random.next()),
+                              dy: dy * (0.10 + 0.17 * random.next()), random: &random)
                 path.move(to: position)
             }
+        }
+    }
+
+    private func drawFork(into path: CGMutablePath, from start: CGPoint, dx: CGFloat, dy: CGFloat,
+                          random: inout SceneRandom) {
+        for segment in 1 ... 6 {
+            let fraction = CGFloat(segment) / 6
+            let point = CGPoint(x: start.x + dx * (fraction + (random.next() - 0.5) * 0.28),
+                                y: start.y + dy * (fraction + (random.next() - 0.5) * 0.09))
+            path.addLine(to: point)
+            if segment == 3 {
+                path.addLine(to: CGPoint(x: point.x + dx * 0.08, y: point.y + dy * 0.21))
+                path.addLine(to: CGPoint(x: point.x - dx * (0.06 + 0.18 * random.next()), y: point.y + dy * 0.51))
+                path.move(to: point)
+            }
+        }
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        if let scene = notification.object as? UIWindowScene, scene === self.window?.windowScene {
+            self.updateAnimation()
+        }
+    }
+
+    @objc private func sceneWillDeactivate(_ notification: Notification) {
+        if let scene = notification.object as? UIWindowScene, scene === self.window?.windowScene {
+            self.pauseAnimation()
         }
     }
 
@@ -260,39 +302,61 @@ public final class GGFlashStormView: UIView {
         self.timer?.invalidate()
         self.timer = nil
         self.strikeLayer.removeAllAnimations()
+        for cloud in self.clouds { cloud.removeAnimation(forKey: "stormDrift") }
     }
 
     @objc private func updateAnimation() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateAnimation() }
+            return
+        }
         self.pauseAnimation()
-        guard self.active, self.animated, self.window != nil, !self.bounds.isEmpty,
-              UIApplication.shared.applicationState == .active, !UIAccessibility.isReduceMotionEnabled,
+        guard self.active, self.animated, let window = self.window, !self.bounds.isEmpty,
+              window.windowScene.map({ $0.activationState == .foregroundActive }) ?? (UIApplication.shared.applicationState == .active),
+              !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        let timer = Timer(timeInterval: self.style == .chatList ? 3.7 : 2.8, repeats: true) { [weak self] _ in
+        for (index, cloud) in self.clouds.enumerated() {
+            let drift = CABasicAnimation(keyPath: "transform.translation.x")
+            drift.fromValue = 0
+            drift.toValue = self.bounds.width * (index.isMultiple(of: 2) ? 0.065 : -0.055)
+            drift.duration = 9 + Double(index) * 2
+            drift.autoreverses = true
+            drift.repeatCount = .infinity
+            drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            cloud.add(drift, forKey: "stormDrift")
+        }
+        self.scheduleStrike(after: 0.48)
+    }
+
+    private func scheduleStrike(after interval: TimeInterval) {
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             self?.strike()
         }
-        timer.tolerance = 0.25
+        timer.tolerance = 0.16
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
     private func strike() {
-        guard self.lightningFraction > 0, Double.random(in: 0 ... 1) < self.lightningFraction else { return }
+        guard self.lightningFraction > 0 else { return }
+        let interval = Double.random(in: 1.5 ... 2.7) + (self.style == .chatList ? 0.2 : 0)
+        self.scheduleStrike(after: interval / max(0.15, self.lightningFraction))
         var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
         let path = CGMutablePath()
         let width = self.bounds.width
         let height = self.bounds.height
         let start = CGPoint(x: width * (0.16 + 0.68 * random.next()), y: height * 0.06 * random.next())
         let end = CGPoint(x: width * (0.10 + 0.78 * random.next()), y: height * (0.65 + 0.32 * random.next()))
-        self.drawBolt(into: path, from: start, to: end, random: &random)
+        self.drawBolt(into: path, from: start, to: end, width: width, random: &random)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.flash.setPath(path, in: self.bounds)
         CATransaction.commit()
         let flicker = CAKeyframeAnimation(keyPath: "opacity")
-        let strength = self.lightningFraction * (self.style == .chatList ? 0.52 : 0.91)
-        flicker.values = [0, strength, strength * 0.22, strength * 0.60, 0]
-        flicker.keyTimes = [0, 0.10, 0.29, 0.47, 1]
-        flicker.duration = 0.58
+        let strength = self.lightningFraction * (self.style == .chatList ? 0.59 : 0.88)
+        flicker.values = [0, strength, strength * 0.20, strength * 0.66, strength * 0.14, 0]
+        flicker.keyTimes = [0, 0.07, 0.19, 0.38, 0.62, 1]
+        flicker.duration = 0.78
         self.strikeLayer.add(flicker, forKey: "lightning")
     }
 }
