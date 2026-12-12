@@ -1,4 +1,5 @@
 import Foundation
+import GGCore
 import GGVoiceTranscription
 import UIKit
 import AsyncDisplayKit
@@ -644,6 +645,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 var candidateDescriptionString: NSAttributedString?
                 
                 let messageTheme = arguments.incoming ? arguments.presentationData.theme.theme.chat.message.incoming : arguments.presentationData.theme.theme.chat.message.outgoing
+                let usesFlashColors = arguments.presentationData.theme.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
                 let isInstantVideo = arguments.file.isInstantVideo
                 for attribute in arguments.file.attributes {
                     if case let .Video(videoDuration, _, flags, _, _, _) = attribute, flags.contains(.instantRoundVideo) {
@@ -1261,7 +1263,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 }
                                 
                                 let indicatorComponent: AnyComponent<Empty>
-                                indicatorComponent = AnyComponent(AudioTranscriptionPendingLottieIndicatorComponent(color: messageTheme.primaryTextColor, font: textFont))
+                                indicatorComponent = AnyComponent(AudioTranscriptionPendingLottieIndicatorComponent(
+                                    color: usesFlashColors ? messageTheme.accentTextColor : messageTheme.primaryTextColor,
+                                    font: textFont
+                                ))
                                 //indicatorComponent = AnyComponent(AudioTranscriptionPendingIndicatorComponent(color: messageTheme.primaryTextColor, font: textFont))
                                 
                                 let indicatorSize = transcriptionPendingIndicator.update(
@@ -1392,8 +1397,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                     let buttonTheme: AudioTranscriptionButtonComponent.Theme
                                     if let customTintColor = arguments.customTintColor {
                                         buttonTheme = .custom(customTintColor.withMultipliedAlpha(0.1), customTintColor)
+                                    } else if usesFlashColors {
+                                        buttonTheme = .custom(messageTheme.bubble.withWallpaper.reactionInactiveBackground, messageTheme.accentTextColor)
                                     } else {
-                                        buttonTheme = .bubble(arguments.incoming ? arguments.presentationData.theme.theme.chat.message.incoming : arguments.presentationData.theme.theme.chat.message.outgoing)
+                                        buttonTheme = .bubble(messageTheme)
                                     }
                                     let audioTranscriptionButtonSize = audioTranscriptionButton.update(
                                         transition: animation.isAnimated ? .easeInOut(duration: 0.3) : .immediate,
@@ -1864,8 +1871,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             backgroundNodeColor = presentationData.theme.theme.chat.message.mediaOverlayControlColors.fillColor
             foregroundNodeColor = .white
         } else {
-            backgroundNodeColor = arguments.customTintColor ?? messageTheme.mediaActiveControlColor
-            if incoming && messageTheme.mediaActiveControlColor.rgb != 0xffffff {
+            let usesFlashVoiceColors = isVoice && arguments.customTintColor == nil
+                && presentationData.theme.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
+            let flashControls = usesFlashVoiceColors ? presentationData.theme.theme.chat.message.mediaOverlayControlColors : nil
+            backgroundNodeColor = arguments.customTintColor ?? flashControls?.fillColor ?? messageTheme.mediaActiveControlColor
+            if let flashControls {
+                foregroundNodeColor = flashControls.foregroundColor
+            } else if incoming && messageTheme.mediaActiveControlColor.rgb != 0xffffff {
                 foregroundNodeColor = .white
             } else if arguments.bubbleStyle.isBubbleless {
                 // Without bubbles a cut-out glyph would show no bubble through it: it takes the page's colour.

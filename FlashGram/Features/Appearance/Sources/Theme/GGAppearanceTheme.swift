@@ -141,7 +141,13 @@ enum GGAppearanceTheme {
             let border = UIColor(rgb: palette.border)
             let action = UIColor(rgb: palette.action)
             let check = UIColor(rgb: palette.check)
+            let control = accent.mixedWith(.white, alpha: 0.62)
+            let inactiveWaveform = raised.mixedWith(accent, alpha: 0.58)
+            let buttonSurface = PresentationThemeVariableColor(withWallpaper: raised.withAlphaComponent(0.90), withoutWallpaper: raised)
+            let buttonStroke = PresentationThemeVariableColor(color: border.withAlphaComponent(0.55))
+            let buttonText = PresentationThemeVariableColor(color: accent)
             let message = chat.message
+            let recording = chat.inputPanel.mediaRecordingControl.withUpdated(buttonColor: action, micLevelColor: accent, activeIconColor: .white)
 
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
@@ -155,22 +161,41 @@ enum GGAppearanceTheme {
             }
 
             func recolor(_ colors: PresentationThemePartedColors, fill: UInt32) -> PresentationThemePartedColors {
+                let polls = colors.polls.withUpdated(radioButton: control, radioProgress: accent, highlight: pressed,
+                                                    separator: border.withAlphaComponent(0.35), bar: action, barIconForeground: .white)
                 return colors.withUpdated(bubble: recolor(colors.bubble, fill: UIColor(rgb: fill)),
                                           linkTextColor: accent, linkHighlightColor: accent.withAlphaComponent(0.25),
-                                          accentTextColor: accent, accentControlColor: accent,
-                                          mediaActiveControlColor: accent, pendingActivityColor: accent, fileTitleColor: accent,
-                                          actionButtonsFillColor: raised, actionButtonsStrokeColor: border,
-                                          actionButtonsTextColor: accent)
+                                          accentTextColor: accent, accentControlColor: accent, accentControlDisabledColor: inactiveWaveform,
+                                          mediaActiveControlColor: accent, mediaInactiveControlColor: inactiveWaveform,
+                                          pendingActivityColor: accent, fileTitleColor: accent, polls: polls,
+                                          actionButtonsFillColor: buttonSurface, actionButtonsStrokeColor: buttonStroke,
+                                          actionButtonsTextColor: buttonText, textSelectionColor: accent.withAlphaComponent(0.30),
+                                          textSelectionKnobColor: accent)
             }
 
             chat = chat.withUpdated(
                 animateMessageColors: false,
                 message: message.withUpdated(incoming: recolor(message.incoming, fill: palette.incoming),
                                              outgoing: recolor(message.outgoing, fill: palette.outgoing),
-                                             infoLinkTextColor: accent, outgoingCheckColor: check),
-                inputPanel: chat.inputPanel.withUpdated(panelControlAccentColor: accent, inputBackgroundColor: raised,
+                                             infoLinkTextColor: accent, outgoingCheckColor: check,
+                                             shareButtonFillColor: buttonSurface, shareButtonStrokeColor: buttonStroke,
+                                             shareButtonForegroundColor: buttonText,
+                                             mediaOverlayControlColors: message.mediaOverlayControlColors.withUpdated(fillColor: action, foregroundColor: .white),
+                                             selectionControlColors: message.selectionControlColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white)),
+                inputPanel: chat.inputPanel.withUpdated(panelControlAccentColor: accent, panelControlColor: control,
+                                                       inputBackgroundColor: raised,
                                                        inputStrokeColor: border.withAlphaComponent(0.40),
-                                                       actionControlFillColor: action, actionControlForegroundColor: .white)
+                                                       inputControlColor: control, actionControlFillColor: action,
+                                                       actionControlForegroundColor: .white, mediaRecordingDotColor: accent,
+                                                       mediaRecordingControl: recording),
+                inputMediaPanel: chat.inputMediaPanel.withUpdated(panelIconColor: control, panelHighlightedIconBackgroundColor: pressed,
+                                                                 panelHighlightedIconColor: accent, stickersSearchControlColor: control),
+                inputButtonPanel: chat.inputButtonPanel.withUpdated(buttonFillColor: raised, buttonHighlightColor: pressed,
+                                                                   buttonStrokeColor: border, buttonHighlightedFillColor: action,
+                                                                   buttonHighlightedStrokeColor: border, buttonTextColor: control),
+                historyNavigation: chat.historyNavigation.withUpdated(fillColor: raised, strokeColor: border.withAlphaComponent(0.55),
+                                                                     foregroundColor: control, badgeBackgroundColor: action,
+                                                                     badgeStrokeColor: border, badgeTextColor: .white)
             )
             rootController = rootController.withUpdated(
                 navigationBar: rootController.navigationBar.withUpdated(buttonColor: accent, controlColor: accent,
@@ -178,7 +203,8 @@ enum GGAppearanceTheme {
                                                                         segmentedForegroundColor: pressed),
                 navigationSearchBar: rootController.navigationSearchBar.withUpdated(accentColor: accent, inputFillColor: raised)
             )
-            list = list.withUpdated(itemAccentColor: accent, itemHighlightedBackgroundColor: pressed)
+            list = list.withUpdated(itemAccentColor: accent, itemHighlightedBackgroundColor: pressed,
+                                    itemCheckColors: list.itemCheckColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white))
             chatList = chatList.withUpdated(itemHighlightedBackgroundColor: pressed, pinnedItemHighlightedBackgroundColor: pressed,
                                             itemSelectedBackgroundColor: pressed, checkmarkColor: check,
                                             unreadBadgeActiveBackgroundColor: action, unreadBadgeActiveTextColor: .white,
@@ -187,7 +213,7 @@ enum GGAppearanceTheme {
                                                   opaqueItemHighlightedBackgroundColor: pressed, itemHighlightedBackgroundColor: pressed,
                                                   standardActionTextColor: accent, controlAccentColor: accent)
             contextMenu = contextMenu.withUpdated(backgroundColor: surface, itemBackgroundColor: raised,
-                                                  itemHighlightedBackgroundColor: pressed)
+                                                  itemHighlightedBackgroundColor: pressed, primaryColor: control)
         }
 
         if snapshot.amoledKeyboard {

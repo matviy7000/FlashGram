@@ -2638,10 +2638,16 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
         self.playerUpdateTimer = nil
     }
     
-    /// The dark glass under the control (live, tinted black 0.3), inside the control's own view so that it follows its
+    /// The dark glass under the control, inside the control's own view so that it follows its
     /// frame, its hiding and its removal; nil takes it away, dissolving it (`animated`) while the glyph scales out, as
     /// live glass ignores its alpha.
     private func updateStatusGlass(statusNode: RadialStatusNode?, animated: Bool = false) {
+        let tint: GlassBackgroundView.TintColor
+        if let theme = self.themeAndStrings?.0, theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled {
+            tint = .init(kind: .custom(style: .default, color: theme.chat.message.mediaOverlayControlColors.fillColor.withAlphaComponent(0.75)))
+        } else {
+            tint = statusGlassTintColor
+        }
         if let statusNode {
             let glassView: GlassBackgroundView
             if let current = self.statusGlassView {
@@ -2656,12 +2662,12 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
             }
             let size = statusNode.bounds.size
             glassView.frame = CGRect(origin: CGPoint(), size: size)
-            glassView.update(size: size, cornerRadius: size.height * 0.5, isDark: true, tintColor: statusGlassTintColor, transition: .immediate)
+            glassView.update(size: size, cornerRadius: size.height * 0.5, isDark: true, tintColor: tint, transition: .immediate)
         } else if let glassView = self.statusGlassView {
             self.statusGlassView = nil
             if animated {
                 let size = glassView.bounds.size
-                glassView.update(size: size, cornerRadius: size.height * 0.5, isDark: true, tintColor: statusGlassTintColor, isVisible: false, transition: .easeInOut(duration: 0.2))
+                glassView.update(size: size, cornerRadius: size.height * 0.5, isDark: true, tintColor: tint, isVisible: false, transition: .easeInOut(duration: 0.2))
                 Queue.mainQueue().after(0.2, { [weak glassView] in
                     glassView?.removeFromSuperview()
                 })

@@ -1,4 +1,5 @@
 import Foundation
+import GGCore
 import UniformTypeIdentifiers
 import UIKit
 import Display
@@ -2075,6 +2076,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         if case .clear = interfaceState.preferredGlassType {
             defaultGlassTintColor = .init(kind: .clear)
             defaultGlassTintWithInnerColor = .init(kind: .clear, innerColor: interfaceState.theme.list.itemCheckColors.fillColor)
+        } else if interfaceState.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled {
+            let tint = GlassBackgroundView.TintColor.Kind.custom(
+                style: .default, color: interfaceState.theme.chat.inputPanel.inputBackgroundColor.withAlphaComponent(0.75)
+            )
+            defaultGlassTintColor = .init(kind: tint)
+            defaultGlassTintWithInnerColor = .init(kind: tint, innerColor: interfaceState.theme.list.itemCheckColors.fillColor)
         } else {
             defaultGlassTintColor = .init(kind: .panel)
             defaultGlassTintWithInnerColor = .init(kind: .panel, innerColor: interfaceState.theme.list.itemCheckColors.fillColor)

@@ -918,10 +918,19 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                             strongSelf.view.addSubview(audioTranscriptionButton)
                             added = true
                         }
+                        let theme = item.presentationData.theme.theme
+                        let buttonTheme: AudioTranscriptionButtonComponent.Theme
+                        if theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled {
+                            let colors = incoming ? theme.chat.message.incoming : theme.chat.message.outgoing
+                            let fill = colors.bubble.withWallpaper.reactionInactiveBackground.withAlphaComponent(0.82)
+                            buttonTheme = .freeform((fill, transcribeButtonBlurColor.1), colors.accentTextColor)
+                        } else {
+                            buttonTheme = .freeform(transcribeButtonBlurColor, durationTextColor)
+                        }
                         let audioTranscriptionButtonSize = audioTranscriptionButton.update(
                             transition: animation.isAnimated ? .easeInOut(duration: 0.3) : .immediate,
                             component: AnyComponent(AudioTranscriptionButtonComponent(
-                                theme: .freeform(transcribeButtonBlurColor, durationTextColor),
+                                theme: buttonTheme,
                                 transcriptionState: effectiveAudioTranscriptionState,
                                 pressed: {
                                     guard let strongSelf = self else {

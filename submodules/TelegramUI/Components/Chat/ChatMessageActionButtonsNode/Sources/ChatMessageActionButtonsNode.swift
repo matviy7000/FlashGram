@@ -276,16 +276,18 @@ private final class ChatMessageActionButtonNode: ASDisplayNode {
         self.clipsToBounds = false
         
         let isEnabled = customInfo?.isEnabled ?? true
+        let usesFlashColors = theme.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
         let glassTint: StaticGlassTint
         switch button.style?.color {
         case .primary:
-            glassTint = .color(theme.theme.list.itemAccentColor.withMultipliedAlpha(chatMessageBubblelessGlassTintAlpha))
+            let fill = usesFlashColors ? theme.theme.chat.inputPanel.actionControlFillColor : theme.theme.list.itemAccentColor
+            glassTint = .color(fill.withMultipliedAlpha(chatMessageBubblelessGlassTintAlpha))
         case .danger:
             glassTint = .color(theme.theme.contextMenu.destructiveColor.withMultipliedAlpha(chatMessageBubblelessGlassTintAlpha))
         case .success:
             glassTint = .color(theme.theme.list.freeTextSuccessColor.withMultipliedAlpha(chatMessageBubblelessGlassTintAlpha))
         case .none:
-            glassTint = .panel
+            glassTint = usesFlashColors ? .color(theme.theme.chat.inputPanel.inputBackgroundColor.withAlphaComponent(0.65)) : .panel
         }
         glassView.update(size: capsuleFrame.size, cornerRadius: height * 0.5, isDark: theme.theme.overallDarkAppearance, tint: glassTint, updateFrame: { view, frame in
             animation.animator.updateFrame(layer: view.layer, frame: frame, completion: nil)
@@ -444,9 +446,10 @@ private final class ChatMessageActionButtonNode: ASDisplayNode {
             let messageTheme = incoming ? theme.theme.chat.message.incoming : theme.theme.chat.message.outgoing
             
             let isGlass = !bubbleCorners.bubbleMode
+            let usesFlashColors = theme.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
             
             var titleColor = bubbleVariableColor(variableColor: messageTheme.actionButtonsTextColor, wallpaper: theme.wallpaper)
-            if isGlass, let color = button.style?.color {
+            if (isGlass || usesFlashColors), let color = button.style?.color {
                 // A styled capsule is tinted with its colour: on the night theme the accent is white, so a primary
                 // button takes the colour the theme pairs with its accent.
                 if case .primary = color {
@@ -704,7 +707,8 @@ private final class ChatMessageActionButtonNode: ASDisplayNode {
                         
                         switch color {
                         case .primary:
-                            backgroundColorView.backgroundColor = theme.theme.list.itemAccentColor.withMultipliedAlpha(0.7)
+                            let fill = usesFlashColors ? theme.theme.chat.inputPanel.actionControlFillColor : theme.theme.list.itemAccentColor
+                            backgroundColorView.backgroundColor = fill.withMultipliedAlpha(0.7)
                         case .danger:
                             backgroundColorView.backgroundColor = theme.theme.contextMenu.destructiveColor.withMultipliedAlpha(0.7)
                         case .success:
