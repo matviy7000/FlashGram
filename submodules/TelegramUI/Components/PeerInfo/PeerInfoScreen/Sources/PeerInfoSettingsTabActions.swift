@@ -7,6 +7,7 @@ import PresentationDataUtils
 import SwiftSignalKit
 import ContextUI
 import TelegramCore
+import PeerInfoCommon
 import AvatarNode
 import AsyncDisplayKit
 import ComponentFlow
