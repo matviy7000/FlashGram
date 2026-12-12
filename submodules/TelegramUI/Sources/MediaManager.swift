@@ -734,7 +734,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     @discardableResult
     public func playlistControl(_ control: SharedMediaPlayerControlAction, accountId: AccountRecordId, playlist: SharedMediaPlaylist, type: MediaManagerPlayerType) -> Bool {
         assert(Queue.mainQueue().isCurrent())
-        return performSharedMediaPlayerControl(currentPlayer: {
+        return performSharedMediaPlayerControl(currentPlayer: { () -> SharedMediaPlayer? in
             switch type {
             case .voice: return self.voiceMediaPlayer
             case .music, .file: return self.musicMediaPlayer

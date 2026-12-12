@@ -920,7 +920,8 @@ final class AuthorizedApplicationContext {
                     context: self.context,
                     navigationController: self.rootController,
                     present: { [weak self] controller, arguments in
-                        self?.rootController.present(controller, in: .window(.root), with: arguments)
+                        controller.presentationArguments = arguments
+                        self?.context.sharedContext.mainWindow?.present(controller, on: .root)
                     },
                     messageId: threadMessageId, isChannelPost: true, atMessage: sourceId, displayModalProgress: true
                 ).start(completed: { completion(nil) }))

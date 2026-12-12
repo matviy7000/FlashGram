@@ -542,8 +542,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let isSideloadBuild = Bundle.main.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true
         let supportsBackgroundDelivery = isSideloadBuild
             && (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("fetch") == true
+        let backgroundTaskIdentifiers = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         if supportsBackgroundDelivery {
-            self.registerFlashGramBackgroundRefresh()
+            self.registerFlashGramBackgroundRefresh(identifiers: backgroundTaskIdentifiers)
         }
         let storageURL: URL
         let usesPrivateStorage: Bool
@@ -1540,7 +1541,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 contextPresentationDisposable.set((context.context.sharedContext.appLockContext.isPasscodeLocked
                 |> filter { !$0 }
                 |> take(1)
-                |> deliverOnMainQueue).start(next: { [weak self, weak context] _ in
+                |> deliverOnMainQueue).start(next: { [weak self = self, weak context] _ in
                     guard let self, let context, self.contextValue === context else {
                         return
                     }
@@ -2245,8 +2246,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         })
     }
 
-    private func registerFlashGramBackgroundRefresh() {
-        let identifiers = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+    private func registerFlashGramBackgroundRefresh(identifiers: [String]) {
         if let identifier = identifiers.first(where: { $0.hasSuffix(".refresh") }),
            BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main, launchHandler: { [weak self] task in
                guard let self else {
@@ -2292,7 +2292,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         refresh.set((self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue
-        |> mapToSignal { context -> Signal<Bool, NoError> in
+        |> mapToSignal { [weak self] context -> Signal<Bool, NoError> in
             return context.sharedContext.activeAccountContexts
             |> filter { !$0.accounts.isEmpty }
             |> take(1)

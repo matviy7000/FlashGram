@@ -132,7 +132,7 @@ final class FlashGramBackgroundAudio: NSObject, AVAudioPlayerDelegate {
                 return
             }
             self.isPlaying = false
-            control.activate { _ in
+            control.activate { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation == generation, self.control === control else {
                         return
