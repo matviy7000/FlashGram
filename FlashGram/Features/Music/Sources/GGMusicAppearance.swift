@@ -5,6 +5,45 @@ import Display
 enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
     case flashGram, reverseFlash, appleMusic, spotify, deezer, youtubeMusic, soundCloud
 
+    struct PlayerLayout {
+        enum PlayButton { case neutral, filled, outlined }
+
+        let playlistCover: CGFloat
+        let playerCover: CGFloat
+        let leadingTitles: Bool
+        let controlSpacing: CGFloat
+        let playButton: PlayButton
+    }
+
+    var playerLayout: PlayerLayout {
+        switch self {
+        case .flashGram, .reverseFlash:
+            return PlayerLayout(playlistCover: 216, playerCover: 320, leadingTitles: false, controlSpacing: 24, playButton: .neutral)
+        case .appleMusic:
+            return PlayerLayout(playlistCover: 236, playerCover: 340, leadingTitles: false, controlSpacing: 16, playButton: .filled)
+        case .spotify:
+            return PlayerLayout(playlistCover: 208, playerCover: 328, leadingTitles: true, controlSpacing: 17, playButton: .filled)
+        case .deezer:
+            return PlayerLayout(playlistCover: 220, playerCover: 294, leadingTitles: true, controlSpacing: 13, playButton: .filled)
+        case .youtubeMusic:
+            return PlayerLayout(playlistCover: 224, playerCover: 318, leadingTitles: false, controlSpacing: 22, playButton: .outlined)
+        case .soundCloud:
+            return PlayerLayout(playlistCover: 190, playerCover: 280, leadingTitles: true, controlSpacing: 12, playButton: .outlined)
+        }
+    }
+
+    func playButtonColors(dark: Bool) -> (fill: UIColor, foreground: UIColor, stroke: UIColor?) {
+        let accent = self.accent(dark: dark)
+        switch self.playerLayout.playButton {
+        case .neutral:
+            return (dark ? .white : UIColor(rgb: 0x171217), dark ? .black : .white, nil)
+        case .filled:
+            return (accent, dark ? .black : .white, nil)
+        case .outlined:
+            return (self.playerBackground(dark: dark), dark ? .white : accent, accent)
+        }
+    }
+
     var title: String {
         switch self {
         case .flashGram: return "FlashGram"
@@ -59,6 +98,16 @@ enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
     func playerBackground(dark: Bool) -> UIColor {
         if dark, let palette = self.flashVariant.palette {
             return UIColor(rgb: palette.raised)
+        }
+        if dark {
+            switch self {
+            case .appleMusic: return UIColor(rgb: 0x26171b)
+            case .spotify: return UIColor(rgb: 0x13221b)
+            case .deezer: return UIColor(rgb: 0x241933)
+            case .youtubeMusic: return UIColor(rgb: 0x1b1515)
+            case .soundCloud: return UIColor(rgb: 0x291e16)
+            case .flashGram, .reverseFlash: break
+            }
         }
         let weight: CGFloat = dark ? 0.13 : 0.07
         return (dark ? UIColor(white: 0.08, alpha: 1) : .white).mixedWith(self.accent(dark: dark), alpha: weight)

@@ -155,7 +155,7 @@ enum GGLocalAssistantInference {
     }
 
     static func predict(
-        input: String, candidates: [String], modelPath: URL,
+        input: String, candidates: [String], readOnly: Bool, modelPath: URL,
         completion: @escaping (Prediction?) -> Void
     ) -> Disposable {
         let cancellation = GGLocalAssistantCancellation()
@@ -163,9 +163,12 @@ enum GGLocalAssistantInference {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 55, execute: deadline)
         let catalogue = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
         let safeInput = input.replacingOccurrences(of: "<|", with: "< |")
+        let mode = readOnly ? "This is a question about a setting. Use find, clarify, or unavailable." : "Use the action the user actually requests."
         let prompt = """
         <|im_start|>system
-        Match the request to a numbered FlashGram setting. Return JSON with keys action, index, value in that order. value is empty except for a requested setting value. For a setting that is not listed use unavailable and index 0. If the setting or action is unclear use clarify and index 0.
+        You help with FlashGram settings. Each numbered row shows its real menu path, allowed actions, and where relevant its current value or valid values. Select the most specific row and only an action it lists.
+        \(mode)
+        Return JSON with action, index, value in that order. The value is empty unless action is set. For set, use the requested number or one listed option, not the current value by default. For an unclear request use clarify with index 0. For a feature outside the catalogue use unavailable with index 0.
         off: disable, вимкни, виключи, відключи, выключи, отключи.
         on: enable, увімкни, включи, включить.
         find: show, where, знайди, де, де знаходиться, найди, где.
@@ -174,10 +177,6 @@ enum GGLocalAssistantInference {
         Numbered settings:
         \(catalogue)
         <|im_end|>
-        <|im_start|>user
-        де налаштування галереї, якщо галереї немає в переліку?<|im_end|>
-        <|im_start|>assistant
-        {"action":"unavailable","index":0,"value":""}<|im_end|>
         <|im_start|>user
         \(safeInput)<|im_end|>
         <|im_start|>assistant

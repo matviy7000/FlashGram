@@ -230,8 +230,8 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     private func updateComposer() {
         let empty = self.composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         self.composerPlaceholder?.isHidden = !self.composer.text.isEmpty
-        let canSend = !empty && self.inferenceID == nil && self.modelPath != nil
-        self.composerPlaceholder?.text = self.modelPath == nil ? GGStrings.Menu.Assistant.modelPlaceholder : GGStrings.Menu.Assistant.placeholder
+        let canSend = !empty && self.inferenceID == nil
+        self.composerPlaceholder?.text = GGStrings.Menu.Assistant.placeholder
         self.sendButton.isEnabled = canSend
         self.sendButton.alpha = canSend ? 1 : 0.42
         if self.composer.bounds.width > 0 {
@@ -251,9 +251,9 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
 
     @objc private func send() {
         let input = self.composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, let modelPath = self.modelPath, self.inferenceID == nil else { return }
+        guard !input.isEmpty, self.inferenceID == nil else { return }
         self.refreshHistory()
-        let lastSetting = self.messages.last(where: { !$0.isUser })?.settingId
+        let lastSetting = self.messages.last(where: { !$0.isUser && $0.settingId != nil })?.settingId
         let clarification = self.pending
         self.pending = nil
         self.composer.text = ""
@@ -274,42 +274,79 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         if let clarification {
             self.actions.removeValue(forKey: clarification.messageId)
         }
+        if GGSettingsAssistantCommand.asksForOverview(input) {
+            let categories = ggMenuSearchIndex(menuContext: menu).filter { $0.id.hasPrefix("category.") }
+            if categories.isEmpty {
+                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
+            } else {
+                self.clarify(categories, operation: .find)
+            }
+            return
+        }
         if let lastSetting, let operation = GGSettingsAssistantCommand.followUp(input),
            let entry = ggMenuSearchIndex(menuContext: menu).first(where: { $0.id == lastSetting }) {
             self.clarify([entry], operation: operation)
             return
         }
         let explicit = GGSettingsAssistantCommand.parse(input)
-        if let explicit, case let .matched(entry, operation) = ggSettingsAssistantResolve(explicit, menu: menu) {
+        let resolved = explicit.map { ggSettingsAssistantResolve($0, menu: menu) }
+        if case let .matched(entry, operation)? = resolved {
             self.respond(to: entry, operation: operation)
             return
         }
+        let readOnly = GGSettingsAssistantCommand.isReadOnlyRequest(input)
+        if !readOnly, explicit?.operation == .find, let inferred = GGSettingsAssistantIntentModel.inferEdit(input),
+           case let .matched(entry, operation) = ggSettingsAssistantResolve(inferred, menu: menu) {
+            self.clarify([entry], operation: operation)
+            return
+        }
+        let requestedOperation: GGSettingsAssistantCommand.Operation?
+        if let explicit, explicit.operation != .find, !readOnly {
+            requestedOperation = explicit.operation
+        } else {
+            requestedOperation = nil
+        }
         let matches = ggSettingsAssistantLocalCandidates(input, menu: menu)
+        guard !matches.isEmpty else {
+            if case let .clarify(options)? = resolved, let requestedOperation {
+                self.clarify(options, operation: requestedOperation)
+            } else {
+                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
+            }
+            return
+        }
+        guard let modelPath = self.modelPath else {
+            if case let .clarify(options)? = resolved, let requestedOperation {
+                self.clarify(options, operation: requestedOperation)
+            } else {
+                self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find, prompt: GGStrings.Menu.Assistant.modelPlaceholder)
+            }
+            return
+        }
         let request = UUID()
         self.inferenceID = request
         self.updateModel(self.lastModelState)
-        self.inference = GGLocalAssistantInference.predict(input: input, candidates: matches.map { $0.description }, modelPath: modelPath) { [weak self] prediction in
+        self.inference = GGLocalAssistantInference.predict(input: input, candidates: matches.map(\.description), readOnly: readOnly, modelPath: modelPath) { [weak self] prediction in
             guard let self, self.inferenceID == request else { return }
             self.stopInference()
             let menu = self.freshMenu
-            let resolved = explicit.map { ggSettingsAssistantResolve($0, menu: menu) }
             if let prediction, prediction.index > 0, matches.indices.contains(prediction.index - 1),
                let inferredOperation = prediction.operation {
                 let entry = matches[prediction.index - 1].entry
-                let operation = explicit.flatMap { $0.operation == .find ? nil : $0.operation } ?? inferredOperation
+                let operation = readOnly ? .find : requestedOperation ?? inferredOperation
                 guard ggSettingsAssistantAllows(operation, entry: entry, menu: menu) else {
-                    self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.modelClarify))
+                    self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find)
                     return
                 }
-                self.clarify([entry], operation: operation)
-            } else if case let .clarify(options)? = resolved, let explicit, explicit.operation != .find {
-                self.clarify(options, operation: explicit.operation)
-            } else if prediction?.action == "clarify", !matches.isEmpty {
-                self.clarify(matches.prefix(3).map { $0.entry }, operation: .find)
-            } else if prediction?.action == "unavailable" {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
+                if operation == .find {
+                    self.respond(to: entry, operation: .find)
+                } else {
+                    self.clarify([entry], operation: operation)
+                }
+            } else if case let .clarify(options)? = resolved, let requestedOperation {
+                self.clarify(options, operation: requestedOperation)
             } else {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.modelClarify))
+                self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find, prompt: GGStrings.Menu.Assistant.modelClarify)
             }
         }
     }
@@ -336,7 +373,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         return entries.first(where: { $0.id == first.id })
     }
 
-    private func clarify(_ entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation) {
+    private func clarify(_ entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation, prompt overridePrompt: String? = nil) {
         let prompt: String
         switch operation {
         case .find:
@@ -348,14 +385,14 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         case let .set(value):
             prompt = GGStrings.Menu.Assistant.confirmValue(value: value)
         }
-        let message = GGSettingsAssistantMessage(prompt, clarification: .init(operation: operation, entryIds: entries.map(\.id)))
+        let message = GGSettingsAssistantMessage(overridePrompt ?? prompt, clarification: .init(operation: operation, entryIds: entries.map(\.id)))
         self.append(message, actions: self.makeClarificationActions(for: message, entries: entries, operation: operation))
     }
 
     private func makeClarificationActions(for message: GGSettingsAssistantMessage, entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation) -> [Action] {
         self.pending = (message.id, operation, entries)
         return entries.enumerated().map { index, entry in
-            let path = (Array(entry.path.suffix(1)) + [entry.title]).joined(separator: " › ")
+            let path = (entry.path + [entry.title]).joined(separator: " › ")
             return Action(title: "\(index + 1). \(path)") { [weak self] in
                 guard let self, self.pending?.messageId == message.id else { return }
                 self.pending = nil
@@ -368,7 +405,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
 
     private func respond(to entry: GGMenuSearchEntry, operation: GGSettingsAssistantCommand.Operation) {
         if operation == .find {
-            let location = (entry.path + [entry.title]).joined(separator: " › ")
+            let location = ggSettingsAssistantLocation(entry, menu: self.freshMenu)
             self.append(GGSettingsAssistantMessage(location, settingId: entry.id, showOpenAction: true), actions: [self.openSettingAction(entry.id)])
             return
         }

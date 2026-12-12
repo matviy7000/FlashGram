@@ -17,18 +17,26 @@ struct GGSettingsAssistantCommand: Equatable {
         (["turn down", "reduce", "lower", "зменш", "приглуши", "понизь", "уменьши", "خفّض"], .step(-1)),
         (["turn up", "increase", "raise", "збільш", "посиль", "увеличь", "повысь", "ارفع"], .step(1)),
         (["set", "change", "встанови", "вистав", "постав", "зміни", "зроби", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
-        (["show me", "find", "open", "show", "where is", "знайди", "відкрий", "покажи", "де", "открой", "найди", "أين", "افتح"], .find)
+        (["show me", "where can i find", "where is", "how do i enable", "how do i disable", "find", "open", "show",
+          "де знайти", "де знаходиться", "як знайти", "як відкрити", "як увімкнути", "як включити", "як вимкнути",
+          "знайди", "відкрий", "покажи", "де", "где найти", "как включить", "как выключить", "открой", "найди", "أين", "افتح"], .find)
     ]
 
-    static func parse(_ input: String) -> Self? {
+    private static let leadIns = ["а можеш", "чи можеш", "ти можеш", "вибач", "будь ласка", "можеш", "можна", "я хочу", "прошу",
+                                   "please", "can you", "could you", "пожалуйста", "можешь", "можно", "من فضلك"]
+
+    private static func cleanPhrase(_ input: String) -> String {
         var phrase = String(input.prefix(200))
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        for lead in ["будь ласка", "можеш", "please", "can you", "пожалуйста", "можешь", "من فضلك"] {
-            if phrase.hasPrefix(lead + " ") || phrase.hasPrefix(lead + ",") {
-                phrase = String(phrase.dropFirst(lead.count)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            }
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        while let lead = self.leadIns.first(where: { phrase.hasPrefix($0 + " ") || phrase.hasPrefix($0 + ",") }) {
+            phrase = String(phrase.dropFirst(lead.count).drop(while: { $0.isWhitespace || $0 == "," }))
         }
+        return phrase
+    }
+
+    static func parse(_ input: String) -> Self? {
+        let phrase = self.cleanPhrase(input)
         guard !phrase.isEmpty else {
             return nil
         }
@@ -47,7 +55,9 @@ struct GGSettingsAssistantCommand: Equatable {
                     for separator in [" на ", " to ", " до ", " إلى ", "="] {
                         if let split = subject.range(of: separator, options: .backwards) {
                             let setting = String(subject[..<split.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            let value = String(subject[split.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            let tail = subject[split.upperBound...]
+                            let value = String(tail.reversed().drop(while: { $0.isWhitespace || ".!?".contains($0) }).reversed())
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
                             if !setting.isEmpty && !value.isEmpty {
                                 return Self(subject: setting, operation: .set(value))
                             }
@@ -68,6 +78,19 @@ struct GGSettingsAssistantCommand: Equatable {
             }
         }
         return Self(subject: phrase, operation: .find)
+    }
+
+    static func asksForOverview(_ input: String) -> Bool {
+        let phrase = self.cleanPhrase(input).trimmingCharacters(in: .punctuationCharacters)
+        return ["що ти вмієш", "що можна змінити", "що ти можеш", "покажи меню", "показати меню", "покажи всі налаштування", "які є налаштування",
+                "что ты умеешь", "покажи меню настроек", "what can you do", "show all settings", "show settings menu",
+                "ماذا يمكنك أن تفعل", "اعرض جميع الإعدادات"].contains(phrase)
+    }
+
+    static func isReadOnlyRequest(_ input: String) -> Bool {
+        let phrase = self.cleanPhrase(input)
+        return self.verbs.last?.prefixes.contains(where: { phrase.hasPrefix($0 + " ") }) == true
+            || ["як ", "де ", "как ", "где ", "how ", "where ", "не ", "don't ", "do not ", "لا "].contains(where: { phrase.hasPrefix($0) })
     }
 
     /// Ukrainian and Russian share a script. Only load both lookup tables for Cyrillic input.
@@ -200,6 +223,37 @@ enum GGSettingsAssistantModel {
                 return lhs.id < rhs.id
             }
             return lhs.score > rhs.score
+        }
+    }
+
+    /// Loose matching supplies candidates to the model. Only `rank` may authorize an explicit edit.
+    static func rankForLookup(_ subject: String, in candidates: [Candidate]) -> [Match] {
+        let filler: Set<Substring> = ["я", "мені", "будь", "ласка", "щоб", "щоби", "хочу", "треба", "взагалі",
+                                      "налаштування", "налаштуванні", "знайти", "поміняти", "поміняй", "допоможи", "формат",
+                                      "мне", "хочу", "чтобы", "настройки", "пожалуйста", "setting", "settings", "please", "want"]
+        let terms = self.editTargetWords(subject).filter { !filler.contains($0) && $0.contains(where: \.isLetter) }
+        let strict = self.rank(subject, in: candidates)
+        let lookup = self.rank(terms.joined(separator: " "), in: candidates)
+        if !strict.isEmpty || !lookup.isEmpty {
+            var seen = Set<String>()
+            return (strict + lookup).filter { seen.insert($0.id).inserted }
+        }
+
+        let query = Set(terms.prefix(8)).map { Word(String($0.prefix(40))) }
+        guard query.count >= 2 else { return [] }
+        let partial = candidates.compactMap { candidate -> Match? in
+            let score = candidate.labels.map { label -> Double in
+                let words = self.words(label)
+                let overlap = query.filter { term in words.contains(where: { term.similarity(to: $0) >= 0.83 }) }.count
+                guard overlap >= 2 else { return 0 }
+                return Double(overlap) / Double(max(query.count, words.count))
+            }.max() ?? 0
+            return score > 0 ? Match(id: candidate.id, score: score) : nil
+        }.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }
+        if !partial.isEmpty { return partial }
+        var seen = Set<String>()
+        return terms.filter { $0.count >= 5 }.prefix(3).flatMap { term in
+            self.rank(String(term), in: candidates).prefix(2).filter { $0.score >= 0.83 && seen.insert($0.id).inserted }
         }
     }
 

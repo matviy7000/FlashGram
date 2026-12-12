@@ -1,18 +1,26 @@
 import UIKit
 import Display
 import AccountContext
+import AvatarNode
 import GGCore
 import PhotoResources
 import SwiftSignalKit
 import TelegramCore
 
-func ggMusicCover(engine: TelegramEngine, item: GGMusicPlaybackItem, thumbnail: Bool = false) -> Signal<UIImage?, NoError> {
-    guard let reference = item.reference else { return .single(nil) }
-    return playerAlbumArt(engine: engine, fileReference: reference, albumArt: nil, thumbnail: thumbnail, drawPlaceholderWhenEmpty: false)
+func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail: Bool = false) -> Signal<UIImage?, NoError> {
+    let edge: CGFloat = thumbnail ? 128 : 320
+    let size = CGSize(width: edge, height: edge)
+    let channelAvatar = GGMusicArtwork.channelAvatar(item.track, context: context, size: size, thumbnail: thumbnail)
+    guard let reference = item.reference else { return channelAvatar }
+    return playerAlbumArt(engine: context.engine, fileReference: reference, albumArt: nil, thumbnail: thumbnail, drawPlaceholderWhenEmpty: false)
     |> map { generator in
-        let size = CGSize(width: 320, height: 320)
         let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero)
         return generator(arguments)?.generateImage()
+    }
+    |> distinctUntilChanged
+    |> mapToSignal { image -> Signal<UIImage?, NoError> in
+        if let image { return .single(image) }
+        return channelAvatar
     }
 }
 
@@ -28,6 +36,16 @@ enum GGMusicArtwork {
         guard value.utf8.count <= 512, let url = URL(string: value), url.scheme == "https",
               let host = url.host, self.hosts.contains(host), url.user == nil, url.password == nil, url.port == nil else { return nil }
         return url
+    }
+
+    static func channelAvatar(_ track: GGMusicTrack, context: AccountContext, size: CGSize, thumbnail: Bool) -> Signal<UIImage?, NoError> {
+        guard let id = track.message?.peerId, id.namespace == Namespaces.Peer.CloudChannel else { return .single(nil) }
+        return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: id))
+        |> mapToSignal { peer -> Signal<UIImage?, NoError> in
+            guard let peer, !peer.profileImageRepresentations.isEmpty else { return .single(nil) }
+            return peerAvatarCompleteImage(account: context.account, peer: peer, size: size, round: false,
+                                           drawLetters: false, fullSize: !thumbnail)
+        }
     }
 
     static func image(_ track: GGMusicTrack, context: AccountContext) -> Signal<UIImage?, NoError> {
@@ -46,7 +64,7 @@ enum GGMusicArtwork {
         return GGMusicLibrary.artworkReference(track, context: context)
         |> mapToSignal { reference in
             let item = GGMusicPlaybackItem(track: track, reference: reference)
-            return ggMusicCover(engine: context.engine, item: item, thumbnail: true)
+            return ggMusicCover(context: context, item: item, thumbnail: true)
         }
     }
 }

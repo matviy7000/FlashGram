@@ -49,7 +49,7 @@ final class GGMusicCoverGrid: UIView {
         }
         guard self.representedTracks != tracks else { return }
         self.representedTracks = tracks
-        self.usedTiles = tracks.count > 1 ? 4 : 1
+        self.usedTiles = max(1, tracks.count)
         let requests = DisposableSet()
         self.requests.set(requests)
         for (index, tile) in self.tiles.enumerated() {
@@ -70,11 +70,19 @@ final class GGMusicCoverGrid: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if self.usedTiles == 1 {
+        let width = floor(self.bounds.width / 2)
+        let height = floor(self.bounds.height / 2)
+        switch self.usedTiles {
+        case 1:
             self.tiles[0].frame = self.bounds
-        } else {
-            let width = floor(self.bounds.width / 2)
-            let height = floor(self.bounds.height / 2)
+        case 2:
+            self.tiles[0].frame = CGRect(x: 0, y: 0, width: width, height: self.bounds.height)
+            self.tiles[1].frame = CGRect(x: width, y: 0, width: self.bounds.width - width, height: self.bounds.height)
+        case 3:
+            self.tiles[0].frame = CGRect(x: 0, y: 0, width: width, height: self.bounds.height)
+            self.tiles[1].frame = CGRect(x: width, y: 0, width: self.bounds.width - width, height: height)
+            self.tiles[2].frame = CGRect(x: width, y: height, width: self.bounds.width - width, height: self.bounds.height - height)
+        default:
             for (index, tile) in self.tiles.enumerated() {
                 tile.frame = CGRect(x: index.isMultiple(of: 2) ? 0 : width, y: index < 2 ? 0 : height,
                                     width: index.isMultiple(of: 2) ? width : self.bounds.width - width,
@@ -91,6 +99,7 @@ final class GGMusicPlaylistCard: UIControl {
     private let name = UILabel()
     private let subtitle = UILabel()
     private let offlineBadge = UIImageView(image: UIImage(systemName: "arrow.down.circle.fill"))
+    var open: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -100,6 +109,7 @@ final class GGMusicPlaylistCard: UIControl {
         let card = UIStackView(arrangedSubviews: [self.cover, labels])
         card.axis = .vertical
         card.spacing = 8
+        card.isUserInteractionEnabled = false
         self.name.font = .preferredFont(forTextStyle: .headline)
         self.name.adjustsFontForContentSizeCategory = true
         self.name.numberOfLines = 2
@@ -127,11 +137,23 @@ final class GGMusicPlaylistCard: UIControl {
         ])
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
+        self.addTarget(self, action: #selector(self.openPressed), for: .touchUpInside)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    @objc private func openPressed() {
+        self.open?()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard self.isEnabled, let open = self.open else { return false }
+        open()
+        return true
+    }
+
     func display(_ playlist: GGMusicPlaylist, context: AccountContext, tint: UIColor, background: UIColor, foreground: UIColor, secondary: UIColor, offline: Bool) {
+        self.cover.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
         self.cover.display(playlist.tracks, context: context, tint: tint, background: background)
         self.name.text = playlist.title
         self.name.textColor = foreground
@@ -168,6 +190,11 @@ final class GGMusicPlaylistGridCell: UITableViewCell {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        for card in self.cards { card.open = nil }
+    }
 }
 
 final class GGMusicPlaylistHeroCell: UITableViewCell {
@@ -177,6 +204,9 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
     let download = GGMusicControlButton(frame: .zero)
     let play = GGMusicControlButton(frame: .zero)
     let shuffle = GGMusicControlButton(frame: .zero)
+    private let controls = UIStackView()
+    private let column = UIStackView()
+    private var coverWidth: NSLayoutConstraint?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -192,10 +222,12 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         self.subtitle.numberOfLines = 2
         self.subtitle.textAlignment = .center
 
-        let controls = UIStackView(arrangedSubviews: [self.download, self.play, self.shuffle])
+        let controls = self.controls
+        for button in [self.download, self.play, self.shuffle] { controls.addArrangedSubview(button) }
         controls.alignment = .center
         controls.spacing = 24
-        let column = UIStackView(arrangedSubviews: [self.cover, self.name, self.subtitle, controls])
+        let column = self.column
+        for view in [self.cover, self.name, self.subtitle, controls] { column.addArrangedSubview(view) }
         column.alignment = .center
         column.axis = .vertical
         column.spacing = 8
@@ -205,6 +237,7 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         column.translatesAutoresizingMaskIntoConstraints = false
         let coverWidth = self.cover.widthAnchor.constraint(equalToConstant: 216)
         coverWidth.priority = .defaultHigh
+        self.coverWidth = coverWidth
         NSLayoutConstraint.activate([
             column.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
             column.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16),
@@ -212,6 +245,8 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
             column.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -16),
             self.cover.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             self.cover.heightAnchor.constraint(equalTo: self.cover.widthAnchor),
+            self.name.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
+            self.subtitle.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             coverWidth
         ])
         for (button, image, size) in [(self.download, "arrow.down", CGFloat(46)), (self.play, "play.fill", 60), (self.shuffle, "shuffle", 46)] {
@@ -223,6 +258,26 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func applyAppearance(_ style: GGMusicThemeStyle, dark: Bool) {
+        let layout = style.playerLayout
+        self.coverWidth?.constant = layout.playlistCover
+        self.cover.layer.cornerRadius = style.artworkRadius
+        self.column.alignment = layout.leadingTitles ? .leading : .center
+        self.name.textAlignment = layout.leadingTitles ? .natural : .center
+        self.subtitle.textAlignment = self.name.textAlignment
+        self.controls.spacing = layout.controlSpacing
+
+        let playColors = style.playButtonColors(dark: dark)
+        self.play.backgroundColor = playColors.fill
+        self.play.tintColor = playColors.foreground
+        self.play.layer.borderWidth = playColors.stroke == nil ? 0 : 1.5
+        self.play.layer.borderColor = playColors.stroke?.cgColor
+        for button in [self.download, self.shuffle] {
+            button.backgroundColor = style.playerBackground(dark: dark)
+            button.tintColor = dark ? .white : style.accent(dark: false)
+        }
+    }
 }
 
 final class GGMusicTrackCell: UITableViewCell {

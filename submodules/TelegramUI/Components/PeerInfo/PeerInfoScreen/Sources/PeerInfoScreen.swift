@@ -5732,7 +5732,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.ignoreScrolling = true
         
         transition.updateFrame(node: self.scrollNode, frame: CGRect(origin: CGPoint(), size: layout.size))
-        let showsFlashStorm = self.isSettings && self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
+        let showsFlashStorm = self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
         if showsFlashStorm {
             if self.flashStormView.superview == nil {
                 self.view.insertSubview(self.flashStormView, at: 0)

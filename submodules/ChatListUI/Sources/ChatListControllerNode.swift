@@ -541,6 +541,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
         super.init()
         
         self.backgroundColor = Self.listBackgroundColor(theme: presentationData.theme)
+        self.isOpaque = false
         
         let itemNode = ChatListContainerItemNode(context: self.context, controller: self.controller, location: self.location, filter: nil, chatListMode: chatListMode, previewing: self.previewing, isInlineMode: self.isInlineMode, controlsHistoryPreload: self.controlsHistoryPreload, presentationData: presentationData, animationCache: self.animationCache, animationRenderer: self.animationRenderer, becameEmpty: { [weak self] filter in
             self?.filterBecameEmpty(filter)
@@ -924,10 +925,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     public func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
         
-        if let validLayout = self.validLayout {
-            let inlineTransition = validLayout.inlineNavigationLocation == nil ? nil : validLayout.inlineNavigationTransitionFraction
-            self.backgroundColor = Self.listBackgroundColor(theme: presentationData.theme, inlineTransition: inlineTransition)
-        }
+        let inlineTransition = self.validLayout.flatMap { $0.inlineNavigationLocation == nil ? nil : $0.inlineNavigationTransitionFraction }
+        self.backgroundColor = Self.listBackgroundColor(theme: presentationData.theme, inlineTransition: inlineTransition)
         
         self.leftSeparatorLayer.backgroundColor = self.presentationData.theme.rootController.navigationBar.separatorColor.cgColor
         
@@ -1300,6 +1299,12 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private let location: ChatListControllerLocation
     private var presentationData: PresentationData
     private let flashStormView = GGFlashStormView(style: .chatList)
+    private lazy var flashStormNode: ASDisplayNode = {
+        let storm = self.flashStormView
+        let node = ASDisplayNode(viewBlock: { storm })
+        node.isOpaque = false
+        return node
+    }()
     private let reduceMotionDisposable = MetaDisposable()
     private let animationCache: AnimationCache
     private let animationRenderer: MultiAnimationRenderer
@@ -1401,8 +1406,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         
         self.backgroundColor = presentationData.theme.chatList.backgroundColor
         
+        self.addSubnode(self.flashStormNode)
         self.addSubnode(self.mainContainerNode)
-        self.view.insertSubview(self.flashStormView, at: 0)
         
         self.mainContainerNode.contentOffsetChanged = { [weak self] offset, listView in
             self?.contentOffsetChanged(offset: offset, listView: listView, isPrimary: true)
@@ -2309,7 +2314,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             navigationBarComponentView.deferScrollApplication = false
             navigationBarComponentView.applyCurrentScroll(transition: ComponentTransition(transition))
         }
-        self.flashStormView.frame = CGRect(origin: .zero, size: layout.size)
+        self.flashStormNode.frame = CGRect(origin: .zero, size: layout.size)
         self.updateFlashStorm()
         // GHOST: chat list chrome features adjust the laid-out screen (GGChatListChromeHooks.containerDidLayout)
         GGChatListChromeHooks.notifyContainerDidLayout(context: self.context, node: self, layout: layout, navigationBarHeight: navigationBarHeight, transition: transition, bottomAccessoryHeight: self.ggBottomFolderStrip.reservedHeight, contentView: self.mainContainerNode.view) // GHOST: + the list's view (decorations go right above it, under the folder strip)

@@ -3,10 +3,10 @@ import Display
 import GGCore
 
 private let ggSettingsAssistantAliases: [String: [String]] = [
-    "appearance.theme.flashDesign": ["тема", "тему", "тема флеша", "оформлення флеша", "theme", "FlashGram style", "тема оформления"],
+    "appearance.theme.flashDesign": ["тема", "тему", "тема флеша", "режим флеша", "оформлення флеша", "зворотній флеш", "reverse flash", "theme", "FlashGram style", "тема оформления"],
     "appearance.theme.flashAnimations": ["анімації флеша", "всі ефекти флеша", "переходи між екранами флеша", "анимации флеша", "эффекты флеша", "переходы флеша", "flash effects", "speed force effects", "flash transitions"],
-    "appearance.theme.stormIntensity": ["блискавки", "яскравість блискавок", "інтенсивність блискавок", "сила шторму", "lightning intensity", "storm lightning intensity", "молнии", "яркость молний", "интенсивность молний"],
-    "appearance.theme.stormCity": ["місто під блискавками", "силует міста", "силуэт города", "city skyline"],
+    "appearance.theme.stormIntensity": ["блискавки", "блискавки на фоні", "фонова гроза", "яскравість блискавок", "інтенсивність блискавок", "сила шторму", "lightning intensity", "storm lightning intensity", "молнии", "яркость молний", "интенсивность молний"],
+    "appearance.theme.stormCity": ["місто під блискавками", "місто на фоні", "будинки під грозою", "силует міста", "силуэт города", "city skyline"],
     "appearance.theme.splash": ["заставка", "заставку", "лого при запуску", "логотип при відкритті програми", "спалах при запуску", "логотип при запуске", "вспышка при открытии", "startup logo", "app opening animation", "splash screen"],
     GGFlashState.voiceBolt.key: ["ефект голосових", "заряд голосового", "блискавка при відправці голосового", "ефект відправлення голосових", "эффект голосовых", "разряд при отправке голосового", "молния при отправке голосового", "voice send effect", "voice message bolt", "lightning when sending voice messages"],
     GGFlashState.recordingRing.key: ["кільце запису голосового", "ефект навколо мікрофона", "пульсація мікрофона", "іскри мікрофона", "кольцо записи голосового", "эффект вокруг микрофона", "пульсация микрофона", "recording ring", "microphone glow", "microphone pulse"],
@@ -126,6 +126,28 @@ enum GGSettingsAssistantResolution {
     case unavailable
 }
 
+private func ggSettingsAssistantCapabilities(_ row: GGMenuRow?, menu: GGMenuContext) -> String {
+    guard let row, row.isEnabled?(menu) != false else { return "find" }
+    switch row.kind {
+    case let .toggle(binding), let .expandableGroup(binding, _):
+        return "find/on/off; current: \(binding.value(in: menu) ? "on" : "off")"
+    case let .slider(binding, bounds, step, _):
+        return "find/set/up/down; range: \(bounds.lowerBound)...\(bounds.upperBound); step: \(step); current: \(binding.value(in: menu))"
+    case let .choice(binding, options), let .discreteChoice(binding, options):
+        let labels = options.prefix(5).map { $0.title() }.joined(separator: ", ")
+        let value = binding.value(in: menu)
+        let current = options.first(where: { $0.value == value })?.title() ?? ""
+        return "find/set; options: \(labels); current: \(current)"
+    case let .cards(binding, options):
+        let labels = options.prefix(5).map { $0.title() }.joined(separator: ", ")
+        let value = binding.value(in: menu)
+        let current = options.first(where: { $0.value == value })?.title() ?? ""
+        return "find/set; options: \(labels); current: \(current)"
+    default:
+        return "find"
+    }
+}
+
 func ggSettingsAssistantLocalCandidates(_ input: String, menu: GGMenuContext) -> [(entry: GGMenuSearchEntry, description: String)] {
     let entries = ggMenuSearchIndex(menuContext: menu)
     let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -133,26 +155,49 @@ func ggSettingsAssistantLocalCandidates(_ input: String, menu: GGMenuContext) ->
     var translated: [String: [String]] = [:]
     for language in languages {
         for entry in ggMenuSearchIndex(menuContext: menu, labelsIn: language) {
-            translated[entry.id, default: []].append(entry.title)
+            translated[entry.id, default: []].append(contentsOf: [entry.title] + entry.keywords)
         }
     }
     let candidates = entries.map { entry in
-        let labels = [entry.title, entry.path.joined(separator: " ")]
+        let labels = [entry.title, (entry.path + [entry.title]).joined(separator: " ")]
             + (translated[entry.id] ?? []) + entry.keywords + (ggSettingsAssistantAliases[entry.id] ?? [])
         return GGSettingsAssistantModel.Candidate(id: entry.id, labels: labels)
     }
     let subject = GGSettingsAssistantCommand.parse(input)?.subject ?? input
-    var rankedIds = GGSettingsAssistantModel.rank(subject, in: candidates).map(\.id)
-    if let command = GGSettingsAssistantCommand.parse(input), case let .matched(entry, _) = ggSettingsAssistantResolve(command, menu: menu) {
-        rankedIds.insert(entry.id, at: 0)
+    let ranked = GGSettingsAssistantModel.rankForLookup(subject, in: candidates)
+    return ranked.prefix(9).compactMap { match in
+        guard let entry = byId[match.id] else { return nil }
+        let row = entry.focusRowId.flatMap { GGMenuStorage.shared.rowsById[$0] }
+        let path = (entry.path + [entry.title]).joined(separator: " › ")
+        let variants = (ggSettingsAssistantAliases[entry.id] ?? []).prefix(2).joined(separator: ", ")
+        let capabilities = ggSettingsAssistantCapabilities(row, menu: menu)
+        let description = "\(path.prefix(110)) [\(capabilities.prefix(100))] \(variants.prefix(55))"
+        return (entry, description)
     }
-    var seen = Set<String>()
-    return rankedIds.filter { seen.insert($0).inserted }.prefix(9).compactMap { id in
-        guard let entry = byId[id] else { return nil }
-        let path = (Array(entry.path.suffix(1)) + [entry.title]).joined(separator: " › ")
-        let variants = (translated[id] ?? []) + Array((ggSettingsAssistantAliases[id] ?? []).prefix(3))
-        return (entry, String(([path] + variants).joined(separator: " / ").prefix(230)))
+}
+
+func ggSettingsAssistantLocation(_ entry: GGMenuSearchEntry, menu: GGMenuContext) -> String {
+    let path = [GGStrings.Menu.title] + entry.path + [entry.title]
+    guard let rowId = entry.focusRowId, let row = GGMenuStorage.shared.rowsById[rowId], row.isEnabled?(menu) != false else {
+        return path.joined(separator: " › ")
     }
+    let value: String?
+    switch row.kind {
+    case let .toggle(binding), let .expandableGroup(binding, _):
+        value = binding.value(in: menu) ? GGStrings.Menu.Settings.valueOn : GGStrings.Menu.Settings.valueOff
+    case let .slider(binding, _, _, format):
+        value = format(binding.value(in: menu))
+    case let .choice(binding, options), let .discreteChoice(binding, options):
+        let selected = binding.value(in: menu)
+        value = options.first(where: { $0.value == selected })?.title()
+    case let .cards(binding, options):
+        let selected = binding.value(in: menu)
+        value = options.first(where: { $0.value == selected })?.title()
+    default:
+        value = nil
+    }
+    let location = path.joined(separator: " › ")
+    return value.map { location + "\n" + $0 } ?? location
 }
 
 func ggSettingsAssistantAllows(_ operation: GGSettingsAssistantCommand.Operation, entry: GGMenuSearchEntry, menu: GGMenuContext) -> Bool {

@@ -194,6 +194,7 @@ final class ChatListV2ScreenComponent: Component {
         /// Neighbour pages load once the screen has appeared, and stay while it is covered.
         private var hasAppeared = false
         private var layoutState: (size: CGSize, insets: UIEdgeInsets)?
+        private let flashStorm = GGFlashStormView(style: .chatList)
         /// The pages, under the header: the pager's swipe is theirs alone, so the tabs and the stories strip keep their
         /// own horizontal scrolling (`ChatListContainerNode` holds the recognizer the same way).
         private let pagesContainer = UIView()
@@ -231,6 +232,7 @@ final class ChatListV2ScreenComponent: Component {
         override init(frame: CGRect) {
             super.init(frame: frame)
 
+            self.addSubview(self.flashStorm)
             self.addSubview(self.pagesContainer)
             #if DEBUG
             // The scroll trace probe (`ChatListV2ScrollTraceProbe`): `org.telegram.chatlist.stories` opens the stories strip as a pull from the top does.
@@ -453,6 +455,8 @@ final class ChatListV2ScreenComponent: Component {
             self.environment = environment
 
             self.backgroundColor = environment.theme.chatList.backgroundColor
+            self.flashStorm.frame = CGRect(origin: .zero, size: availableSize)
+            self.updateFlashStorm(theme: environment.theme)
 
             if isFirstUpdate {
                 component.shared.onStoriesUpdated = { [weak self] transition in
@@ -556,6 +560,13 @@ final class ChatListV2ScreenComponent: Component {
         }
 
         // MARK: Pages
+
+        private func updateFlashStorm(theme: PresentationTheme) {
+            let active = theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
+            let animate = self.isShown && GGFlashStormView.isAnimationsEnabled
+            self.flashStorm.configure(active: active, animate: animate)
+            self.inlinePage?.updateFlashStorm(active: active, animate: animate)
+        }
 
         /// Makes the pages that should exist, drops the others, wires the current one and lays them out side by side.
         private func updatePages(transition: ComponentTransition) {
@@ -832,6 +843,7 @@ final class ChatListV2ScreenComponent: Component {
                 self.inlinePage = nil
                 self.departingInlinePage = previous
                 previous.setIsShown(false)
+                previous.updateFlashStorm(active: self.environment?.theme.overallDarkAppearance == true && GGFlashStormView.isDesignEnabled, animate: false)
                 previous.selectionRecognizer.cancel()
                 previous.accessibilityElementsHidden = true
                 let transition: ComponentTransition = animated ? ComponentTransition(animation: .curve(duration: 0.4, curve: .spring)) : .immediate
@@ -896,6 +908,8 @@ final class ChatListV2ScreenComponent: Component {
                 frame.origin.x += (1.0 - self.inlineFraction) * frame.width
                 transition.setFrame(view: inlinePage, frame: frame)
                 inlinePage.backgroundColor = environment.theme.chatList.backgroundColor
+                inlinePage.updateFlashStorm(active: environment.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled,
+                                            animate: self.isShown && GGFlashStormView.isAnimationsEnabled, size: frame.size)
                 inlinePage.update(size: frame.size, insets: UIEdgeInsets(top: headerHeight, left: 0.0, bottom: environment.safeInsets.bottom, right: environment.safeInsets.right), transition: .immediate)
                 if self.inlineSeparator.superlayer !== inlinePage.layer {
                     inlinePage.layer.addSublayer(self.inlineSeparator)
@@ -908,7 +922,10 @@ final class ChatListV2ScreenComponent: Component {
             }
             self.page?.setInlineNavigationLocation(highlighted, animated: !transition.animation.isImmediate)
             // The avatars column takes the pinned rows' colour as the forum slides in (CLCN:851-857).
-            transition.setBackgroundColor(view: self.pagesContainer, color: environment.theme.chatList.backgroundColor.mixedWith(environment.theme.chatList.pinnedItemBackgroundColor, alpha: self.inlineFraction))
+            let pagesColor: UIColor = self.flashStorm.isHidden
+                ? environment.theme.chatList.backgroundColor.mixedWith(environment.theme.chatList.pinnedItemBackgroundColor, alpha: self.inlineFraction)
+                : .clear
+            transition.setBackgroundColor(view: self.pagesContainer, color: pagesColor)
             self.applyHeaderOffset(transition: transition)
             // The forum's slide and its rows tint the header's edge (CLCN:2583).
             self.pinnedFractionMaybeChanged(transition: transition)
@@ -1588,6 +1605,9 @@ final class ChatListV2ScreenComponent: Component {
                 return
             }
             self.isShown = isShown
+            if let theme = self.environment?.theme {
+                self.updateFlashStorm(theme: theme)
+            }
             self.page?.setIsShown(isShown)
             self.inlinePage?.setIsShown(isShown)
             if isShown && !self.hasAppeared {

@@ -67,6 +67,7 @@ public final class GGFlashStormView: UIView {
     private let nearBuildings = CAShapeLayer()
     private let windows = [CAShapeLayer(), CAShapeLayer()]
     private let embers = CAShapeLayer()
+    private let distantLayer = CALayer()
     private let veinsLayer = CALayer()
     private let strikeLayer = CALayer()
     private let veins = Bolt()
@@ -101,12 +102,12 @@ public final class GGFlashStormView: UIView {
             }
             self.layer.addSublayer(cloud)
         }
-        for layer in [self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
+        for layer in [self.distantLayer, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
             self.layer.addSublayer(layer)
         }
-        self.distantVeins.install(in: self.veinsLayer, widths: [3.8, 1.35, 0.52])
-        self.veins.install(in: self.veinsLayer, widths: [5.4, 2.15, 0.95])
-        self.flash.install(in: self.strikeLayer, widths: [7.6, 2.85, 1.3])
+        self.distantVeins.install(in: self.distantLayer, widths: [4.6, 1.7, 0.69])
+        self.veins.install(in: self.veinsLayer, widths: [6.8, 2.75, 1.25])
+        self.flash.install(in: self.strikeLayer, widths: [9.4, 3.65, 1.75])
         self.strikeLayer.opacity = 0
         self.isHidden = true
 
@@ -133,6 +134,7 @@ public final class GGFlashStormView: UIView {
         let intensity = min(1, max(0, lightningFraction ?? GGFlashState.shared.stormLightningFraction))
         let animate = visible && animate && intensity > 0
         let changeAnimation = self.active != visible || self.animated != animate || self.variant != variant
+            || (animate && self.lightningFraction != intensity)
         let cityVisible = self.style != .call && (showsCity ?? GGFlashState.shared.showsCity)
         self.lightningFraction = intensity
         self.active = visible
@@ -148,8 +150,10 @@ public final class GGFlashStormView: UIView {
         for layer in [self.farBuildings, self.nearBuildings] + self.windows {
             layer.isHidden = !cityVisible
         }
-        let baseOpacity: Double = self.style == .chatList || self.style == .call ? 0.28 : 0.41
-        self.veinsLayer.opacity = Float(baseOpacity * intensity)
+        if self.timer == nil {
+            self.veinsLayer.opacity = Float(0.31 * intensity)
+            self.distantLayer.opacity = Float(0.24 * intensity)
+        }
         CATransaction.commit()
         if changeAnimation { self.updateAnimation() }
     }
@@ -186,26 +190,32 @@ public final class GGFlashStormView: UIView {
         guard self.backdrop.frame != self.bounds else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let surface = [self.backdrop, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings]
+        let surface = [self.backdrop, self.distantLayer, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings]
         for layer in surface + self.clouds + self.windows { layer.frame = self.bounds }
+        var random = SceneRandom(seed: 531)
+        self.drawVeins(random: &random, variance: 0)
+        self.rebuildCityAndEmbers()
+        CATransaction.commit()
+        self.updateAnimation()
+    }
+
+    private func drawVeins(random: inout SceneRandom, variance: CGFloat) {
         let width = self.bounds.width
         let height = self.bounds.height
         let veins = CGMutablePath()
         let distant = CGMutablePath()
-        var random = SceneRandom(seed: 531)
-        for (start, end, reach) in [(0.22, 0.43, 0.79), (0.72, 0.59, 0.98)] as [(CGFloat, CGFloat, CGFloat)] {
-            self.drawBolt(into: veins, from: CGPoint(x: width * start, y: 0),
-                          to: CGPoint(x: width * end, y: height * reach), width: width, random: &random)
+        for (start, end, reach) in [(0.18, 0.32, 0.81), (0.76, 0.62, 0.98)] as [(CGFloat, CGFloat, CGFloat)] {
+            let shift = variance * (random.next() - 0.5)
+            self.drawBolt(into: veins, from: CGPoint(x: width * (start + shift), y: 0),
+                          to: CGPoint(x: width * (end + shift), y: height * reach), width: width, random: &random)
         }
-        for (start, end) in [(0.05, 0.13), (0.46, 0.54), (0.95, 0.87)] as [(CGFloat, CGFloat)] {
-            self.drawBolt(into: distant, from: CGPoint(x: width * start, y: height * 0.04),
-                          to: CGPoint(x: width * end, y: height * 0.82), width: width, random: &random)
+        for (start, end) in [(0.03, 0.12), (0.48, 0.43), (0.95, 0.88)] as [(CGFloat, CGFloat)] {
+            let shift = variance * (random.next() - 0.5)
+            self.drawBolt(into: distant, from: CGPoint(x: width * (start + shift), y: height * 0.04),
+                          to: CGPoint(x: width * (end + shift), y: height * 0.82), width: width, random: &random)
         }
         self.veins.setPath(veins, in: self.bounds)
         self.distantVeins.setPath(distant, in: self.bounds)
-        self.rebuildCityAndEmbers()
-        CATransaction.commit()
-        self.updateAnimation()
     }
 
     private func rebuildCityAndEmbers() {
@@ -216,12 +226,12 @@ public final class GGFlashStormView: UIView {
         let paths = [CGMutablePath(), CGMutablePath()]
         let lights = [CGMutablePath(), CGMutablePath()]
         for (depth, path) in paths.enumerated() {
-            let count = depth == 0 ? 13 : 11
+            let count = max(6, min(18, Int(width / (depth == 0 ? 43 : 54))))
             let step = width / CGFloat(count)
             for column in 0 ..< count {
                 let x = step * CGFloat(column) - step * random.next() * 0.23
-                let buildingWidth = step * (0.65 + random.next() * 0.45)
-                let buildingHeight = height * (0.072 + random.next() * (depth == 0 ? 0.13 : 0.17))
+                let buildingWidth = step * (0.76 + random.next() * 0.40)
+                let buildingHeight = height * (0.086 + random.next() * (depth == 0 ? 0.21 : 0.24))
                 let top = height - buildingHeight
                 path.addRect(CGRect(x: x, y: top, width: buildingWidth, height: buildingHeight))
                 if random.next() > 0.36 {
@@ -310,7 +320,18 @@ public final class GGFlashStormView: UIView {
         self.timer?.invalidate()
         self.timer = nil
         self.strikeLayer.removeAllAnimations()
+        self.veinsLayer.removeAllAnimations()
+        self.distantLayer.removeAllAnimations()
         for cloud in self.clouds { cloud.removeAnimation(forKey: "stormDrift") }
+        self.setVeinOpacity(visible: true)
+    }
+
+    private func setVeinOpacity(visible: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.veinsLayer.opacity = visible ? Float(0.31 * self.lightningFraction) : 0
+        self.distantLayer.opacity = visible ? Float(0.24 * self.lightningFraction) : 0
+        CATransaction.commit()
     }
 
     @objc private func updateAnimation() {
@@ -323,6 +344,7 @@ public final class GGFlashStormView: UIView {
               window.windowScene.map({ $0.activationState == .foregroundActive }) ?? (UIApplication.shared.applicationState == .active),
               !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        self.setVeinOpacity(visible: false)
         for (index, cloud) in self.clouds.enumerated() {
             let drift = CABasicAnimation(keyPath: "transform.translation.x")
             drift.fromValue = 0
@@ -333,7 +355,7 @@ public final class GGFlashStormView: UIView {
             drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             cloud.add(drift, forKey: "stormDrift")
         }
-        self.scheduleStrike(after: 0.48)
+        self.strike()
     }
 
     private func scheduleStrike(after interval: TimeInterval) {
@@ -347,24 +369,32 @@ public final class GGFlashStormView: UIView {
 
     private func strike() {
         guard self.lightningFraction > 0 else { return }
-        let interval = Double.random(in: 1.5 ... 2.7) + (self.style == .chatList ? 0.2 : 0)
+        let interval = Double.random(in: 1.85 ... 2.8) + (self.style == .chatList ? 0.15 : 0)
         self.scheduleStrike(after: interval / max(0.15, self.lightningFraction))
         var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
         let path = CGMutablePath()
         let width = self.bounds.width
         let height = self.bounds.height
-        let start = CGPoint(x: width * (0.16 + 0.68 * random.next()), y: height * 0.06 * random.next())
-        let end = CGPoint(x: width * (0.10 + 0.78 * random.next()), y: height * (0.65 + 0.32 * random.next()))
+        let startX = random.next() < 0.5 ? 0.17 + 0.22 * random.next() : 0.62 + 0.22 * random.next()
+        let start = CGPoint(x: width * startX, y: -height * 0.035)
+        let end = CGPoint(x: width * (startX * 0.65 + random.next() * 0.31), y: height * (0.74 + 0.25 * random.next()))
         self.drawBolt(into: path, from: start, to: end, width: width, random: &random)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.flash.setPath(path, in: self.bounds)
+        self.drawVeins(random: &random, variance: 0.16)
         CATransaction.commit()
-        let flicker = CAKeyframeAnimation(keyPath: "opacity")
         let strength = self.lightningFraction * (self.style == .chatList ? 0.76 : 0.94)
-        flicker.values = [0, strength, strength * 0.20, strength * 0.66, strength * 0.14, 0]
-        flicker.keyTimes = [0, 0.07, 0.19, 0.38, 0.62, 1]
-        flicker.duration = 0.78
-        self.strikeLayer.add(flicker, forKey: "lightning")
+        self.flicker(layer: self.strikeLayer, strength: strength, duration: 1.05, secondPeak: 0.63)
+        self.flicker(layer: self.veinsLayer, strength: strength * 0.67, duration: 1.52, secondPeak: 0.38)
+        self.flicker(layer: self.distantLayer, strength: strength * 0.46, duration: 1.72, secondPeak: 0.76)
+    }
+
+    private func flicker(layer: CALayer, strength: Double, duration: Double, secondPeak: Double) {
+        let flicker = CAKeyframeAnimation(keyPath: "opacity")
+        flicker.values = [0, strength, strength * 0.23, strength * secondPeak, strength * 0.11, 0]
+        flicker.keyTimes = [0, 0.07, 0.22, 0.38, 0.71, 1]
+        flicker.duration = duration
+        layer.add(flicker, forKey: "lightning")
     }
 }

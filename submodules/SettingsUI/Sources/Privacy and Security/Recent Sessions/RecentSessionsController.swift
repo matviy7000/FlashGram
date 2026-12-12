@@ -1052,6 +1052,7 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
     }
     
     let controller = RecentSessionsControllerImpl(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.titleControlValueChanged = { [weak mode] index in
         mode?.set(index == 0 ? .sessions : .websites)
     }

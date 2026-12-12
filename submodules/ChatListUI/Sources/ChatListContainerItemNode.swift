@@ -96,6 +96,8 @@ final class ChatListContainerItemNode: ASDisplayNode {
         
         super.init()
         
+        self.isOpaque = false
+        self.listNode.isOpaque = false
         self.addSubnode(self.listNode)
         self.view.addSubview(self.edgeEffectView)
         

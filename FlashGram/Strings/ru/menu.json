@@ -33,7 +33,7 @@
   "menu.assistant.modelErrorProxy": "Текущий прокси Telegram не поддерживает загрузку модели. Выберите SOCKS5 или разрешённое прямое подключение и повторите попытку.",
   "menu.assistant.modelErrorServer": "Сервер модели вернул ошибку HTTP {status}. Повторите попытку.",
   "menu.assistant.modelErrorStorage": "Не удалось сохранить файл модели на устройстве.",
-  "menu.assistant.modelPlaceholder": "Скачай модель, чтобы начать",
+  "menu.assistant.modelPlaceholder": "Для сложных запросов загрузи локальную модель. Можно открыть один из пунктов ниже.",
   "menu.assistant.modelProgress": "Загрузка {percent}%",
   "menu.assistant.modelReady": "100% · Модель готова",
   "menu.assistant.modelRetry": "Повторить загрузку",

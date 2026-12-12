@@ -14,6 +14,7 @@ swift_library(
         "//FlashGram/GGHooks:GGHooks",
         "//submodules/AccountContext:AccountContext",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/AvatarNode:AvatarNode",
         "//submodules/AudioFeatureExtraction",
         "//submodules/Display:Display",
         "//submodules/LocalizedPeerData:LocalizedPeerData",

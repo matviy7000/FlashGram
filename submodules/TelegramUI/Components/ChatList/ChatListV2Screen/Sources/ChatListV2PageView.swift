@@ -60,6 +60,7 @@ final class ChatListV2PageView: UIView {
     private var selectionPan: ChatListV2SelectionPan?
     /// `ListViewImpl`'s vertical scroll indicator: shown while the list moves, gone 0.1 s after it stops (0.3 s fade).
     private let scrollIndicator = UIImageView()
+    private var flashStorm: GGFlashStormView?
     private var scrollIndicatorColor: UIColor?
     private var scrollIndicatorHideTimer: Foundation.Timer?
     private var hasContent = false
@@ -129,6 +130,16 @@ final class ChatListV2PageView: UIView {
     /// The page shown or hidden: its visible rows' counters are confirmed only while shown (`ChatListNode`).
     func setIsShown(_ isShown: Bool) {
         self.data.interactionHost.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: isShown)
+    }
+
+    func updateFlashStorm(active: Bool, animate: Bool, size: CGSize? = nil) {
+        if active && self.flashStorm == nil {
+            let storm = GGFlashStormView(style: .chatList)
+            self.insertSubview(storm, at: 0)
+            self.flashStorm = storm
+        }
+        self.flashStorm?.frame = CGRect(origin: .zero, size: size ?? self.bounds.size)
+        self.flashStorm?.configure(active: active, animate: animate)
     }
 
     /// The loaded rows' entries, hosted nodes and presented frames.

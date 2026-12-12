@@ -8834,7 +8834,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.modelErrorStorage")
             }
 
-            /// Download the model to start
+            /// Download the local model for more complex requests. You can open a setting below.
             public static var modelPlaceholder: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.modelPlaceholder")
             }

@@ -33,7 +33,7 @@
   "menu.assistant.modelErrorProxy": "يتعذّر تنزيل النموذج عبر وكيل Telegram الحالي. اختر SOCKS5 أو اتصالًا مباشرًا مسموحًا به وحاول مجددًا.",
   "menu.assistant.modelErrorServer": "أعاد خادم النموذج خطأ HTTP {status}. حاول مجددًا.",
   "menu.assistant.modelErrorStorage": "تعذّر حفظ ملف النموذج على هذا الجهاز.",
-  "menu.assistant.modelPlaceholder": "نزّل النموذج للبدء",
+  "menu.assistant.modelPlaceholder": "نزّل النموذج المحلي للطلبات الأكثر تعقيدًا. يمكنك فتح أحد الإعدادات أدناه.",
   "menu.assistant.modelProgress": "جار التنزيل {percent}%",
   "menu.assistant.modelReady": "100% · النموذج جاهز",
   "menu.assistant.modelRetry": "إعادة التنزيل",

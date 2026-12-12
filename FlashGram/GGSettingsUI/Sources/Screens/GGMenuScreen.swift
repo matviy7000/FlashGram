@@ -383,7 +383,7 @@ private func ggMakeGeneratedMenuScreen(context: AccountContext, screen: GGMenuSc
     }
 
     let controller = ItemListController(context: context, state: signal)
-    controller.showsFlashStorm = screen == .root
+    controller.showsFlashStorm = true
     handle.controller = controller
     if screen == .root {
         holder.mediaCache.set((measureMediaCache() |> deliverOnMainQueue).start(next: { bytes in

@@ -26,6 +26,7 @@ final class GGMusicSession {
     private let disposables = DisposableSet()
     private var generation = UUID()
     private var revision = 0
+    private(set) var rowsRevision = 0
     private let promise = GGMusicValue(0)
 
     init(context: AccountContext) {
@@ -43,12 +44,12 @@ final class GGMusicSession {
             // A synchronous playback observer may have saved another snapshot already.
             guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
             self.downloads.updateTracks(playlists.flatMap(\.tracks))
-            self.changed()
+            self.changed(rows: true)
         }))
         self.disposables.add((self.downloads.state |> deliverOnMainQueue).start(next: { [weak self] state in
             guard let self else { return }
             self.downloadState = state
-            self.changed()
+            self.changed(rows: true)
         }))
         self.disposables.add((context.sharedContext.mediaManager.musicMediaPlayerState
         |> deliverOnMainQueue).start(next: { [weak self] value in
@@ -72,7 +73,11 @@ final class GGMusicSession {
     }
 
     var changes: Signal<Int, NoError> { return self.promise.signal }
-    private func changed() { self.revision &+= 1; self.promise.set(self.revision) }
+    private func changed(rows: Bool = false) {
+        if rows { self.rowsRevision &+= 1 }
+        self.revision &+= 1
+        self.promise.set(self.revision)
+    }
 
     func play(_ track: GGMusicTrack, in id: String, shuffled: Bool = false) {
         guard let saved = self.playlists.first(where: { $0.id == id }), saved.tracks.contains(track), track.externalURL == nil else { return }
@@ -211,7 +216,7 @@ final class GGMusicSession {
             guard self.generation == token else { return }
         }
         guard self.isCurrent(action) else { return }
-        self.downloads.removeOffline(tracks, completion: { [weak self] in self?.changed() })
+        self.downloads.removeOffline(tracks, completion: { [weak self] in self?.changed(rows: true) })
         self.changed()
     }
 

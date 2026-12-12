@@ -139,7 +139,7 @@ final class GGMusicLyricsController: ViewController {
             self.displayNode.view.addSubview(self.cover)
             self.displayNode.view.addSubview(self.coverBlur)
             self.coverBlur.isHidden = true
-            self.artwork = (ggMusicCover(engine: self.session.context.engine, item: item) |> deliverOnMainQueue).start(next: { [weak self] image in
+            self.artwork = (ggMusicCover(context: self.session.context, item: item) |> deliverOnMainQueue).start(next: { [weak self] image in
                 self?.cover.image = image
                 self?.coverBlur.isHidden = image == nil
             })

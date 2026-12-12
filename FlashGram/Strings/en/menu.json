@@ -33,7 +33,7 @@
   "menu.assistant.modelErrorProxy": "The current Telegram proxy cannot download the model. Select SOCKS5 or an allowed direct connection and try again.",
   "menu.assistant.modelErrorServer": "The model server returned HTTP {status}. Try again.",
   "menu.assistant.modelErrorStorage": "Could not save the model file on this device.",
-  "menu.assistant.modelPlaceholder": "Download the model to start",
+  "menu.assistant.modelPlaceholder": "Download the local model for more complex requests. You can open a setting below.",
   "menu.assistant.modelProgress": "Downloading {percent}%",
   "menu.assistant.modelReady": "100% · Model ready",
   "menu.assistant.modelRetry": "Retry download",

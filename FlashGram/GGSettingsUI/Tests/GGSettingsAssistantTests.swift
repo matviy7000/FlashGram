@@ -2,6 +2,27 @@ import XCTest
 import Foundation
 
 final class GGSettingsAssistantTests: XCTestCase {
+    func testAssistantOverviewAndReadOnlyQuestions() {
+        XCTAssertTrue(GGSettingsAssistantCommand.asksForOverview("А можеш, будь ласка, показати меню?"))
+        XCTAssertTrue(GGSettingsAssistantCommand.asksForOverview("А можеш, будь ласка, покажи меню?"))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Як увімкнути анімацію блискавок?")?.operation, .find)
+        XCTAssertTrue(GGSettingsAssistantCommand.isReadOnlyRequest("Як увімкнути анімацію блискавок?"))
+        XCTAssertTrue(GGSettingsAssistantCommand.isReadOnlyRequest("Не вимикай блискавки"))
+        XCTAssertFalse(GGSettingsAssistantCommand.isReadOnlyRequest("Вимкни блискавки"))
+    }
+
+    func testColloquialLookupReturnsCandidatesWithoutAuthorizingEdits() {
+        let candidates: [GGSettingsAssistantModel.Candidate] = [
+            .init(id: "lightning", labels: ["Інтенсивність блискавок", "блискавки"]),
+            .init(id: "city", labels: ["Силует міста", "будинки під грозою"]),
+            .init(id: "sound", labels: ["Гучність звуку"])
+        ]
+        let input = "хочу блискавки сильніші десь там на фоні"
+        XCTAssertTrue(GGSettingsAssistantModel.rank(input, in: candidates).isEmpty)
+        XCTAssertEqual(GGSettingsAssistantModel.rankForLookup(input, in: candidates).first?.id, "lightning")
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Можна, будь ласка, вистав яскравість на 60%.")?.operation, .set("60%"))
+    }
+
     func testUkrainianCommands() {
         XCTAssertEqual(
             GGSettingsAssistantCommand.parse("Будь ласка, вимкни ефект голосових"),
