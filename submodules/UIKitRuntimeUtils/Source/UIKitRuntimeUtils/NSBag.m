@@ -39,7 +39,9 @@
 {
     if (block)
     {
-        for (id item in _items)
+        // A listener can add or remove listeners synchronously while handling an update.
+        NSArray *items = [_items copy];
+        for (id item in items)
         {
             block(item);
         }
