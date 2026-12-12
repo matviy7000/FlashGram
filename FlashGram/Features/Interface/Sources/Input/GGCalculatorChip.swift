@@ -3,6 +3,7 @@ import ObjectiveC
 import AsyncDisplayKit
 import Display
 import AccountContext
+import ChatTextInputActionButtonsNode
 import ChatTextInputPanelNode
 import GGCore
 import GGHooks
