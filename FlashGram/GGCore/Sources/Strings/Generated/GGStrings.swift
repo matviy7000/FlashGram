@@ -6237,9 +6237,19 @@ public enum GGStrings {
         }
 
         public enum Menu {
-            /// Add to My Profile
+            /// Save a Local Preview
             public static var add: Swift.String {
                 return GGLocalization.shared.string("fakeGifts.menu.add")
+            }
+
+            /// Save a preview visible only on this device, or continue to Telegram’s gift options.
+            public static var catalogueChoice: Swift.String {
+                return GGLocalization.shared.string("fakeGifts.menu.catalogueChoice")
+            }
+
+            /// Telegram Options
+            public static var catalogueContinue: Swift.String {
+                return GGLocalization.shared.string("fakeGifts.menu.catalogueContinue")
             }
 
             /// Delete Fake Gift
@@ -6321,7 +6331,7 @@ public enum GGStrings {
         }
 
         public enum Toast {
-            /// The gift was added to your profile
+            /// The gift preview was saved on this device.
             public static var added: Swift.String {
                 return GGLocalization.shared.string("fakeGifts.toast.added")
             }
@@ -9519,6 +9529,18 @@ public enum GGStrings {
             /// On
             public static var valueOn: Swift.String {
                 return GGLocalization.shared.string("menu.settings.valueOn")
+            }
+        }
+
+        public enum Subscription {
+            /// Your Premium subscription is active.
+            public static var active: Swift.String {
+                return GGLocalization.shared.string("menu.subscription.active")
+            }
+
+            /// This account has no active Premium subscription.
+            public static var inactive: Swift.String {
+                return GGLocalization.shared.string("menu.subscription.inactive")
             }
         }
 
@@ -13856,9 +13878,9 @@ public enum GGStrings {
         }
 
         public enum Transcription {
-            /// Voice and video messages use offline multilingual Whisper, without Premium. Download the model once with your confirmation. Language is detected automaticall...
-            public static var footerWhisper: Swift.String {
-                return GGLocalization.shared.string("voice.transcription.footerWhisper")
+            /// Telegram transcribes voice and video messages using your account’s transcription allowance. Translation uses the selected service separately.
+            public static var footerTelegram: Swift.String {
+                return GGLocalization.shared.string("voice.transcription.footerTelegram")
             }
 
             /// Transcription

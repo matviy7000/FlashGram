@@ -30,7 +30,9 @@
   "fakeGifts.list.hidden": "hidden",
   "fakeGifts.list.pinned": "pinned",
   "fakeGifts.list.title": "Fake Gifts",
-  "fakeGifts.menu.add": "Add to My Profile",
+  "fakeGifts.menu.add": "Save a Local Preview",
+  "fakeGifts.menu.catalogueChoice": "Save a preview visible only on this device, or continue to Telegram’s gift options.",
+  "fakeGifts.menu.catalogueContinue": "Telegram Options",
   "fakeGifts.menu.delete": "Delete Fake Gift",
   "fakeGifts.menu.edit": "Edit Fake Gift",
   "fakeGifts.menu.enable": "Fake gifts",
@@ -46,6 +48,6 @@
   "fakeGifts.stars.promptText": "How many Stars to show. Leave empty for the real balance",
   "fakeGifts.stars.reset": "Reset Local Stars",
   "fakeGifts.stars.title": "Local Stars",
-  "fakeGifts.toast.added": "The gift was added to your profile",
+  "fakeGifts.toast.added": "The gift preview was saved on this device.",
   "fakeGifts.toast.edit": "Edit"
 }

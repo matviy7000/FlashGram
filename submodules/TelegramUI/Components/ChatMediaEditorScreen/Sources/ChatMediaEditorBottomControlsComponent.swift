@@ -6,8 +6,8 @@ import MediaPickerUI
 import MediaEditorBottomControls
 import LegacyComponents
 import TelegramPresentationData
+import GGCore
 
-private let chatMediaEditorBottomControlsSendColor = UIColor(rgb: 0x0088ff)
 
 final class ChatMediaEditorBottomControlsComponent: Component {
     typealias View = MediaEditorBottomControlsComponent.View
@@ -115,7 +115,7 @@ final class ChatMediaEditorBottomControlsComponent: Component {
             id: rightId,
             content: .icon(rightIconName, flipped: false),
             width: chatMediaEditorBottomControlsRightWidth(items.right),
-            tint: .accent(chatMediaEditorBottomControlsSendColor),
+            tint: .accent(UIColor(rgb: GGFlashState.shared.variant.palette?.action ?? 0x0088ff)),
             accessibilityLabel: rightLabel
         )
         let paintModeTitle = self.paintModeTitle

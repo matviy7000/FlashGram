@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "Translation · {language}",
   "voice.transcriptTranslation.title": "Transcription translation",
   "voice.transcriptTranslation.translate": "Translate to {language}",
-  "voice.transcription.footerWhisper": "Voice and video messages use offline multilingual Whisper, without Premium. Download the model once with your confirmation. Language is detected automatically; word timings are approximate. Translation is separate and uses the selected text translation service.",
+  "voice.transcription.footerTelegram": "Telegram transcribes voice and video messages using your account’s transcription allowance. Translation uses the selected service separately.",
   "voice.transcription.header": "Transcription",
   "voice.transcription.keyword": "text",
   "voice.transcription.wordBubbles": "Word bubbles",

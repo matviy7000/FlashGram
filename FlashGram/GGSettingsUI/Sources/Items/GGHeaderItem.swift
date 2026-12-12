@@ -153,8 +153,8 @@ private final class GGHeaderItemNode: ListViewItemNode {
                 let center = params.leftInset + availableWidth * 0.5
                 let cardX = center - cardWidth * 0.5
                 strongSelf.card.frame = CGRect(x: cardX, y: 6, width: cardWidth, height: height - 23)
-                strongSelf.card.cornerRadius = 23
-                strongSelf.card.backgroundColor = flash ? UIColor(rgb: 0x210b0b, alpha: 0.44) : item.theme.list.itemBlocksBackgroundColor
+                strongSelf.card.cornerRadius = 28
+                strongSelf.card.backgroundColor = flash ? UIColor(rgb: item.variant.palette?.surface ?? 0x210b0b, alpha: 0.72) : item.theme.list.itemBlocksBackgroundColor
                 strongSelf.card.layer.borderWidth = UIScreenPixel
                 strongSelf.card.layer.borderColor = (flash ? outline : item.theme.list.itemBlocksSeparatorColor).cgColor
                 let _ = titleApply()
@@ -184,8 +184,10 @@ private final class GGHeaderItemNode: ListViewItemNode {
                     let tile = item.tiles[index]
                     let accent = tile.highlighted ? UIColor(rgb: tile.color) : item.theme.list.itemSecondaryTextColor
                     var configuration = UIButton.Configuration.filled()
-                    configuration.cornerStyle = .medium
-                    configuration.image = UIImage(systemName: tile.symbol)?.withTintColor(accent, renderingMode: .alwaysOriginal)
+                    configuration.cornerStyle = .fixed
+                    configuration.background.cornerRadius = 18
+                    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+                    configuration.image = UIImage(systemName: tile.symbol, withConfiguration: symbol)?.withTintColor(accent, renderingMode: .alwaysOriginal)
                     configuration.imagePadding = 7
                     var title = AttributedString(tile.title)
                     title.font = Font.semibold(baseFontSize * 0.76)

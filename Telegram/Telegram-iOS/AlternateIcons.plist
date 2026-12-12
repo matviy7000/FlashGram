@@ -247,4 +247,31 @@
         <key>UIPrerenderedIcon</key>
         <true/>
     </dict>
+    <key>Premium</key>
+    <dict>
+        <key>CFBundleIconFiles</key>
+        <array>
+            <string>Premium</string>
+        </array>
+        <key>UIPrerenderedIcon</key>
+        <true/>
+    </dict>
+    <key>PremiumBlack</key>
+    <dict>
+        <key>CFBundleIconFiles</key>
+        <array>
+            <string>PremiumBlack</string>
+        </array>
+        <key>UIPrerenderedIcon</key>
+        <true/>
+    </dict>
+    <key>PremiumTurbo</key>
+    <dict>
+        <key>CFBundleIconFiles</key>
+        <array>
+            <string>PremiumTurbo</string>
+        </array>
+        <key>UIPrerenderedIcon</key>
+        <true/>
+    </dict>
 </dict>

@@ -102,14 +102,15 @@ private func ggRenderMenuIcon(_ icon: GGMenuIcon, color: UIColor) -> UIImage? {
         let configuration = UIImage.SymbolConfiguration(pointSize: 18.0, weight: .regular)
         tinted = UIImage(systemName: name, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal)
     case let .category(symbol, fill):
-        let configuration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
         let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal)
-        return UIGraphicsImageRenderer(size: ggMenuIconSize).image { _ in
+        let size = CGSize(width: 30, height: 30)
+        return UIGraphicsImageRenderer(size: size).image { _ in
             UIColor(rgb: fill).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: ggMenuIconSize), cornerRadius: 6).fill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8).fill()
             if let glyph {
-                glyph.draw(at: CGPoint(x: (ggMenuIconSize.width - glyph.size.width) * 0.5,
-                                       y: (ggMenuIconSize.height - glyph.size.height) * 0.5))
+                glyph.draw(at: CGPoint(x: (size.width - glyph.size.width) * 0.5,
+                                       y: (size.height - glyph.size.height) * 0.5))
             }
         }
     }

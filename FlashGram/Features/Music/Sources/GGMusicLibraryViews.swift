@@ -94,12 +94,13 @@ final class GGMusicCoverGrid: UIView {
     deinit { self.requests.dispose() }
 }
 
-final class GGMusicPlaylistCard: UIControl {
+final class GGMusicPlaylistCard: UIControl, UIContextMenuInteractionDelegate {
     private let cover = GGMusicCoverGrid(frame: .zero)
     private let name = UILabel()
     private let subtitle = UILabel()
     private let offlineBadge = UIImageView(image: UIImage(systemName: "arrow.down.circle.fill"))
     var open: (() -> Void)?
+    var makeMenu: (() -> UIMenu?)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -138,6 +139,7 @@ final class GGMusicPlaylistCard: UIControl {
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
         self.addTarget(self, action: #selector(self.openPressed), for: .touchUpInside)
+        self.addInteraction(UIContextMenuInteraction(delegate: self))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -150,6 +152,11 @@ final class GGMusicPlaylistCard: UIControl {
         guard self.isEnabled, let open = self.open else { return false }
         open()
         return true
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard self.isEnabled, let menu = self.makeMenu?() else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
 
     func display(_ playlist: GGMusicPlaylist, context: AccountContext, tint: UIColor, background: UIColor, foreground: UIColor, secondary: UIColor, offline: Bool) {
@@ -193,7 +200,10 @@ final class GGMusicPlaylistGridCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        for card in self.cards { card.open = nil }
+        for card in self.cards {
+            card.open = nil
+            card.makeMenu = nil
+        }
     }
 }
 

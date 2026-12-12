@@ -30,7 +30,9 @@
   "fakeGifts.list.hidden": "скрыт",
   "fakeGifts.list.pinned": "закреплён",
   "fakeGifts.list.title": "Фейковые подарки",
-  "fakeGifts.menu.add": "Добавить в мой профиль",
+  "fakeGifts.menu.add": "Добавить локально",
+  "fakeGifts.menu.catalogueChoice": "Сохраните подарок для просмотра на этом устройстве или перейдите к обычным действиям Telegram.",
+  "fakeGifts.menu.catalogueContinue": "Действия Telegram",
   "fakeGifts.menu.delete": "Удалить фейковый подарок",
   "fakeGifts.menu.edit": "Изменить фейковый подарок",
   "fakeGifts.menu.enable": "Фейковые подарки",
@@ -46,6 +48,6 @@
   "fakeGifts.stars.promptText": "Сколько звёзд показывать. Пустое поле — настоящий баланс",
   "fakeGifts.stars.reset": "Сбросить локальные звёзды",
   "fakeGifts.stars.title": "Локальные звёзды",
-  "fakeGifts.toast.added": "Подарок добавлен в ваш профиль",
+  "fakeGifts.toast.added": "Предпросмотр подарка сохранён на этом устройстве.",
   "fakeGifts.toast.edit": "Изменить"
 }

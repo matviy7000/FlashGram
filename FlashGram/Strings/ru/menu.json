@@ -1,4 +1,6 @@
 {
+  "menu.subscription.active": "У вас уже есть активная подписка Premium.",
+  "menu.subscription.inactive": "У этого аккаунта нет активной подписки Premium.",
   "menu.dashboard.cache": "Кэш медиа",
   "menu.dashboard.memory": "Память",
   "menu.dashboard.antiDelete": "Антиудаление",

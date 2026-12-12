@@ -18,8 +18,17 @@ import PasswordSetupUI
 import InstantPageCache
 import WalletContext
 import UndoUI
+import GGCore
 
 extension PeerInfoScreenNode {
+    private func showSubscriptionStatus(title: String) {
+        let text = self.context.isPremium ? GGStrings.Menu.Subscription.active : GGStrings.Menu.Subscription.inactive
+        let alert = textAlertController(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData,
+                                        title: title, text: text,
+                                        actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})])
+        self.controller?.present(alert, in: .window(.root))
+    }
+
     func openSettings(section: PeerInfoSettingsSection) {
         let push: (ViewController) -> Void = { [weak self] c in
             guard let strongSelf = self, let navigationController = strongSelf.controller?.navigationController as? NavigationController else {
@@ -159,8 +168,7 @@ extension PeerInfoScreenNode {
         case .language:
             push(LocalizationListController(context: self.context))
         case .premium:
-            let controller = self.context.sharedContext.makePremiumIntroController(context: self.context, source: .settings, forceDark: false, dismissed: nil)
-            self.controller?.push(controller)
+            self.showSubscriptionStatus(title: self.presentationData.strings.Settings_Premium)
         case .premiumGift:
             guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded() else {
                 return
@@ -287,10 +295,7 @@ extension PeerInfoScreenNode {
         case .powerSaving:
             push(energySavingSettingsScreen(context: self.context))
         case .businessSetup:
-            guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded() else {
-                return
-            }
-            push(self.context.sharedContext.makeBusinessSetupScreen(context: self.context))
+            self.showSubscriptionStatus(title: self.presentationData.strings.Settings_Business)
         case .premiumManagement:
             guard let controller = self.controller else {
                 return

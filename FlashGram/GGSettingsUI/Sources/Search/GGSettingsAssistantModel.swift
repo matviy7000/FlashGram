@@ -16,7 +16,7 @@ struct GGSettingsAssistantCommand: Equatable {
         (["turn on", "switch on", "enable", "увімкни", "увімкнути", "включи", "вмикай", "активуй", "включить", "شغّل", "فعّل"], .toggle(true)),
         (["turn down", "reduce", "lower", "зменш", "приглуши", "понизь", "уменьши", "خفّض"], .step(-1)),
         (["turn up", "increase", "raise", "збільш", "посиль", "увеличь", "повысь", "ارفع"], .step(1)),
-        (["set", "change", "встанови", "вистав", "постав", "зміни", "зроби", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
+        (["set", "change", "switch to", "встанови", "вистав", "постав", "зміни", "зроби", "перемкни", "переключи", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
         (["show me", "where can i find", "where is", "how do i enable", "how do i disable", "find", "open", "show",
           "де знайти", "де знаходиться", "як знайти", "як відкрити", "як увімкнути", "як включити", "як вимкнути",
           "знайди", "відкрий", "покажи", "де", "где найти", "как включить", "как выключить", "открой", "найди", "أين", "افتح"], .find)
@@ -39,6 +39,9 @@ struct GGSettingsAssistantCommand: Equatable {
         let phrase = self.cleanPhrase(input)
         guard !phrase.isEmpty else {
             return nil
+        }
+        if let theme = self.requestedFlashTheme(phrase) {
+            return Self(subject: "FlashGram style", operation: .set(theme))
         }
 
         for (prefixes, operation) in self.verbs {
@@ -78,6 +81,23 @@ struct GGSettingsAssistantCommand: Equatable {
             }
         }
         return Self(subject: phrase, operation: .find)
+    }
+
+    private static func requestedFlashTheme(_ phrase: String) -> String? {
+        let aliases: [(String, [String])] = [
+            ("reverseFlash", ["reverse flash", "reverse-flash", "зворотний флеш", "зворотній флеш", "зворотного флеша", "зворотнього флеша", "обратный флеш", "обратного флеша"]),
+            ("flash", ["flashgram", "флешграм", "тему флеша", "режим флеша", "flash gram"]),
+        ]
+        let normalized = phrase.trimmingCharacters(in: .punctuationCharacters)
+        let verbs = ["увімкни", "увімкнути", "включи", "постав", "встанови", "зміни", "перемкни", "переключи",
+                     "enable", "turn on", "switch to", "change", "set", "установи", "измени"]
+        guard let verb = verbs.first(where: { normalized.hasPrefix($0 + " ") }) else { return nil }
+        var target = String(normalized.dropFirst(verb.count + 1))
+        let prefixes = ["на ", "тему ", "режим "]
+        if let prefix = prefixes.first(where: { target.hasPrefix($0) }) {
+            target.removeFirst(prefix.count)
+        }
+        return aliases.first(where: { $0.1.contains(target) })?.0
     }
 
     static func asksForOverview(_ input: String) -> Bool {

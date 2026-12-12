@@ -130,11 +130,13 @@ class WhisperBuildRecipeTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(self.library['copts']), ['-O2'])
         self.assertEqual(ast.literal_eval(self.library['sdk_frameworks']), ['Accelerate'])
 
-    def test_app_bridge_depends_on_the_pinned_static_library(self):
-        bridge = rule_attributes(ROOT / 'FlashGram/Features/Voice/BUILD', 'objc_library', 'GGWhisperBridge')
-        self.assertEqual(ast.literal_eval(bridge['deps']), ['@gg_whisper_cpp//:whisper'])
-        self.assertEqual(ast.literal_eval(bridge['cxxopts']), ['-std=c++17', '-O2', '-Werror'])
-        self.assertEqual(ast.literal_eval(bridge['sdk_frameworks']), ['Foundation'])
+    def test_app_transcription_uses_telegram_without_linking_whisper(self):
+        voice = ROOT / 'FlashGram/Features/Voice'
+        transcription = rule_attributes(voice / 'BUILD', 'swift_library', 'GGVoiceTranscription')
+        self.assertNotIn(':GGWhisperBridge', ast.literal_eval(transcription['deps']))
+        self.assertNotIn('@gg_whisper_cpp//:whisper', (voice / 'BUILD').read_text())
+        implementation = voice / 'Transcription/Sources/GGVoiceTranscription.swift'
+        self.assertIn('context.engine.messages.transcribeAudio(messageId:', implementation.read_text())
 
 
 if __name__ == '__main__':

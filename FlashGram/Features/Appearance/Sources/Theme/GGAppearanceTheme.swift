@@ -151,17 +151,17 @@ enum GGAppearanceTheme {
             let service = chat.serviceMessage.components
             let serviceColors = service.withUpdated(
                 withDefaultWallpaper: service.withDefaultWallpaper.withUpdated(fill: raised, primaryText: .white),
-                withCustomWallpaper: service.withCustomWallpaper.withUpdated(fill: raised.withAlphaComponent(0.78), primaryText: .white)
+                withCustomWallpaper: service.withCustomWallpaper.withUpdated(fill: raised.withAlphaComponent(0.89), primaryText: .white)
             )
 
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
                     return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: pressed,
-                                                stroke: border.withAlphaComponent(0.25), reactionInactiveBackground: raised,
+                                                stroke: fill.mixedWith(border, alpha: 0.18), reactionInactiveBackground: raised,
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)
                 }
-                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.92),
+                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.96),
                                           withoutWallpaper: components(bubble.withoutWallpaper, alpha: 1))
             }
 
@@ -214,17 +214,17 @@ enum GGAppearanceTheme {
                                                          selectedTextColor: .white, badgeBackgroundColor: action, badgeTextColor: .white),
                 navigationBar: rootController.navigationBar.withUpdated(buttonColor: accent, primaryTextColor: .white,
                                                                         secondaryTextColor: .white, controlColor: accent,
-                                                                        accentTextColor: .white, blurredBackgroundColor: surface.withAlphaComponent(0.65),
+                                                                        accentTextColor: .white, blurredBackgroundColor: surface.withAlphaComponent(0.83),
                                                                         opaqueBackgroundColor: surface, segmentedBackgroundColor: raised,
                                                                         segmentedForegroundColor: pressed, segmentedTextColor: .white),
                 navigationSearchBar: rootController.navigationSearchBar.withUpdated(accentColor: accent, inputFillColor: raised,
                                                                                    inputTextColor: .white, inputPlaceholderTextColor: .white)
             )
             list = list.withUpdated(itemPrimaryTextColor: .white, itemSecondaryTextColor: .white, itemAccentColor: .white,
-                                    itemPlaceholderTextColor: .white, itemBlocksBackgroundColor: surface.withAlphaComponent(0.80),
+                                    itemPlaceholderTextColor: .white, itemBlocksBackgroundColor: surface.withAlphaComponent(0.90),
                                     itemHighlightedBackgroundColor: pressed, sectionHeaderTextColor: .white, freeTextColor: .white,
                                     itemCheckColors: list.itemCheckColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white))
-            chatList = chatList.withUpdated(backgroundColor: surface, pinnedItemBackgroundColor: surface.withAlphaComponent(0.30),
+            chatList = chatList.withUpdated(backgroundColor: surface, pinnedItemBackgroundColor: .clear,
                                             itemHighlightedBackgroundColor: pressed, pinnedItemHighlightedBackgroundColor: pressed,
                                             itemSelectedBackgroundColor: pressed.withAlphaComponent(0.62), titleColor: .white,
                                             secretTitleColor: .white, dateTextColor: .white, authorNameColor: .white, messageTextColor: .white,

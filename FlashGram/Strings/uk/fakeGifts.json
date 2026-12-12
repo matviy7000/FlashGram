@@ -30,7 +30,9 @@
   "fakeGifts.list.hidden": "прихований",
   "fakeGifts.list.pinned": "закріплений",
   "fakeGifts.list.title": "Фейкові подарунки",
-  "fakeGifts.menu.add": "Додати в мій профіль",
+  "fakeGifts.menu.add": "Додати локально",
+  "fakeGifts.menu.catalogueChoice": "Збережіть подарунок для перегляду на цьому пристрої або перейдіть до звичайних дій Telegram.",
+  "fakeGifts.menu.catalogueContinue": "Опції Telegram",
   "fakeGifts.menu.delete": "Видалити фейковий подарунок",
   "fakeGifts.menu.edit": "Змінити фейковий подарунок",
   "fakeGifts.menu.enable": "Фейкові подарунки",
@@ -46,6 +48,6 @@
   "fakeGifts.stars.promptText": "Скільки зірок показувати. Порожнє поле — справжній баланс",
   "fakeGifts.stars.reset": "Скинути локальні зірки",
   "fakeGifts.stars.title": "Локальні зірки",
-  "fakeGifts.toast.added": "Подарунок додано до вашого профілю",
+  "fakeGifts.toast.added": "Попередній перегляд подарунка збережено на цьому пристрої.",
   "fakeGifts.toast.edit": "Змінити"
 }

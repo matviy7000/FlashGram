@@ -78,6 +78,7 @@ public final class GGFlashStormView: UIView {
     private var lightningFraction: Double = 0
     private var animated = false
     private var timer: Timer?
+    private var lastStrikeLayer = 2
 
     public init(style: GGFlashStormStyle) {
         self.style = style
@@ -105,9 +106,9 @@ public final class GGFlashStormView: UIView {
         for layer in [self.distantLayer, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
             self.layer.addSublayer(layer)
         }
-        self.distantVeins.install(in: self.distantLayer, widths: [4.6, 1.7, 0.69])
-        self.veins.install(in: self.veinsLayer, widths: [6.8, 2.75, 1.25])
-        self.flash.install(in: self.strikeLayer, widths: [9.4, 3.65, 1.75])
+        self.distantVeins.install(in: self.distantLayer, widths: [6.2, 2.4, 1.05])
+        self.veins.install(in: self.veinsLayer, widths: [8.2, 3.3, 1.6])
+        self.flash.install(in: self.strikeLayer, widths: [11.0, 4.4, 2.25])
         self.strikeLayer.opacity = 0
         self.isHidden = true
 
@@ -191,7 +192,10 @@ public final class GGFlashStormView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let surface = [self.backdrop, self.distantLayer, self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings]
-        for layer in surface + self.clouds + self.windows { layer.frame = self.bounds }
+        for layer in surface + self.windows { layer.frame = self.bounds }
+        // The cloud drift must keep the gradient covering the viewport on both sides.
+        let cloudFrame = self.bounds.insetBy(dx: -self.bounds.width * 0.08, dy: 0)
+        for cloud in self.clouds { cloud.frame = cloudFrame }
         var random = SceneRandom(seed: 531)
         self.drawVeins(random: &random, variance: 0)
         self.rebuildCityAndEmbers()
@@ -369,25 +373,33 @@ public final class GGFlashStormView: UIView {
 
     private func strike() {
         guard self.lightningFraction > 0 else { return }
-        let interval = Double.random(in: 1.85 ... 2.8) + (self.style == .chatList ? 0.15 : 0)
-        self.scheduleStrike(after: interval / max(0.15, self.lightningFraction))
+        let interval = Double.random(in: 0.52 ... 0.92)
+        self.scheduleStrike(after: interval * (1.35 - 0.35 * self.lightningFraction))
+        self.lastStrikeLayer = (self.lastStrikeLayer + Int.random(in: 1 ... 2)) % 3
         var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
         let path = CGMutablePath()
         let width = self.bounds.width
         let height = self.bounds.height
-        let startX = random.next() < 0.5 ? 0.17 + 0.22 * random.next() : 0.62 + 0.22 * random.next()
-        let start = CGPoint(x: width * startX, y: -height * 0.035)
-        let end = CGPoint(x: width * (startX * 0.65 + random.next() * 0.31), y: height * (0.74 + 0.25 * random.next()))
+        let startX = 0.05 + 0.90 * random.next()
+        let endX = min(0.97, max(0.03, startX + (random.next() - 0.5) * 0.36))
+        let start = CGPoint(x: width * startX, y: height * (-0.035 + 0.18 * random.next()))
+        let end = CGPoint(x: width * endX, y: height * (0.56 + 0.42 * random.next()))
         self.drawBolt(into: path, from: start, to: end, width: width, random: &random)
+        let (bolt, layer, brightness): (Bolt, CALayer, Double)
+        switch self.lastStrikeLayer {
+        case 0:
+            (bolt, layer, brightness) = (self.distantVeins, self.distantLayer, 0.65)
+        case 1:
+            (bolt, layer, brightness) = (self.veins, self.veinsLayer, 0.78)
+        default:
+            (bolt, layer, brightness) = (self.flash, self.strikeLayer, 0.92)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.flash.setPath(path, in: self.bounds)
-        self.drawVeins(random: &random, variance: 0.16)
+        bolt.setPath(path, in: self.bounds)
         CATransaction.commit()
-        let strength = self.lightningFraction * (self.style == .chatList ? 0.76 : 0.94)
-        self.flicker(layer: self.strikeLayer, strength: strength, duration: 1.05, secondPeak: 0.63)
-        self.flicker(layer: self.veinsLayer, strength: strength * 0.67, duration: 1.52, secondPeak: 0.38)
-        self.flicker(layer: self.distantLayer, strength: strength * 0.46, duration: 1.72, secondPeak: 0.76)
+        let strength = self.lightningFraction * brightness
+        self.flicker(layer: layer, strength: strength, duration: Double.random(in: 0.95 ... 1.16), secondPeak: 0.46)
     }
 
     private func flicker(layer: CALayer, strength: Double, duration: Double, secondPeak: Double) {

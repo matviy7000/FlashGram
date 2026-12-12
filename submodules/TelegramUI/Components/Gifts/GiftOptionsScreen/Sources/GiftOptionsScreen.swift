@@ -29,6 +29,7 @@ import UndoUI
 import EdgeEffect
 import GlassBarButtonComponent
 import AlertComponent
+import GGCore
 
 final class GiftOptionsScreenComponent: Component {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
@@ -356,7 +357,7 @@ final class GiftOptionsScreenComponent: Component {
             self.updateScrolling(interactive: true, transition: self.nextScrollTransition ?? .immediate)
         }
         
-        private func openGift(gift: StarGift, skipDateCheck: Bool = false) {
+        private func openGift(gift: StarGift, skipDateCheck: Bool = false, skipLocalChoice: Bool = false) {
             guard let component = self.component, let environment = self.environment else {
                 return
             }
@@ -371,6 +372,18 @@ final class GiftOptionsScreenComponent: Component {
                     mainController = parentController
                 } else {
                     mainController = controller
+                }
+                if component.peerId == context.account.peerId && !skipLocalChoice && !skipDateCheck,
+                   let addLocal = GGGiftViewHooks.cataloguePreview.handlers.lazy.compactMap({ $0(context, gift, mainController) }).first {
+                    let alert = textAlertController(context: context, title: nil, text: GGStrings.FakeGifts.Menu.catalogueChoice, actions: [
+                        TextAlertAction(type: .defaultAction, title: GGStrings.FakeGifts.Menu.add, action: addLocal),
+                        TextAlertAction(type: .genericAction, title: GGStrings.FakeGifts.Menu.catalogueContinue, action: { [weak self] in
+                            self?.openGift(gift: gift, skipLocalChoice: true)
+                        }),
+                        TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
+                    ], actionLayout: .vertical)
+                    mainController.present(alert, in: .window(.root))
+                    return
                 }
                 if case let .generic(gift) = gift {
                     if !skipDateCheck, let lockedUntilDate = gift.lockedUntilDate, currentTime < lockedUntilDate {

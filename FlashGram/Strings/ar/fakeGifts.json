@@ -30,7 +30,9 @@
   "fakeGifts.list.hidden": "مخفية",
   "fakeGifts.list.pinned": "مثبّتة",
   "fakeGifts.list.title": "الهدايا الوهمية",
-  "fakeGifts.menu.add": "إضافة إلى ملفي الشخصي",
+  "fakeGifts.menu.add": "حفظ معاينة محلية",
+  "fakeGifts.menu.catalogueChoice": "احفظ معاينة على هذا الجهاز أو تابع إلى خيارات هدايا تيليجرام.",
+  "fakeGifts.menu.catalogueContinue": "خيارات تيليجرام",
   "fakeGifts.menu.delete": "حذف الهدية الوهمية",
   "fakeGifts.menu.edit": "تعديل الهدية الوهمية",
   "fakeGifts.menu.enable": "الهدايا الوهمية",
@@ -46,6 +48,6 @@
   "fakeGifts.stars.promptText": "كم نجمة تُعرض. اترك الحقل فارغًا للرصيد الحقيقي",
   "fakeGifts.stars.reset": "إعادة تعيين النجوم المحلية",
   "fakeGifts.stars.title": "نجوم محلية",
-  "fakeGifts.toast.added": "تمت إضافة الهدية إلى ملفك الشخصي",
+  "fakeGifts.toast.added": "حُفظت معاينة الهدية على هذا الجهاز.",
   "fakeGifts.toast.edit": "تعديل"
 }

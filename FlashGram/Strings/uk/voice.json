@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "Переклад · {language}",
   "voice.transcriptTranslation.title": "Переклад розшифрування",
   "voice.transcriptTranslation.translate": "Перекласти на {language}",
-  "voice.transcription.footerWhisper": "Голосові й кружечки розшифровує офлайн багатомовна Whisper, без Premium. Модель завантажується один раз із вашого підтвердження. Мова визначається автоматично; час слів приблизний. Переклад виконується окремо вибраним сервісом перекладу тексту.",
+  "voice.transcription.footerTelegram": "Голосові й відеоповідомлення розшифровує Telegram у межах ліміту вашого акаунта. Переклад виконує окремо вибраний сервіс.",
   "voice.transcription.header": "Розшифрування",
   "voice.transcription.keyword": "текст",
   "voice.transcription.wordBubbles": "Слова-бульбашки",

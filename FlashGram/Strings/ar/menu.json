@@ -1,4 +1,6 @@
 {
+  "menu.subscription.active": "اشتراك Premium نشط بالفعل.",
+  "menu.subscription.inactive": "لا يوجد اشتراك Premium نشط لهذا الحساب.",
   "menu.dashboard.cache": "ذاكرة الوسائط",
   "menu.dashboard.memory": "الذاكرة",
   "menu.dashboard.antiDelete": "منع الحذف",

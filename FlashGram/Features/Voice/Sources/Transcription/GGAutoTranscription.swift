@@ -17,7 +17,7 @@ import GGVoiceTranscription
 /// Account-level, not tied to an open chat: `GGOutgoingHooks.didEnqueue` says in which chats something
 /// was sent, the pending-message manager of that account reports deliveries there. One job at a time,
 /// deduplicated by message id, with limits: up to 5 minutes of audio, not in Low Power Mode, not while the
-/// device is hot. Recognition is always local and never implicitly downloads the Whisper model.
+/// device is hot. Recognition uses Telegram's transcription service.
 final class GGAutoTranscription {
     static let shared = GGAutoTranscription()
 
@@ -244,27 +244,26 @@ final class GGAutoTranscription {
         }
     }
 
-    /// Stores the original-language transcript and timings. Translation only affects the caption.
+    /// Waits for Telegram's final transcript. Translation only affects the caption.
     private static func transcribedText(context: AccountContext, message: Message) -> Signal<String?, NoError> {
         let messageId = message.id
-        let readBack: Signal<String?, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
-        |> map { value -> String? in
+        let readBack: Signal<String?, NoError> = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
+        |> mapToSignal { value -> Signal<String?, NoError> in
             guard let current = value?._asMessage(), GGVoiceTranscription.sameMedia(message, current) else {
-                return nil
+                return .single(nil)
             }
-            for attribute in current.attributes {
-                if let attribute = attribute as? AudioTranscriptionMessageAttribute, !attribute.text.isEmpty, !attribute.isPending {
-                    return attribute.text
-                }
-            }
-            return nil
+            guard let attribute = current.attributes.compactMap({ $0 as? AudioTranscriptionMessageAttribute }).first,
+                  !attribute.isPending else { return .complete() }
+            return .single(attribute.error == nil && !attribute.text.isEmpty ? attribute.text : nil)
         }
+        |> take(1)
+        |> timeout(30, queue: .mainQueue(), alternate: .single(nil))
         return GGVoiceTranscription.transcribe(context: context, message: message)
         |> mapToSignal { outcome -> Signal<String?, NoError> in
             switch outcome {
             case .stored:
                 return readBack
-            case .failed, .modelRequired:
+            case .failed:
                 return .single(nil)
             }
         }

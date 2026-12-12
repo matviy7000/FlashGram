@@ -8,9 +8,8 @@ load("@rules_cc//cc:objc_library.bzl", "objc_library")
 #   GGVoiceDSP           — plain C: the one voice effect graph (voice messages, round videos, calls)
 #                          and the playback equalizer. No Foundation, realtime-safe processing. Linked
 #                          into UniversalMediaPlayer (equalizer in the audio renderers) and GGVoice.
-#   GGVoiceTranscription — offline Whisper for voice messages and round videos, without Premium.
-#                          Confirmed model download, automatic language detection, token timings,
-#                          the word bubbles model, the transcription quote. Used by the bubble nodes.
+#   GGVoiceTranscription — Telegram voice-to-text and saved transcript support.
+#                          Retains support for word timings already stored on this device.
 #   GGVoice              — the feature: menu, preview, voice changer for voice messages / round
 #                          videos / calls, equalizer parameters, auto-transcription, migrations.
 #
@@ -44,29 +43,17 @@ objc_library(
     ],
 )
 
-objc_library(
-    name = "GGWhisperBridge",
-    enable_modules = True,
-    module_name = "GGWhisperBridge",
-    srcs = glob(["Whisper/Sources/**/*.mm"]),
-    hdrs = glob(["Whisper/PublicHeaders/**/*.h"]),
-    includes = ["Whisper/PublicHeaders"],
-    cxxopts = ["-std=c++17", "-O2", "-Werror"],
-    sdk_frameworks = ["Foundation"],
-    deps = ["@gg_whisper_cpp//:whisper"],
-)
-
 swift_library(
     name = "GGVoiceTranscription",
     module_name = "GGVoiceTranscription",
-    srcs = glob([
-        "Transcription/Sources/**/*.swift",
+    srcs = glob(["Transcription/Sources/**/*.swift"], exclude = [
+        "Transcription/Sources/GGSpeechRecognition.swift",
+        "Transcription/Sources/GGWhisper*.swift",
     ]),
     copts = [
         "-warnings-as-errors",
     ],
     deps = [
-        ":GGWhisperBridge",
         "//FlashGram/GGCore:GGCore",
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",

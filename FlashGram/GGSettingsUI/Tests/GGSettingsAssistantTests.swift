@@ -46,6 +46,15 @@ final class GGSettingsAssistantTests: XCTestCase {
         )
     }
 
+    func testFlashThemeCommands() {
+        XCTAssertEqual(
+            GGSettingsAssistantCommand.parse("Перемкни на зворотнього флеша!"),
+            GGSettingsAssistantCommand(subject: "FlashGram style", operation: .set("reverseFlash"))
+        )
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Увімкни FlashGram")?.operation, .set("flash"))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Де ввімкнути зворотній флеш?")?.operation, .find)
+    }
+
     func testOtherLanguagesAndNonCommands() {
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Can you turn on vibration")?.operation, .toggle(true))
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Turn the recording ring off.")?.operation, .toggle(false))

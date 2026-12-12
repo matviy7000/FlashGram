@@ -2518,9 +2518,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
                         
         let blendsExpandedPhoto = GGFlashStormView.isDesignEnabled && presentationData.theme.overallDarkAppearance
-            && self.isAvatarExpanded && !state.isEditing && (self.isSettings || self.isMyProfile)
-        self.updateBottomFade(layer: self.avatarListNode.listContainerNode.layer, mask: self.avatarBottomFade, size: expandedAvatarListSize, distance: 122.0, enabled: blendsExpandedPhoto)
-        self.updateBottomFade(layer: self.backgroundBannerView.layer, mask: self.bannerBottomFade, size: bannerFrame.size, distance: 104.0, enabled: blendsExpandedPhoto)
+            && self.isAvatarExpanded && !state.isEditing
+        self.updateBottomFade(layer: self.avatarListNode.listContainerNode.layer, mask: self.avatarBottomFade, size: expandedAvatarListSize, distance: 148.0, enabled: blendsExpandedPhoto)
+        self.updateBottomFade(layer: self.backgroundBannerView.layer, mask: self.bannerBottomFade, size: bannerFrame.size, distance: 132.0, enabled: blendsExpandedPhoto)
 
         let backgroundCoverSize = self.backgroundCover.update(
             transition: ComponentTransition(transition),

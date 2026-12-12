@@ -1,4 +1,6 @@
 {
+  "menu.subscription.active": "Your Premium subscription is active.",
+  "menu.subscription.inactive": "This account has no active Premium subscription.",
   "menu.dashboard.cache": "Media cache",
   "menu.dashboard.memory": "Memory",
   "menu.dashboard.antiDelete": "Anti-delete",

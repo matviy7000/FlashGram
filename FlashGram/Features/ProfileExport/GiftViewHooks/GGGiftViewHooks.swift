@@ -48,6 +48,7 @@ public struct GGGiftViewMenuContext {
 }
 
 public enum GGGiftViewHooks {
+    public static let cataloguePreview = GGHookPoint<(AccountContext, StarGift, ViewController) -> (() -> Void)?>("giftView.cataloguePreview")
     /// Providers of items appended to the gift's «…» menu (main thread). Asked also while the
     /// screen decides whether to show «…» for a plain gift (`controller == nil`): answer cheaply.
     public static let menuItems = GGHookPoint<(GGGiftViewMenuContext) -> [ContextMenuItem]>("giftView.menuItems")
@@ -58,6 +59,11 @@ public enum GGGiftViewHooks {
 }
 
 private func ggGiftViewMenuContext(context: AccountContext, subject: GiftViewScreen.Subject, controller: ViewController?) -> GGGiftViewMenuContext? {
+    if case let .soldOutGift(gift) = subject {
+        return GGGiftViewMenuContext(context: context, gift: .generic(gift), reference: nil, ownerPeerId: nil,
+                                    fromPeerId: nil, date: 0, text: nil, entities: nil, nameHidden: true,
+                                    savedToProfile: false, pinnedToTop: false, number: nil, controller: controller)
+    }
     guard let arguments = subject.arguments else {
         return nil
     }

@@ -1965,15 +1965,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                     case .stored, .failed:
                         strongSelf.audioTranscriptionState = .expanded
                         strongSelf.requestUpdateLayout(true)
-                    case .modelRequired:
-                        strongSelf.audioTranscriptionState = .collapsed
-                        strongSelf.requestUpdateLayout(true)
-                        GGWhisperModelUI.present(context: item.context, present: { [weak self] controller in
-                            guard let self, let current = self.item,
-                                current.context.account.id == item.context.account.id,
-                                GGVoiceTranscription.sameMedia(item.message, current.message) else { return }
-                            self.item?.controllerInteraction.presentControllerInCurrent(controller, nil)
-                        })
+
                     }
                     strongSelf.updateTranscriptionExpanded?(strongSelf.audioTranscriptionState)
                 }))

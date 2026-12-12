@@ -59,7 +59,7 @@ private func ggSettingsAssistantSetChoice(_ value: String, rowId: String, bindin
         if rowId == "appearance.theme.flashDesign" {
             switch option.value {
             case "reverseFlash":
-                labels += ["зворотний флеш", "зворотній флеш", "обратный флеш", "reverse flash"]
+                labels += ["зворотний флеш", "зворотній флеш", "зворотнього флеша", "зворотного флеша", "обратный флеш", "reverse flash"]
             case "flash":
                 labels += ["флеш", "флэш"]
             case "off":

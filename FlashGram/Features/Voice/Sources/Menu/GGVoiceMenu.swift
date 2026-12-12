@@ -222,16 +222,8 @@ enum GGVoiceMenu {
 
     private static func registerTranscription() {
         let screen = GGMenuScreenID.tab(.mediaVoice)
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGVoiceMenu.transcriptionSection, screen: screen, order: 500, header: { GGStrings.Voice.Transcription.header }, footer: { _ in
-            return GGStrings.Voice.Transcription.footerWhisper
-        }))
-        GGMenuRegistry.register(dynamicRowsIn: GGVoiceMenu.transcriptionSection, { _ in
-            return GGWhisperModel.shared.state |> map { state in
-                return [GGMenuRow(id: "voice.model", section: GGVoiceMenu.transcriptionSection, order: 50, title: { GGStrings.Voice.Model.title }, subtitle: { GGWhisperModelUI.status(state) }, kind: .action({ menu in
-                    GGWhisperModelUI.present(context: menu.context, present: { menu.present($0) })
-                }))]
-            }
-        })
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGVoiceMenu.transcriptionSection, screen: screen, order: 500,
+                                                                header: { GGStrings.Voice.Transcription.header }, footer: { _ in GGStrings.Voice.Transcription.footerTelegram }))
         let autoOn: (GGMenuContext) -> Bool = { _ in
             return GGVoiceSettings.autoTranscribe.value
         }

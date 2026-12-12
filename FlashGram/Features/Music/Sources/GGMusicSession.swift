@@ -112,6 +112,27 @@ final class GGMusicSession {
         if self.playback === playlist, !self.isCurrent(action) { self.detachPlayback() }
     }
 
+    func playLibraryMatch(for serviceTrack: GGMusicTrack) -> Bool {
+        guard serviceTrack.externalURL != nil else { return false }
+        func searchKey(_ text: String) -> String {
+            return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        }
+        let title = searchKey(serviceTrack.title)
+        let performer = searchKey(serviceTrack.performer)
+        guard !title.isEmpty, !performer.isEmpty else { return false }
+        for playlist in self.playlists {
+            if let track = playlist.tracks.first(where: { candidate in
+                candidate.externalURL == nil && searchKey(candidate.title) == title && searchKey(candidate.performer) == performer
+                    && (candidate.duration <= 0 || serviceTrack.duration <= 0 || abs(candidate.duration - serviceTrack.duration) <= 8)
+            }) {
+                self.play(track, in: playlist.id)
+                return true
+            }
+        }
+        return false
+    }
+
     func control(_ action: SharedMediaPlayerControlAction) {
         // Never issue a global command for another account/playlist (including the same
         // account's chat player). Its latest published item must still be this session's.

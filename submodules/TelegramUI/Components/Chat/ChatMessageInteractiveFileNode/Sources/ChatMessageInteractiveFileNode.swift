@@ -502,14 +502,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                     case .stored, .failed:
                         strongSelf.audioTranscriptionState = .expanded
                         strongSelf.requestUpdateLayout(true)
-                    case .modelRequired:
-                        strongSelf.audioTranscriptionState = .collapsed
-                        strongSelf.requestUpdateLayout(true)
-                        GGWhisperModelUI.present(context: context, present: { [weak self] controller in
-                            guard let self, self.context?.account.id == context.account.id,
-                                let current = self.message, GGVoiceTranscription.sameMedia(message, current) else { return }
-                            self.arguments?.controllerInteraction.presentControllerInCurrent(controller, nil)
-                        })
+
                     }
                     strongSelf.updateTranscriptionExpanded?(strongSelf.audioTranscriptionState)
                 }))

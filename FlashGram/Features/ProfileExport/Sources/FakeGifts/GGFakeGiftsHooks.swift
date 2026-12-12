@@ -61,6 +61,20 @@ enum GGFakeGiftsHooks {
         GGGiftViewHooks.isLocalGift.register({ menuContext in
             return GGFakeGiftsStore.localId(of: menuContext.reference, accountPeerId: menuContext.context.account.peerId) != nil
         })
+        GGGiftViewHooks.cataloguePreview.register({ context, gift, controller in
+            return { [weak controller] in
+                let peerId = context.account.peerId
+                GGFakeGiftsStore.shared.add(accountPeerId: peerId, gift: gift, fromPeer: nil, nameHidden: true,
+                                            date: Int32(Date().timeIntervalSince1970), text: nil, entities: nil, number: nil) { localId in
+                    guard let localId else { return }
+                    GGFakeGiftsSettings.isEnabled.set(true)
+                    ggPEPresentToast(context: context, from: controller, text: GGStrings.FakeGifts.Toast.added,
+                                     actionTitle: GGStrings.FakeGifts.Toast.edit, action: {
+                        ggOpenFakeGiftEditor(context: context, localId: localId, from: controller)
+                    })
+                }
+            }
+        })
 
         GGFakeGiftsPendingPoints.register()
     }

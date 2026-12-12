@@ -20,6 +20,7 @@ import WalletContext
 import UndoUI
 import PeerNameColorScreen
 import SettingsModel
+import GGCore
 
 /// Where a Settings row (or one of its actions) goes: today's `PeerInfoSettingsSection` (`PeerInfoScreen.swift`), for
 /// the Settings tab.
@@ -67,6 +68,13 @@ enum SettingsDestination {
 /// v2 controller; its cites are that file's). Each keeps today's push style (Q §4.11): a "trim push" replaces what is
 /// above the tab (on iPad, without the animation for a page), a plain push stacks.
 extension SettingsScreen {
+    private func showSubscriptionStatus(title: String) {
+        let text = self.context.isPremium ? GGStrings.Menu.Subscription.active : GGStrings.Menu.Subscription.inactive
+        let alert = textAlertController(context: self.context, title: title, text: text,
+                                        actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})])
+        self.present(alert, in: .window(.root))
+    }
+
     private var presentationData: PresentationData {
         return self.context.sharedContext.currentPresentationData.with { $0 }
     }
@@ -213,7 +221,7 @@ extension SettingsScreen {
         case .language:
             self.trimPush(LocalizationListController(context: context))
         case .premium:
-            self.push(context.sharedContext.makePremiumIntroController(context: context, source: .settings, forceDark: false, dismissed: nil))
+            self.showSubscriptionStatus(title: self.presentationData.strings.Settings_Premium)
         case .premiumGift:
             guard !self.presentAccountFrozenInfoIfNeeded() else {
                 return
@@ -297,10 +305,7 @@ extension SettingsScreen {
         case .powerSaving:
             self.trimPush(energySavingSettingsScreen(context: context))
         case .businessSetup:
-            guard !self.presentAccountFrozenInfoIfNeeded() else {
-                return
-            }
-            self.trimPush(context.sharedContext.makeBusinessSetupScreen(context: context))
+            self.showSubscriptionStatus(title: self.presentationData.strings.Settings_Business)
         case .premiumManagement:
             let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
             let url = premiumConfiguration.subscriptionManagementUrl

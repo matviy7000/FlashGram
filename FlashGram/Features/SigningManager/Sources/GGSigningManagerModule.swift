@@ -18,7 +18,7 @@ public enum GGSigningManagerModule {
         GGMenuRegistry.register(GGMenuRow(
             id: "signingManager.menu", section: section, order: 100,
             title: { GGStrings.SigningManager.title }, subtitle: { GGStrings.SigningManager.subtitle },
-            icon: .system("signature"), kind: .action { context in
+            icon: .category(symbol: "diamond.fill", fill: 0x088b84), kind: .action { context in
                 Task { @MainActor in context.presentNative(self.makeController(dark: context.presentationData.theme.overallDarkAppearance)) }
             },
             searchKeywords: { ["IPA", "SideStore", "Apple Developer", "signing"] }

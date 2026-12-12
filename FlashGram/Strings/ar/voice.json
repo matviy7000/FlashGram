@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "الترجمة · {language}",
   "voice.transcriptTranslation.title": "ترجمة التفريغ",
   "voice.transcriptTranslation.translate": "ترجمة إلى {language}",
-  "voice.transcription.footerWhisper": "تُحوّل الرسائل الصوتية ورسائل الفيديو إلى نص باستخدام Whisper متعدد اللغات دون اتصال ودون Premium. يُنزّل النموذج مرة واحدة بعد تأكيدك. تُكتشف اللغة تلقائيًا وتوقيت الكلمات تقريبي. الترجمة منفصلة وتستخدم خدمة ترجمة النص المحددة.",
+  "voice.transcription.footerTelegram": "يحوّل تيليجرام الرسائل الصوتية ورسائل الفيديو إلى نص ضمن الحد المتاح لحسابك. تُستخدم خدمة الترجمة المحددة بشكل منفصل.",
   "voice.transcription.header": "التحويل إلى نص",
   "voice.transcription.keyword": "نص",
   "voice.transcription.wordBubbles": "فقاعات الكلمات",
