@@ -1743,7 +1743,13 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             // GHOST: room for a feature's mark (GGInputPanelHooks.sendButtonSlotWidth), only while the text row has the
             // send button. One line or past one line is decided on the text without the room, so a layout never flips
             // back: text that wraps only because of the room keeps it before the send button until it wraps without it.
-            let ggSlotWidth = (interfaceState.inputTextPanelState.mediaRecordingState == nil && !self.extendedSearchLayout && self.rightSlowModeInset.isZero && !richTextInputNode.inputContentIsEmpty) ? GGInputPanelHooks.sendButtonSlotWidth(panel: self, context: self.context) : 0.0
+            // The agent composer lays out its action buttons in its own row.
+            let ggCanReserveSlot = !self.isAgentLayout
+                && interfaceState.inputTextPanelState.mediaRecordingState == nil
+                && !self.extendedSearchLayout
+                && self.rightSlowModeInset.isZero
+                && !richTextInputNode.inputContentIsEmpty
+            let ggSlotWidth = ggCanReserveSlot ? GGInputPanelHooks.sendButtonSlotWidth(panel: self, context: self.context) : 0.0
             if ggSlotWidth > 0.0 {
                 let ggIsOneLine = measuredHeight < calclulateTextFieldMinHeight(interfaceState, metrics: metrics) + chatTextInputBaseFontSize(for: interfaceState.fontSize) * 0.6
                 // The article-editor button shows on a field at least 70 pt high (see `expandButton` below).
@@ -3906,6 +3912,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else if hasSlowmodeButton {
         } else if inputHasText || hasMediaDraft || hasForward || isEditingMedia {
             nextButtonTopRight.x -= sendActionButtonsSize.width
+            if inputHasActualText, case .beforeSendButton = ggSendSlot.mode {
+                nextButtonTopRight.x -= ggSendSlot.width
+            }
         }
         // Dictation's stop button stands where the field's last accessory button (32 pt wide) puts its glyph.
         let dictationAccessoryFrame = CGRect(x: nextButtonTopRight.x - 33.0, y: nextButtonTopRight.y, width: 34.0, height: minimalInputHeight)
@@ -4686,10 +4695,52 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             overscrollIsland.updateAnchor(container: container, anchorFrame: anchorFrame)
         }
 
-        if isAgentLayout && !isAgentCollapsed {
-            return contentHeight + self.agentContainerExtraBottomInset
+        let panelContentHeight = contentHeight + (isAgentLayout && !isAgentCollapsed ? self.agentContainerExtraBottomInset : 0.0)
+        GGInputPanelHooks.notifyDidLayout(
+            panel: self,
+            context: self.context,
+            width: width,
+            height: panelContentHeight,
+            transition: transition,
+            slot: self.ggResolvedSendSlot(ggSendSlot, inputHasText: inputHasActualText)
+        )
+        GGInputPanelHooks.applyReturnKeyType(self.richTextInputNode?.inputView, context: self.context)
+        self.ggBottomAccessoryHeight = ggInputBarBottomAccessoryHeight(GGInputBarAccessoryRequest(
+            hostView: self.view,
+            contentFrame: CGRect(x: leftInset, y: 0.0, width: max(0.0, width - leftInset - rightInset), height: panelContentHeight),
+            isFocused: self.isFocused && !displayBotStartButton,
+            theme: interfaceState.theme,
+            transition: transition,
+            allowsQuoteAndSpoiler: interfaceState.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat
+        ))
+        return panelContentHeight + self.ggBottomAccessoryHeight + ggGeometry.bottomOffset
+    }
+
+    private func ggResolvedSendSlot(_ slot: (width: CGFloat, mode: GGSendSlotMode), inputHasText: Bool) -> GGInputPanelSlot {
+        guard inputHasText, slot.width > 0.0 else {
+            return .none
         }
-        return contentHeight
+        let textArea = self.textInputNodeClippingContainer.superview?.convert(self.textInputNodeClippingContainer.frame, to: self.view) ?? self.textInputNodeClippingContainer.frame
+        switch slot.mode {
+        case .none:
+            return .none
+        case .beforeSendButton:
+            // From glyph to glyph: the accessory icon sits 4 pt inside its button, the send circle 3 pt.
+            let sendFrame = self.sendActionButtons.view.convert(self.sendActionButtons.view.bounds, to: self.view)
+            var left = sendFrame.minX - 4.0 - slot.width
+            if let button = self.accessoryItemButtons.last?.1, let superview = button.superview {
+                left = superview.convert(button.frame, to: self.view).maxX - 4.0
+            }
+            return .beforeSendButton(CGRect(x: left, y: sendFrame.minY, width: max(0.0, sendFrame.minX + 3.0 - left), height: sendFrame.height))
+        case .beforeCornerButton:
+            if let expandButton = self.expandButton, expandButton.button.alpha > 0.0, let superview = expandButton.icon.superview {
+                let iconFrame = superview.convert(expandButton.icon.frame, to: self.view)
+                return .beforeCornerButton(CGRect(x: iconFrame.minX - 8.0 - slot.width, y: iconFrame.midY - 20.0, width: slot.width + 8.0, height: 40.0))
+            }
+            return .textCorner(textArea)
+        case .textCorner:
+            return .textCorner(textArea)
+        }
     }
     
     private func overscrollIslandAnchor() -> (container: UIView, anchorFrame: CGRect) {

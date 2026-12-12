@@ -27,8 +27,6 @@ import ChatMessageLocalTranscription
 import ChatInputDictationEngine
 import TextSelectionNode
 import AudioTranscriptionPendingIndicatorComponent
-import UndoUI
-import TelegramNotices
 import ChatControllerInteraction
 import ChatMessageDateAndStatusNode
 import ChatHistoryEntry
@@ -267,7 +265,6 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     var ggWordBubblesNode: GGVoiceWordBubblesNode?
     private var ggPendingWordSeek: (timestamp: Double, requestedAt: Double)?
     
-    private var hapticFeedback: HapticFeedback?
     
     override public init() {
         self.titleNode = TextNode()
@@ -451,52 +448,6 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         }
     }
     
-    /// Whether the server's transcription may be used now: Premium and group boosts always; without them the free
-    /// trial, else nothing. When it may not, this shows why (the cooldown note, or the Premium offer) and answers false.
-    private func serverTranscriptionAllowed() -> Bool {
-        guard self.arguments != nil, let context = self.context else {
-            return false
-        }
-        if arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
-            return true
-        }
-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        let premiumConfiguration = PremiumConfiguration.with(appConfiguration: arguments.context.currentAppConfiguration.with { $0 })
-        if premiumConfiguration.audioTransciptionTrialCount > 0 {
-            if !arguments.associatedData.isPremium {
-                if self.presentAudioTranscriptionTooltip(finished: false) {
-                    return false
-                }
-            }
-        } else {
-            guard arguments.associatedData.isPremium else {
-                if self.hapticFeedback == nil {
-                    self.hapticFeedback = HapticFeedback()
-                }
-                self.hapticFeedback?.impact(.medium)
-                
-                let tipController = UndoOverlayController(presentationData: presentationData, content: .universal(animation: "anim_voiceToText", scale: 0.065, colors: [:], title: nil, text: presentationData.strings.Message_AudioTranscription_SubscribeToPremium, customUndoText: presentationData.strings.Message_AudioTranscription_SubscribeToPremiumAction, timeout: nil), elevatedLayout: false, position: .top, animateInAsReplacement: false, action: { action in
-                    if case .undo = action {
-                        var replaceImpl: ((ViewController) -> Void)?
-                        let controller = context.sharedContext.makePremiumDemoController(context: context, subject: .voiceToText, forceDark: false, action: {
-                            let controller = context.sharedContext.makePremiumIntroController(context: context, source: .settings, forceDark: false, dismissed: nil)
-                            replaceImpl?(controller)
-                        }, dismissed: nil)
-                        replaceImpl = { [weak controller] c in
-                            controller?.replace(with: c)
-                        }
-                        arguments.controllerInteraction.navigationController()?.pushViewController(controller, animated: true)
-                        
-                        let _ = ApplicationSpecificNotice.incrementAudioTranscriptionSuggestion(accountManager: context.sharedContext.accountManager).startStandalone()
-                    }
-                    return false })
-                arguments.controllerInteraction.presentControllerInCurrent(tipController, nil)
-                return false
-            }
-        }
-        return true
-    }
-
     private func transcribe() {
         guard self.arguments != nil, let context = self.context, let message = self.message else {
             return

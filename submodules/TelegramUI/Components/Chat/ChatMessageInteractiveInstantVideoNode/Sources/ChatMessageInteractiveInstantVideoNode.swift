@@ -16,8 +16,6 @@ import FileMediaResourceStatus
 import HierarchyTrackingLayer
 import ComponentFlow
 import AudioTranscriptionButtonComponent
-import UndoUI
-import TelegramNotices
 import Markdown
 import TextFormat
 import ChatMessageForwardInfoNode
@@ -178,7 +176,6 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
     }
     private var isWaitingForCollapse: Bool = false
     
-    private var hapticFeedback: HapticFeedback?
     
     public var requestUpdateLayout: (Bool) -> Void = { _ in }
     
@@ -1894,53 +1891,6 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
         }
     }
     
-    /// Whether the server's transcription may be used now: Premium and group boosts always; without them the free
-    /// trial, else nothing. When it may not, this shows why (the cooldown note, or the Premium offer) and answers false.
-    private func serverTranscriptionAllowed() -> Bool {
-        guard let item = self.item else {
-            return false
-        }
-        if item.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
-            return true
-        }
-        let presentationData = item.context.sharedContext.currentPresentationData.with { $0 }
-        let premiumConfiguration = PremiumConfiguration.with(appConfiguration: item.context.currentAppConfiguration.with { $0 })
-        if premiumConfiguration.audioTransciptionTrialCount > 0 {
-            if !item.associatedData.isPremium {
-                if self.presentAudioTranscriptionTooltip(finished: false) {
-                    return false
-                }
-            }
-        } else {
-            guard item.associatedData.isPremium else {
-                if self.hapticFeedback == nil {
-                    self.hapticFeedback = HapticFeedback()
-                }
-                self.hapticFeedback?.impact(.medium)
-                
-                let tipController = UndoOverlayController(presentationData: presentationData, content: .universal(animation: "anim_voiceToText", scale: 0.065, colors: [:], title: nil, text: presentationData.strings.Message_AudioTranscription_SubscribeToPremium, customUndoText: presentationData.strings.Message_AudioTranscription_SubscribeToPremiumAction, timeout: nil), elevatedLayout: false, position: .top, animateInAsReplacement: false, action: { action in
-                    if case .undo = action {
-                        let context = item.context
-                        var replaceImpl: ((ViewController) -> Void)?
-                        let controller = context.sharedContext.makePremiumDemoController(context: context, subject: .voiceToText, forceDark: false, action: {
-                            let controller = context.sharedContext.makePremiumIntroController(context: context, source: .settings, forceDark: false, dismissed: nil)
-                            replaceImpl?(controller)
-                        }, dismissed: nil)
-                        replaceImpl = { [weak controller] c in
-                            controller?.replace(with: c)
-                        }
-                        item.controllerInteraction.navigationController()?.pushViewController(controller, animated: true)
-                        
-                        let _ = ApplicationSpecificNotice.incrementAudioTranscriptionSuggestion(accountManager: item.context.sharedContext.accountManager).startStandalone()
-                    }
-                    return false })
-                item.controllerInteraction.presentControllerInCurrent(tipController, nil)
-                return false
-            }
-        }
-        return true
-    }
-
     private func cancelTranscription(updateLayout: Bool) {
         self.transcribeRequest?.finish()
         self.transcribeRequest = nil
