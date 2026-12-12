@@ -17,9 +17,9 @@ public enum GGFlashThemeVariant: String, Codable, Equatable, CaseIterable {
         case .off:
             return nil
         case .flash:
-            return GGFlashPalette(surface: 0x190a0e, raised: 0x291016, pressed: 0x43151e,
-                                  incoming: 0x21090d, outgoing: 0x370c15, accent: 0xff6873,
-                                  border: 0xbf3043, action: 0xb51b3e, check: 0xffbc53)
+            return GGFlashPalette(surface: 0x1d0807, raised: 0x2b0d0a, pressed: 0x441311,
+                                  incoming: 0x220a08, outgoing: 0x330d0a, accent: 0xf33b34,
+                                  border: 0xb92b24, action: 0xae1c19, check: 0xffbd54)
         case .reverseFlash:
             return GGFlashPalette(surface: 0x191207, raised: 0x2a1c0d, pressed: 0x49310f,
                                   incoming: 0x211805, outgoing: 0x322009, accent: 0xffc33c,

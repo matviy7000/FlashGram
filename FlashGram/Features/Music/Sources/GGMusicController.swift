@@ -32,6 +32,7 @@ private struct GGMusicSection: Equatable {
 /// UIKit is hosted in Telegram's navigation/layout machinery. Lists never start downloads;
 /// every download path ends in a separate confirmation for the explicitly selected tracks.
 class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
+    private static let searchHeight: CGFloat = 52
     let session: GGMusicSession
     private let table: UITableView
     private let storm = GGFlashStormView(style: .settings)
@@ -84,7 +85,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.subscriptions.add((combineLatest(session.context.sharedContext.presentationData, GGLocalization.shared.languageCodeSignal)
         |> deliverOnMainQueue).start(next: { [weak self] data, _ in
             guard let self else { return }
-            self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)
+            self.updateNavigationAppearance(data)
             self.refresh()
         }))
         self.subscriptions.add((GGAppearanceSnapshot.signal |> deliverOnMainQueue).start(next: { [weak self] _ in
@@ -106,6 +107,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.table.keyboardDismissMode = .onDrag
         self.table.contentInsetAdjustmentBehavior = .never
         self.table.sectionHeaderTopPadding = 0
+        if !self.isFullPlayer {
+            self.table.contentInset.top = Self.searchHeight
+            self.table.verticalScrollIndicatorInsets.top = Self.searchHeight
+            self.table.contentOffset.y = -Self.searchHeight
+        }
         self.table.register(GGMusicPlaylistGridCell.self, forCellReuseIdentifier: "grid")
         self.table.register(GGMusicPlaylistHeroCell.self, forCellReuseIdentifier: "hero")
         self.table.register(GGMusicTrackCell.self, forCellReuseIdentifier: "track-artwork")
@@ -151,11 +157,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         for index in [3, 0, 1, 2, 4] {
             self.controls.addArrangedSubview(self.buttons[index])
         }
-        self.storm.alpha = 0.20
         self.displayNode.view.addSubview(self.storm)
         self.displayNode.view.layer.addSublayer(self.headerGlow)
-        self.displayNode.view.addSubview(self.search)
         self.displayNode.view.addSubview(self.table)
+        self.displayNode.view.addSubview(self.search)
         self.displayNode.view.addSubview(self.panel)
         if let artwork = self.playerArtwork {
             self.displayNode.view.addSubview(artwork)
@@ -211,8 +216,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.displayNode.backgroundColor = (self.usesLibraryLayout || self.isFullPlayer) && dark ? .black : data.theme.list.blocksBackgroundColor
         let appearance = GGAppearanceSnapshot.current
         let style = GGMusicAppearance.current
-        let variant = style.flashVariant
-        let showsStorm = variant != .off && data.theme.overallDarkAppearance
+        let variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
+        let showsStorm = variant != .off && dark
+        self.storm.alpha = self.isFullPlayer ? 0.36 : self.hasPlayerHeaderGlow ? 0.49 : 0.80
         self.storm.configure(active: self.isVisible && showsStorm, animate: appearance.flashAnimations,
                              variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
                              showsCity: appearance.showsStormCity)
@@ -220,24 +226,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.headerGlow.isHidden = !dark || !self.hasPlayerHeaderGlow
-        self.headerGlow.colors = [accent.withAlphaComponent(showsStorm ? 0.19 : 0.09).cgColor, UIColor.clear.cgColor]
+        self.headerGlow.colors = [style.playerBackground(dark: dark).withAlphaComponent(showsStorm ? 0.78 : 0.57).cgColor, UIColor.clear.cgColor]
         CATransaction.commit()
         self.table.backgroundColor = .clear
         self.table.separatorColor = data.theme.list.itemBlocksSeparatorColor
         self.table.tintColor = accent
-        self.search.tintColor = accent
+        self.search.tintColor = dark ? .white : accent
         self.search.placeholder = GGStrings.Music.search
         if self.usesLibraryLayout {
             let field = self.search.searchTextField
-            field.backgroundColor = data.theme.overallDarkAppearance ? UIColor(white: 1, alpha: 0.12) : data.theme.list.itemBlocksBackgroundColor
+            field.backgroundColor = dark ? style.playerBackground(dark: true).withAlphaComponent(0.82) : data.theme.list.itemBlocksBackgroundColor
             field.textColor = data.theme.list.itemPrimaryTextColor
+            field.attributedPlaceholder = NSAttributedString(string: GGStrings.Music.search, attributes: [.foregroundColor: data.theme.list.itemSecondaryTextColor])
             field.layer.cornerRadius = 17
             field.clipsToBounds = true
         }
-        self.panel.backgroundColor = style.playerBackground(dark: data.theme.overallDarkAppearance)
+        self.panel.backgroundColor = self.isFullPlayer && dark ? UIColor(white: 0.015, alpha: 0.62) : style.playerBackground(dark: dark)
         self.panel.layer.cornerRadius = style.playerCornerRadius
         self.panel.layer.cornerCurve = .continuous
-        self.panel.layer.borderWidth = 1.0 / UIScreen.main.scale
+        self.panel.layer.borderWidth = self.isFullPlayer ? 0 : 1.0 / UIScreen.main.scale
         self.panel.layer.borderColor = accent.withAlphaComponent(self.isFullPlayer ? 0.28 : 0.17).cgColor
         self.panel.tintColor = accent
         self.playDisc.backgroundColor = dark ? .white : UIColor(rgb: 0x171217)
@@ -254,6 +261,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.equalizerButton.accessibilityLabel = GGStrings.Voice.Eq.header
         let sections = self.makeSections()
         if self.sections != sections || self.appliedTheme !== data.theme || self.appliedStyle != style {
+            if self.appliedTheme !== data.theme || self.appliedStyle != style {
+                self.updateNavigationAppearance(data)
+            }
             self.sections = sections
             self.appliedTheme = data.theme
             self.appliedStyle = style
@@ -261,6 +271,21 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         self.updatePlayer()
         if let layout = self.layout { self.layoutContent(layout) }
+    }
+
+    private func updateNavigationAppearance(_ data: PresentationData) {
+        let base = NavigationBarPresentationData(presentationData: data, hideBackground: true, hideBadge: true)
+        let variant = GGAppearanceSnapshot.current.flashVariant
+        guard base.theme.overallDarkAppearance, let palette = variant.palette ?? GGMusicAppearance.current.flashVariant.palette else {
+            self.setNavigationBarPresentationData(base, animated: false)
+            return
+        }
+        let theme = NavigationBarTheme(overallDarkAppearance: true, buttonColor: .white, disabledButtonColor: UIColor.white.withAlphaComponent(0.45),
+                                       primaryTextColor: .white, badgeBackgroundColor: .clear, badgeTextColor: .clear, edgeEffectColor: .clear,
+                                       accentButtonColor: UIColor(rgb: palette.action), accentDisabledButtonColor: base.theme.accentDisabledButtonColor,
+                                       accentForegroundColor: .white, glassStyle: base.theme.glassStyle,
+                                       glassTintColor: UIColor(rgb: palette.raised, alpha: 0.63))
+        self.setNavigationBarPresentationData(NavigationBarPresentationData(theme: theme, strings: base.strings), animated: false)
     }
 
     private var showsPlayer: Bool {
@@ -458,10 +483,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         let bottom = max(layout.insets(options: [.input]).bottom, layout.intrinsicInsets.bottom)
         let panelHeight: CGFloat = self.showsPlayer ? (self.isFullPlayer ? 232.0 : 148.0) : 0.0
         let panelWidth = max(0, width - 16)
-        self.search.frame = CGRect(x: left, y: top, width: width, height: 52)
+        self.search.frame = CGRect(x: left + 6, y: top, width: max(0, width - 12), height: Self.searchHeight)
         self.panel.isHidden = !self.showsPlayer
-        self.panel.frame = CGRect(x: left + 8, y: max(top + 52, layout.size.height - bottom - panelHeight - 8), width: panelWidth, height: panelHeight)
-        self.table.frame = CGRect(x: left, y: top + 52, width: width, height: max(0, self.panel.frame.minY - top - 52))
+        let contentTop = top + (self.isFullPlayer ? 0 : Self.searchHeight)
+        self.panel.frame = CGRect(x: left + 8, y: max(contentTop, layout.size.height - bottom - panelHeight - 8), width: panelWidth, height: panelHeight)
+        self.table.frame = CGRect(x: left, y: top, width: width, height: max(0, self.panel.frame.minY - top))
         let titleLeft: CGFloat = self.isFullPlayer ? 16 : 60
         self.playerTitle.frame = CGRect(x: titleLeft, y: 8, width: max(0, panelWidth - titleLeft - 52), height: 44)
         self.playerArtist.frame = CGRect(x: titleLeft, y: 51, width: max(0, panelWidth - 68), height: 22)
@@ -500,6 +526,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return self.sections[section].rows.count }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return self.sections[section].title }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { return self.sections[section].footer }
+    func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        guard let footer = view as? UITableViewHeaderFooterView else { return }
+        let colors = self.session.context.sharedContext.currentPresentationData.with { $0.theme.list }
+        var content = footer.defaultContentConfiguration()
+        content.text = self.sections[section].footer
+        content.textProperties.color = colors.itemSecondaryTextColor
+        footer.contentConfiguration = content
+    }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = self.sections[indexPath.section].rows[indexPath.row]
         if let styled = self.libraryCell(tableView, row: row, at: indexPath) { return styled }
@@ -522,7 +556,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         switch row {
         case let .action(_, title, enabled):
             cell.textLabel?.text = title
-            cell.textLabel?.textColor = enabled ? self.musicAccent : data.theme.list.itemSecondaryTextColor
+            cell.textLabel?.textColor = enabled ? data.theme.list.itemPrimaryTextColor : data.theme.list.itemDisabledTextColor
             if !enabled { cell.accessibilityTraits.insert(.notEnabled) }
         case let .playlist(playlist):
             cell.textLabel?.text = playlist.title
@@ -563,7 +597,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         case let .playlistHero(playlist, canDownload):
             let cell = table.dequeueReusableCell(withIdentifier: "hero", for: index) as! GGMusicPlaylistHeroCell
             let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
-            let controlSurface = GGMusicAppearance.current.playerBackground(dark: dark)
+            let controlSurface = dark ? UIColor(white: 0.13, alpha: 0.92) : GGMusicAppearance.current.playerBackground(dark: false)
             cell.cover.display(playlist.tracks, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
             cell.name.text = playlist.title
             cell.name.textColor = colors.itemPrimaryTextColor
@@ -581,7 +615,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                 button.accessibilityLabel = label
                 button.isEnabled = enabled
                 button.backgroundColor = action == "play" ? colors.itemPrimaryTextColor : controlSurface
-                button.tintColor = action == "play" ? colors.plainBackgroundColor : accent
+                button.tintColor = action == "play" ? (dark ? .black : .white) : dark ? .white : accent
                 button.alpha = enabled ? 1 : 0.45
                 button.addAction(UIAction(identifier: .init(action)) { [weak self] _ in self?.playlistControl(action) }, for: .touchUpInside)
             }
@@ -876,18 +910,20 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         super.refresh()
         self.tabBarItem.title = GGStrings.Music.title
         self.navigationItem.leftBarButtonItem?.accessibilityLabel = GGStrings.Music.create
-        self.navigationItem.leftBarButtonItem?.tintColor = self.musicAccent
-        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = self.musicAccent }
-        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.search
-        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.appearance
+        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+        let tint: UIColor = dark ? .white : self.musicAccent
+        self.navigationItem.leftBarButtonItem?.tintColor = tint
+        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = tint }
+        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.appearance
+        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.search
     }
 
     override func loadDisplayNode() {
         super.loadDisplayNode()
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(self.createPressed))
         self.navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: self, action: #selector(self.searchPressed)),
-            UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(self.settingsPressed))
+            UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(self.settingsPressed)),
+            UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: self, action: #selector(self.searchPressed))
         ]
         self.refresh()
     }
@@ -981,18 +1017,20 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     override func loadDisplayNode() {
         super.loadDisplayNode()
         self.navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(image: UIImage(systemName: "arrow.down.circle.fill"), style: .plain, target: self, action: #selector(self.downloadPressed)),
-            UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle.fill"), style: .plain, target: self, action: #selector(self.optionsPressed))
+            UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle.fill"), style: .plain, target: self, action: #selector(self.optionsPressed)),
+            UIBarButtonItem(image: UIImage(systemName: "arrow.down.circle.fill"), style: .plain, target: self, action: #selector(self.downloadPressed))
         ]
         self.refresh()
     }
 
     override func refresh() {
         super.refresh()
-        self.navigationItem.rightBarButtonItems?.first?.isEnabled = self.playlist.map(self.canDownload) ?? false
-        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = self.musicAccent }
-        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.downloadSelected
-        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.actions
+        self.navigationItem.rightBarButtonItems?.last?.isEnabled = self.playlist.map(self.canDownload) ?? false
+        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+        let tint: UIColor = dark ? .white : self.musicAccent
+        self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = tint }
+        self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.actions
+        self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.downloadSelected
     }
 
     fileprivate override func makeSections() -> [GGMusicSection] {

@@ -313,7 +313,6 @@ final class CallListControllerNode: ASDisplayNode {
         
         self.view.addSubview(self.edgeEffectView)
         self.flashStormView.isHidden = true
-        self.flashStormView.alpha = 0.20
         self.view.insertSubview(self.flashStormView, at: 0)
                 
         self.updateBackground()
@@ -986,7 +985,10 @@ final class CallListControllerNode: ASDisplayNode {
             showsStorm = false
         }
         self.backgroundColor = background
-        self.listNode.backgroundColor = showsStorm ? .clear : background
+        let listBackground = showsStorm ? UIColor.clear : background
+        self.listNode.backgroundColor = listBackground
+        self.leftOverlayNode.backgroundColor = listBackground
+        self.rightOverlayNode.backgroundColor = listBackground
         self.flashStormView.configure(active: showsStorm, animate: showsStorm && GGFlashStormView.isAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled, isDark: theme.overallDarkAppearance)
     }
 

@@ -911,6 +911,9 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     }
 
     private static func listBackgroundColor(theme: PresentationTheme, inlineTransition: CGFloat? = nil) -> UIColor {
+        if theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled {
+            return .clear
+        }
         let backgroundColor = theme.chatList.backgroundColor
         if let inlineTransition {
             return backgroundColor.mixedWith(theme.chatList.pinnedItemBackgroundColor, alpha: inlineTransition)
@@ -1399,6 +1402,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.backgroundColor = presentationData.theme.chatList.backgroundColor
         
         self.addSubnode(self.mainContainerNode)
+        self.view.insertSubview(self.flashStormView, at: 0)
         
         self.mainContainerNode.contentOffsetChanged = { [weak self] offset, listView in
             self?.contentOffsetChanged(offset: offset, listView: listView, isPrimary: true)
@@ -1607,6 +1611,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.mainContainerNode.updatePresentationData(presentationData)
         self.inlineStackContainerNode?.updatePresentationData(presentationData)
         self.searchDisplayController?.updatePresentationData(presentationData)
+        self.updateFlashStorm()
     }
     
     private func updateFlashStorm() {
@@ -1958,7 +1963,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 searchAccessoryHeight: searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight,
                 // The chat side list's header fades into the list's own background, whatever row is first (a pinned
                 // row's tint would colour the header).
-                edgeEffectColor: (self.controller?.isSideList ?? false) ? self.presentationData.theme.chatList.backgroundColor : nil,
+                edgeEffectColor: self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && self.isSearchDisplayControllerActive == nil
+                    ? self.presentationData.theme.chatList.backgroundColor.withAlphaComponent(0.48)
+                    : ((self.controller?.isSideList ?? false) ? self.presentationData.theme.chatList.backgroundColor : nil),
                 activateSearch: { [weak self] searchContentNode in
                     guard let self, let controller = self.controller else {
                         return

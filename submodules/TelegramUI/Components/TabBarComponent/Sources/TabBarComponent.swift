@@ -1116,7 +1116,16 @@ public final class TabBarComponent: Component {
                 lensSelectionFrame = CGRect(x: 0.0, y: 0.0, width: 48.0, height: 48.0)
             }
             
-            self.liquidLensView.update(size: lensSize, cornerRadius: component.axis == .vertical ? lensSize.width * 0.5 : nil, selectionOrigin: lensSelectionFrame.origin, selectionSize: lensSelectionFrame.size, inset: 4.0, isDark: component.theme.overallDarkAppearance, isLifted: self.selectionGestureState != nil && component.isLiftedStateEnabled, isCollapsed: isLensCollapsed, transition: transition)
+            let flashPalette = component.theme.overallDarkAppearance && !isLensCollapsed ? GGFlashStormView.currentVariant.palette : nil
+            let backgroundTint = flashPalette.map {
+                GlassBackgroundView.TintColor(kind: .custom(style: .default, color: UIColor(rgb: $0.raised, alpha: 0.88)))
+            }
+            self.liquidLensView.update(size: lensSize, cornerRadius: component.axis == .vertical ? lensSize.width * 0.5 : nil,
+                                       selectionOrigin: lensSelectionFrame.origin, selectionSize: lensSelectionFrame.size, inset: 4.0,
+                                       isDark: component.theme.overallDarkAppearance, isLifted: self.selectionGestureState != nil && component.isLiftedStateEnabled,
+                                       isCollapsed: isLensCollapsed, backgroundTint: backgroundTint,
+                                       selectionFill: flashPalette.map { UIColor(rgb: $0.surface).mixedWith(.black, alpha: 0.6).withAlphaComponent(0.90) },
+                                       transition: transition)
 
             var size = tabsSize
 
@@ -1174,19 +1183,18 @@ public final class TabBarComponent: Component {
             transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: size))
             self.backgroundContainer.update(size: size, isDark: component.theme.overallDarkAppearance, transition: transition)
 
-            let showsFlashOutline = component.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && !isLensCollapsed
-            self.flashGlow.isHidden = !showsFlashOutline
-            self.flashOutline.isHidden = !showsFlashOutline
-            if showsFlashOutline {
+            self.flashGlow.isHidden = flashPalette == nil
+            self.flashOutline.isHidden = flashPalette == nil
+            if let flashPalette {
                 let radius = min(tabsFrame.width, tabsFrame.height) * 0.5
-                let outline = UIColor(rgb: GGFlashStormView.isReverseFlash ? 0xb99b23 : 0xc23444)
+                let outline = UIColor(rgb: flashPalette.border)
                 transition.setFrame(view: self.flashGlow, frame: tabsFrame)
                 transition.setFrame(view: self.flashOutline, frame: tabsFrame)
                 self.flashOutline.layer.cornerRadius = radius
                 self.flashOutline.layer.borderWidth = 1
                 self.flashOutline.layer.borderColor = outline.withAlphaComponent(0.75).cgColor
-                self.flashGlow.layer.shadowColor = UIColor(rgb: 0xd32b37).cgColor
-                self.flashGlow.layer.shadowOpacity = 0.42
+                self.flashGlow.layer.shadowColor = UIColor(rgb: 0xc11f17).cgColor
+                self.flashGlow.layer.shadowOpacity = 0.30
                 self.flashGlow.layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: tabsFrame.size), cornerRadius: radius).cgPath
             }
 

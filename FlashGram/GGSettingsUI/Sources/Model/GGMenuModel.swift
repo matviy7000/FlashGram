@@ -48,12 +48,13 @@ public enum GGMenuScreenID: Hashable {
     case tab(GGMenuTabID)
 }
 
-/// Menu row icon. Always rendered as a 24 pt template glyph tinted with `ggMenuIconColor(theme:)`.
+/// Menu row icon. Monochrome glyphs use `ggMenuIconColor(theme:)`.
 public enum GGMenuIcon: Equatable {
     /// A glyph from the app asset catalog (Telegram's own glyphs, e.g. "Chat/Context Menu/Eye").
     case bundle(String)
     /// An SF Symbol available on iOS 15.
     case system(String)
+    case category(symbol: String, fill: UInt32)
 }
 
 public struct GGMenuChoiceOption {

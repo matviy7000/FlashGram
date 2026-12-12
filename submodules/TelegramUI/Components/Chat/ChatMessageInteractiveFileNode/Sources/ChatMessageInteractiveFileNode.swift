@@ -1398,7 +1398,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                     if let customTintColor = arguments.customTintColor {
                                         buttonTheme = .custom(customTintColor.withMultipliedAlpha(0.1), customTintColor)
                                     } else if usesFlashColors {
-                                        buttonTheme = .custom(messageTheme.bubble.withWallpaper.reactionInactiveBackground, messageTheme.accentTextColor)
+                                        buttonTheme = .custom(messageTheme.bubble.withWallpaper.reactionInactiveBackground, messageTheme.mediaActiveControlColor)
                                     } else {
                                         buttonTheme = .bubble(messageTheme)
                                     }

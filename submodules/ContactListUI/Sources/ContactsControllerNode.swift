@@ -70,6 +70,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     var openStories: ((EnginePeer, ASDisplayNode) -> Void)?
     
     private var presentationData: PresentationData
+    private let flashStormView = GGFlashStormView(style: .chatList)
     private var presentationDataDisposable: Disposable?
     private let stringsPromise = Promise<PresentationStrings>()
         
@@ -113,7 +114,11 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         
         var contextAction: ((EnginePeer, ASDisplayNode, ContextGesture?, CGPoint?, Bool) -> Void)?
         
-        self.contactListNode = ContactListNode(context: context, presentation: presentation, onlyWriteable: false, isGroupInvitation: false, displaySortOptions: true, contextAction: { peer, node, gesture, location, isStories in
+        let listPresentationData = (
+            initial: Self.stormListPresentationData(self.presentationData),
+            signal: context.sharedContext.presentationData |> map { Self.stormListPresentationData($0) }
+        )
+        self.contactListNode = ContactListNode(context: context, updatedPresentationData: listPresentationData, presentation: presentation, onlyWriteable: false, isGroupInvitation: false, displaySortOptions: true, contextAction: { peer, node, gesture, location, isStories in
             contextAction?(peer, node, gesture, location, isStories)
         })
         
@@ -128,6 +133,7 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.backgroundColor = self.presentationData.theme.chatList.backgroundColor
         
         self.addSubnode(self.contactListNode)
+        self.view.insertSubview(self.flashStormView, at: 0)
         self.view.addSubview(self.edgeEffectView)
         
         self.presentationDataDisposable = (context.sharedContext.presentationData
@@ -273,7 +279,28 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.storySubscriptionsDisposable?.dispose()
     }
     
+    private static func stormListPresentationData(_ data: PresentationData) -> PresentationData {
+        let theme = data.theme
+        guard theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled else { return data }
+        let transparent = PresentationTheme(
+            name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme,
+            overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode,
+            rootController: theme.rootController, list: theme.list.withUpdated(plainBackgroundColor: .clear),
+            chatList: theme.chatList.withUpdated(backgroundColor: .clear), chat: theme.chat, actionSheet: theme.actionSheet,
+            contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview
+        )
+        transparent.forceSync = theme.forceSync
+        transparent.starGift = theme.starGift
+        return data.withUpdated(theme: transparent)
+    }
+
+    private func updateFlashStorm() {
+        let dark = self.presentationData.theme.overallDarkAppearance
+        self.flashStormView.configure(active: dark, animate: GGFlashStormView.isAnimationsEnabled, isDark: dark)
+    }
+
     private func updateThemeAndStrings() {
+        self.updateFlashStorm()
         self.backgroundColor = self.presentationData.theme.chatList.backgroundColor
         self.searchDisplayController?.updatePresentationData(self.presentationData)
     }
@@ -457,6 +484,8 @@ final class ContactsControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, actualNavigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         self.containerLayout = (layout, navigationBarHeight)
+        self.flashStormView.frame = CGRect(origin: .zero, size: layout.size)
+        self.updateFlashStorm()
         
         let navigationBarLayout = self.updateNavigationBar(layout: layout, transition: transition)
         self.initialScrollingOffset = 0.0//ChatListNavigationBar.searchScrollHeight + navigationBarLayout.storiesInset

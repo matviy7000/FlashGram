@@ -923,7 +923,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
                         if theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled {
                             let colors = incoming ? theme.chat.message.incoming : theme.chat.message.outgoing
                             let fill = colors.bubble.withWallpaper.reactionInactiveBackground.withAlphaComponent(0.82)
-                            buttonTheme = .freeform((fill, transcribeButtonBlurColor.1), colors.accentTextColor)
+                            buttonTheme = .freeform((fill, transcribeButtonBlurColor.1), colors.mediaActiveControlColor)
                         } else {
                             buttonTheme = .freeform(transcribeButtonBlurColor, durationTextColor)
                         }

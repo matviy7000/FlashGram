@@ -37,7 +37,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     private var account: Int64 { self.menu.accountID.rawValue }
     private var dark: Bool { self.menu.presentationData.theme.overallDarkAppearance }
     private var accent: UIColor {
-        return GGFlashStormView.isDesignEnabled ? UIColor(red: 0.71, green: 0.15, blue: 0.22, alpha: 1) : self.menu.presentationData.theme.list.itemAccentColor
+        return GGFlashStormView.currentVariant.palette.map { UIColor(rgb: $0.action) } ?? self.menu.presentationData.theme.list.itemAccentColor
     }
 
     init(menu: GGMenuContext) {
@@ -161,10 +161,10 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         }
 
         NotificationCenter.default.addObserver(self, selector: #selector(self.stopInference), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        self.updateModel(.checking)
         self.modelObservation = (self.model.state |> deliverOnMainQueue).start(next: { [weak self] state in
             self?.updateModel(state)
         })
-        self.updateModel(.checking)
         self.updateComposer()
         self.scheduleExpiry()
     }
@@ -199,26 +199,13 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         } else {
             self.modelPath = nil
         }
-        let title: String?
-        if self.inferenceID != nil {
-            title = GGStrings.Menu.Assistant.modelStop
-        } else if !GGLocalAssistantInference.isAvailable {
-            title = GGStrings.Menu.Assistant.modelUnavailable
-        } else {
-            switch state {
-            case .checking: title = GGStrings.Menu.Assistant.modelChecking
-            case .missing: title = GGStrings.Menu.Assistant.modelDownload
-            case .failed: title = GGStrings.Menu.Assistant.modelRetry
-            case .ready: title = nil
-            case let .downloading(bytes):
-                let percent = min(100, max(0, bytes * 100 / GGLocalAssistantModel.expectedBytes))
-                title = GGStrings.Menu.Assistant.modelProgress(percent: String(percent))
-            }
+        let title = self.inferenceID != nil ? GGStrings.Menu.Assistant.modelStop : GGStrings.Menu.Assistant.modelTitle
+        if self.modelButton.title != title {
+            self.modelButton.title = title
         }
-        self.modelButton.title = title
-        self.modelButton.isEnabled = self.inferenceID != nil
-            || (GGLocalAssistantInference.isAvailable && (state == .missing || state == .failed))
-        self.navigationItem.rightBarButtonItem = title == nil ? nil : self.modelButton
+        if self.navigationItem.rightBarButtonItem !== self.modelButton {
+            self.navigationItem.rightBarButtonItem = self.modelButton
+        }
         self.updateComposer()
     }
 
@@ -226,7 +213,9 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         if self.inferenceID != nil {
             self.stopInference()
         } else {
-            self.model.downloadConfirmed()
+            self.composer.resignFirstResponder()
+            let menu = self.freshMenu
+            menu.push(GGSettingsAssistantModelController(presentationData: menu.presentationData))
         }
     }
 

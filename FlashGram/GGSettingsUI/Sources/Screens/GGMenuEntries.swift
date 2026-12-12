@@ -156,12 +156,20 @@ struct GGMenuEntry: ItemListNodeEntry {
                 }, tag: tag)
             }
             let iconImage = icon.flatMap { ggMenuIcon($0, theme: theme) }
+            let disclosure: ItemListDisclosureStyle
+            if case .category = entryId {
+                disclosure = .arrow
+            } else if entryId == .assistant {
+                disclosure = .arrow
+            } else {
+                disclosure = .none
+            }
             if let label {
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: iconImage, title: title, enabled: enabled, label: label, labelStyle: .coloredText(theme.list.itemAccentColor), additionalDetailLabel: subtitle, ggAdditionalDetailMaximumNumberOfLines: 2, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                     arguments.activate(entryId)
                 }, tag: tag)
             } else {
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: iconImage, title: title, enabled: enabled, label: subtitle ?? "", labelStyle: subtitle != nil ? .multilineDetailText : .text, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: iconImage, title: title, enabled: enabled, label: subtitle ?? "", labelStyle: subtitle != nil ? .multilineDetailText : .text, sectionId: self.section, style: .blocks, disclosureStyle: disclosure, action: {
                     arguments.activate(entryId)
                 }, tag: tag)
             }

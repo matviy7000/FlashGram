@@ -40,6 +40,17 @@ extension GGMenuCategory {
         }
     }
 
+    var dashboardIcon: GGMenuIcon {
+        switch self {
+        case .privacy: return .category(symbol: "checkmark.shield", fill: 0x7355dc)
+        case .messages: return .category(symbol: "bubble.left", fill: 0x1889db)
+        case .media: return .category(symbol: "photo", fill: 0xcb241d)
+        case .appearance: return .category(symbol: "slider.horizontal.3", fill: 0xd57312)
+        case .security: return .category(symbol: "lock", fill: 0x1d856b)
+        case .more: return .category(symbol: "ellipsis", fill: 0x675a55)
+        }
+    }
+
     public var icon: GGMenuIcon {
         switch self {
         case .privacy:

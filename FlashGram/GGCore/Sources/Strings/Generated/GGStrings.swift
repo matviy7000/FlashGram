@@ -8794,9 +8794,44 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.modelClarify")
             }
 
+            /// The model runs on your device after download.
+            public static var modelDescription: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelDescription")
+            }
+
             /// Download · 491 MB
             public static var modelDownload: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.modelDownload")
+            }
+
+            /// About 560 MB of free space is needed for the model.
+            public static var modelErrorDiskSpace: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelErrorDiskSpace")
+            }
+
+            /// The model file failed verification. Download it again.
+            public static var modelErrorIntegrity: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelErrorIntegrity")
+            }
+
+            /// Could not reach the model source. Check your connection and try again.
+            public static var modelErrorNetwork: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelErrorNetwork")
+            }
+
+            /// The current Telegram proxy cannot download the model. Select SOCKS5 or an allowed direct connection and try again.
+            public static var modelErrorProxy: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelErrorProxy")
+            }
+
+            /// The model server returned HTTP {status}. Try again.
+            public static func modelErrorServer(status: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.modelErrorServer", [("status", status)])
+            }
+
+            /// Could not save the model file on this device.
+            public static var modelErrorStorage: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelErrorStorage")
             }
 
             /// Download the model to start
@@ -8809,6 +8844,11 @@ public enum GGStrings {
                 return GGLocalization.shared.format("menu.assistant.modelProgress", [("percent", percent)])
             }
 
+            /// 100% · Model ready
+            public static var modelReady: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelReady")
+            }
+
             /// Retry download
             public static var modelRetry: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.modelRetry")
@@ -8819,9 +8859,19 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.modelStop")
             }
 
+            /// Model
+            public static var modelTitle: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelTitle")
+            }
+
             /// Requires iOS 16.4
             public static var modelUnavailable: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.modelUnavailable")
+            }
+
+            /// 100% · Verifying file…
+            public static var modelVerifying: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.modelVerifying")
             }
 
             /// I couldn’t find that setting. Try rephrasing your command.
@@ -9276,7 +9326,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.categories")
             }
 
-            /// Telegram {version}
+            /// FlashGram {version}
             public static func footer(version: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.root.footer", [("version", version)])
             }

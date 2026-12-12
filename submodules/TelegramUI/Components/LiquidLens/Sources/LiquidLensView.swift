@@ -143,8 +143,10 @@ public final class LiquidLensView: UIView {
         var isDark: Bool
         var isLifted: Bool
         var isCollapsed: Bool
+        var backgroundTint: GlassBackgroundView.TintColor?
+        var selectionFill: UIColor?
 
-        init(size: CGSize, cornerRadius: CGFloat?, selectionOrigin: CGPoint, selectionSize: CGSize, inset: CGFloat, liftedInset: CGFloat, isDark: Bool, isLifted: Bool, isCollapsed: Bool) {
+        init(size: CGSize, cornerRadius: CGFloat?, selectionOrigin: CGPoint, selectionSize: CGSize, inset: CGFloat, liftedInset: CGFloat, isDark: Bool, isLifted: Bool, isCollapsed: Bool, backgroundTint: GlassBackgroundView.TintColor?, selectionFill: UIColor?) {
             self.size = size
             self.cornerRadius = cornerRadius
             self.selectionOrigin = selectionOrigin
@@ -154,6 +156,8 @@ public final class LiquidLensView: UIView {
             self.isLifted = isLifted
             self.isDark = isDark
             self.isCollapsed = isCollapsed
+            self.backgroundTint = backgroundTint
+            self.selectionFill = selectionFill
         }
     }
 
@@ -415,8 +419,8 @@ public final class LiquidLensView: UIView {
         lensView.perform(NSSelectorFromString("setLiftedContainerView:"), with: view)
     }
 
-    public func update(size: CGSize, cornerRadius: CGFloat? = nil, selectionOrigin: CGPoint, selectionSize: CGSize, inset: CGFloat, liftedInset: CGFloat = 4.0, isDark: Bool, isLifted: Bool, isCollapsed: Bool = false, transition: ComponentTransition) {
-        let params = Params(size: size, cornerRadius: cornerRadius, selectionOrigin: selectionOrigin, selectionSize: selectionSize, inset: inset, liftedInset: liftedInset, isDark: isDark, isLifted: isLifted, isCollapsed: isCollapsed)
+    public func update(size: CGSize, cornerRadius: CGFloat? = nil, selectionOrigin: CGPoint, selectionSize: CGSize, inset: CGFloat, liftedInset: CGFloat = 4.0, isDark: Bool, isLifted: Bool, isCollapsed: Bool = false, backgroundTint: GlassBackgroundView.TintColor? = nil, selectionFill: UIColor? = nil, transition: ComponentTransition) {
+        let params = Params(size: size, cornerRadius: cornerRadius, selectionOrigin: selectionOrigin, selectionSize: selectionSize, inset: inset, liftedInset: liftedInset, isDark: isDark, isLifted: isLifted, isCollapsed: isCollapsed, backgroundTint: backgroundTint, selectionFill: selectionFill)
         if self.params == params {
             return
         }
@@ -748,7 +752,7 @@ public final class LiquidLensView: UIView {
         
         if let backgroundView = self.backgroundView {
             transition.setFrame(view: backgroundView, frame: CGRect(origin: CGPoint(), size: params.size))
-            backgroundView.update(size: params.size, cornerRadius: params.cornerRadius ?? (params.size.height * 0.5), isDark: params.isDark, tintColor: self.backgroundTintColor, isInteractive: true, transition: transition)
+            backgroundView.update(size: params.size, cornerRadius: params.cornerRadius ?? (params.size.height * 0.5), isDark: params.isDark, tintColor: params.backgroundTint ?? self.backgroundTintColor, isInteractive: true, transition: transition)
         }
         
         if self.contentView.bounds.size != params.size {
@@ -790,13 +794,14 @@ public final class LiquidLensView: UIView {
             transition.setFrame(view: legacyContentMaskBlobView, frame: effectiveLensFrame)
             transition.setFrame(view: legacyLiftedContentBlobMaskView, frame: effectiveLensFrame)
             
-            legacySelectionView.tintColor = UIColor(white: params.isDark ? 1.0 : 0.0, alpha: params.isDark ? 0.1 : 0.075)
+            legacySelectionView.tintColor = params.selectionFill ?? UIColor(white: params.isDark ? 1.0 : 0.0, alpha: params.isDark ? 0.1 : 0.075)
             transition.setFrame(view: legacySelectionView, frame: effectiveLensFrame)
             transition.setAlpha(view: legacySelectionView, alpha: params.isCollapsed ? 0.0 : 1.0)
         }
 
         transition.setFrame(view: self.restingBackgroundView, frame: CGRect(origin: CGPoint(), size: params.size))
         self.restingBackgroundView.update(isDark: params.isDark)
+        self.restingBackgroundView.contentView.backgroundColor = params.selectionFill
         self.updateRestingBackgroundAlpha(transition: transition)
     }
 

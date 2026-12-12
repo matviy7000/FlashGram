@@ -37,6 +37,10 @@ public final class GGFlashStormView: UIView {
             self.bloom.strokeColor = bloom.cgColor
             self.halo.strokeColor = halo.cgColor
             self.core.strokeColor = core.cgColor
+            self.halo.shadowColor = halo.cgColor
+            self.halo.shadowOffset = .zero
+            self.halo.shadowOpacity = 0.72
+            self.halo.shadowRadius = 3.2
         }
 
         func setPath(_ path: CGPath, in bounds: CGRect) {
@@ -100,9 +104,9 @@ public final class GGFlashStormView: UIView {
         for layer in [self.veinsLayer, self.strikeLayer, self.embers, self.farBuildings, self.nearBuildings] + self.windows {
             self.layer.addSublayer(layer)
         }
-        self.distantVeins.install(in: self.veinsLayer, widths: [4, 1.6, 0.55])
-        self.veins.install(in: self.veinsLayer, widths: [7, 2.5, 0.9])
-        self.flash.install(in: self.strikeLayer, widths: [11, 4.1, 1.4])
+        self.distantVeins.install(in: self.veinsLayer, widths: [3.8, 1.35, 0.52])
+        self.veins.install(in: self.veinsLayer, widths: [5.4, 2.15, 0.95])
+        self.flash.install(in: self.strikeLayer, widths: [7.6, 2.85, 1.3])
         self.strikeLayer.opacity = 0
         self.isHidden = true
 
@@ -144,17 +148,17 @@ public final class GGFlashStormView: UIView {
         for layer in [self.farBuildings, self.nearBuildings] + self.windows {
             layer.isHidden = !cityVisible
         }
-        let baseOpacity: Double = self.style == .chatList || self.style == .call ? 0.34 : 0.51
+        let baseOpacity: Double = self.style == .chatList || self.style == .call ? 0.28 : 0.41
         self.veinsLayer.opacity = Float(baseOpacity * intensity)
         CATransaction.commit()
         if changeAnimation { self.updateAnimation() }
     }
 
     private func applyColors(reverse: Bool) {
-        let backdrop: [UInt32] = reverse ? [0x312507, 0x100b06, 0x0b0806] : [0x430d15, 0x1b0509, 0x100305]
+        let backdrop: [UInt32] = reverse ? [0x251800, 0x261304, 0x0d0703] : [0x250705, 0x4d0b06, 0x110403]
         self.backdrop.colors = backdrop.map { UIColor(rgb: $0).cgColor }
-        let glow = UIColor(rgb: reverse ? 0xc89218 : 0x9e191d)
-        let warm = UIColor(rgb: reverse ? 0xe75a28 : 0xf24813)
+        let glow = UIColor(rgb: reverse ? 0xc58608 : 0xb01d0a)
+        let warm = UIColor(rgb: reverse ? 0xf17c11 : 0xfa3910)
         self.clouds[0].colors = [glow.withAlphaComponent(0.52).cgColor, glow.withAlphaComponent(0.23).cgColor, UIColor.clear.cgColor]
         self.clouds[1].colors = [warm.withAlphaComponent(0.26).cgColor, warm.withAlphaComponent(0.13).cgColor, UIColor.clear.cgColor]
         self.clouds[2].colors = [glow.withAlphaComponent(0.66).cgColor, glow.withAlphaComponent(0.30).cgColor, UIColor.clear.cgColor]
@@ -163,9 +167,9 @@ public final class GGFlashStormView: UIView {
         self.windows[0].fillColor = UIColor(rgb: 0xf1ad42, alpha: 0.56).cgColor
         self.windows[1].fillColor = UIColor(rgb: 0xcc3444, alpha: 0.64).cgColor
         self.embers.fillColor = UIColor(rgb: reverse ? 0xffd99d : 0xffc492, alpha: 0.52).cgColor
-        let bloom = UIColor(rgb: reverse ? 0xea1938 : 0xfa3911, alpha: 0.30)
-        let halo = UIColor(rgb: reverse ? 0xff364e : 0xff6e1d, alpha: 0.81)
-        let core = UIColor(rgb: reverse ? 0xffb6bd : 0xffe2a2, alpha: 0.98)
+        let bloom = UIColor(rgb: reverse ? 0xf61727 : 0xff4a10, alpha: 0.20)
+        let halo = UIColor(rgb: reverse ? 0xff2034 : 0xff681f, alpha: 0.82)
+        let core = UIColor(rgb: reverse ? 0xffc7ba : 0xffdf9f, alpha: 0.98)
         self.veins.setColors(bloom: bloom, halo: halo, core: core)
         self.distantVeins.setColors(bloom: bloom.withAlphaComponent(0.14), halo: halo.withAlphaComponent(0.45),
                                     core: core.withAlphaComponent(0.40))
@@ -189,11 +193,11 @@ public final class GGFlashStormView: UIView {
         let veins = CGMutablePath()
         let distant = CGMutablePath()
         var random = SceneRandom(seed: 531)
-        for (start, end, reach) in [(0.19, 0.37, 0.75), (0.74, 0.50, 0.96), (0.93, 0.83, 0.70)] as [(CGFloat, CGFloat, CGFloat)] {
+        for (start, end, reach) in [(0.22, 0.43, 0.79), (0.72, 0.59, 0.98)] as [(CGFloat, CGFloat, CGFloat)] {
             self.drawBolt(into: veins, from: CGPoint(x: width * start, y: 0),
                           to: CGPoint(x: width * end, y: height * reach), width: width, random: &random)
         }
-        for (start, end) in [(0.03, 0.14), (0.44, 0.69)] as [(CGFloat, CGFloat)] {
+        for (start, end) in [(0.05, 0.13), (0.46, 0.54), (0.95, 0.87)] as [(CGFloat, CGFloat)] {
             self.drawBolt(into: distant, from: CGPoint(x: width * start, y: height * 0.04),
                           to: CGPoint(x: width * end, y: height * 0.82), width: width, random: &random)
         }
@@ -217,7 +221,7 @@ public final class GGFlashStormView: UIView {
             for column in 0 ..< count {
                 let x = step * CGFloat(column) - step * random.next() * 0.23
                 let buildingWidth = step * (0.65 + random.next() * 0.45)
-                let buildingHeight = height * (0.075 + random.next() * (depth == 0 ? 0.15 : 0.21))
+                let buildingHeight = height * (0.072 + random.next() * (depth == 0 ? 0.13 : 0.17))
                 let top = height - buildingHeight
                 path.addRect(CGRect(x: x, y: top, width: buildingWidth, height: buildingHeight))
                 if random.next() > 0.36 {
@@ -255,17 +259,21 @@ public final class GGFlashStormView: UIView {
         let dy = end.y - start.y
         var position = start
         var drift: CGFloat = 0
+        var bend: CGFloat = 0
         path.move(to: position)
-        for index in 1 ... 23 {
-            let step = CGFloat(index) / 23
-            drift = drift * 0.72 + (random.next() - 0.5) * width * 0.12
+        for index in 1 ... 28 {
+            let step = CGFloat(index) / 28
+            drift = drift * 0.80 + (random.next() - 0.5) * width * 0.095
+            bend = bend * 0.52 + (random.next() - 0.5) * width * 0.038
+            let previous = position
             position = CGPoint(x: start.x + dx * step + drift * sin(step * .pi),
                                y: start.y + dy * (step + (random.next() - 0.5) * 0.025 * sin(step * .pi)))
-            path.addLine(to: position)
-            if [4, 9, 14, 18].contains(index) {
-                let direction: CGFloat = index.isMultiple(of: 3) ? -1 : 1
-                self.drawFork(into: path, from: position, dx: direction * width * (0.09 + 0.20 * random.next()),
-                              dy: dy * (0.10 + 0.17 * random.next()), random: &random)
+            path.addQuadCurve(to: position, control: CGPoint(x: (previous.x + position.x) * 0.5 + bend,
+                                                             y: (previous.y + position.y) * 0.5))
+            if [6, 13, 18, 23].contains(index) {
+                let direction: CGFloat = random.next() < 0.5 ? -1 : 1
+                self.drawFork(into: path, from: position, dx: direction * width * (0.08 + 0.17 * random.next()),
+                              dy: dy * (0.09 + 0.16 * random.next()), random: &random)
                 path.move(to: position)
             }
         }
@@ -353,7 +361,7 @@ public final class GGFlashStormView: UIView {
         self.flash.setPath(path, in: self.bounds)
         CATransaction.commit()
         let flicker = CAKeyframeAnimation(keyPath: "opacity")
-        let strength = self.lightningFraction * (self.style == .chatList ? 0.59 : 0.88)
+        let strength = self.lightningFraction * (self.style == .chatList ? 0.76 : 0.94)
         flicker.values = [0, strength, strength * 0.20, strength * 0.66, strength * 0.14, 0]
         flicker.keyTimes = [0, 0.07, 0.19, 0.38, 0.62, 1]
         flicker.duration = 0.78

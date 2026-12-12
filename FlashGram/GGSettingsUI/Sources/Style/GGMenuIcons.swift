@@ -5,8 +5,7 @@ import AppBundle
 import TelegramPresentationData
 import GGCore
 
-// Owner's decision (2026-10-21): line template glyphs, 24 pt in a 26 pt zone, no tiles, no glow,
-// brightness 83 % on the mock-up scale. Every menu glyph is tinted by this one function.
+// Monochrome settings glyphs share the same tint.
 public func ggMenuIconColor(theme: PresentationTheme) -> UIColor {
     if theme.overallDarkAppearance {
         return UIColor(rgb: 0xE3E3E8)
@@ -102,6 +101,17 @@ private func ggRenderMenuIcon(_ icon: GGMenuIcon, color: UIColor) -> UIImage? {
     case let .system(name):
         let configuration = UIImage.SymbolConfiguration(pointSize: 18.0, weight: .regular)
         tinted = UIImage(systemName: name, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal)
+    case let .category(symbol, fill):
+        let configuration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal)
+        return UIGraphicsImageRenderer(size: ggMenuIconSize).image { _ in
+            UIColor(rgb: fill).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: ggMenuIconSize), cornerRadius: 6).fill()
+            if let glyph {
+                glyph.draw(at: CGPoint(x: (ggMenuIconSize.width - glyph.size.width) * 0.5,
+                                       y: (ggMenuIconSize.height - glyph.size.height) * 0.5))
+            }
+        }
     }
     guard let tinted else {
         return nil

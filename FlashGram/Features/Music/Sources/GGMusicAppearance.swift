@@ -70,12 +70,12 @@ enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
         }
         let value: UInt32
         switch self {
-        case .flashGram: value = 0xb51b3d
+        case .flashGram: value = 0xb11d18
         case .reverseFlash: value = 0x865416
-        case .appleMusic: value = dark ? 0xff5d7c : 0xb51f4a
+        case .appleMusic: value = dark ? 0xff4238 : 0xb3231b
         case .spotify: value = dark ? 0x1ed760 : 0x16723d
         case .deezer: value = dark ? 0xc183fc : 0x7432aa
-        case .youtubeMusic: value = dark ? 0xff665f : 0xb22626
+        case .youtubeMusic: value = dark ? 0xfa3c34 : 0xb22626
         case .soundCloud: value = dark ? 0xff8a54 : 0xa5421c
         }
         return UIColor(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,

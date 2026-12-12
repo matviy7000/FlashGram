@@ -16,8 +16,18 @@ final class GGLocalAssistantModel {
         case checking
         case missing
         case downloading(Int64)
+        case verifying
         case ready(URL)
-        case failed
+        case failed(Failure)
+    }
+
+    enum Failure: Equatable {
+        case proxy
+        case network
+        case server(Int)
+        case integrity
+        case diskSpace
+        case storage
     }
 
     private let queue = DispatchQueue(label: "org.flashgram.assistant-model", qos: .utility)
@@ -31,7 +41,7 @@ final class GGLocalAssistantModel {
         self.directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("FlashGramAssistant/Model", isDirectory: true)
         self.queue.async {
-            guard let path = self.modelURL else { self.setState(.failed); return }
+            guard let path = self.modelURL else { self.setState(.failed(.storage)); return }
             // Interrupted downloads are never promoted to a model. Remove only our own staging files.
             if let directory = self.directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
                 for file in files where file.lastPathComponent.hasPrefix("download-") && file.pathExtension == "partial" {
@@ -43,7 +53,7 @@ final class GGLocalAssistantModel {
             if !FileManager.default.fileExists(atPath: path.path) {
                 self.setState(.missing)
             } else {
-                self.setState(GGFileIntegrity.verify(path, expectedBytes: Self.expectedBytes, sha256: Self.sha256) ? .ready(path) : .failed)
+                self.setState(GGFileIntegrity.verify(path, expectedBytes: Self.expectedBytes, sha256: Self.sha256) ? .ready(path) : .failed(.integrity))
             }
         }
     }
@@ -55,11 +65,20 @@ final class GGLocalAssistantModel {
         self.promise.set(state)
     }
 
+    private var isDownloadBlockedByProxy: Bool {
+        let network = GGNetwork.shared
+        return network.proxyProvider?() == nil && network.isDirectConnectionAllowedProvider?() == false
+    }
+
     func downloadConfirmed() {
         self.queue.async {
             if case .ready = self.currentState { return }
             guard GGLocalAssistantIsAvailable(), self.currentState != .checking, self.download == nil,
                 var directory = self.directory, let model = self.modelURL else { return }
+            guard !self.isDownloadBlockedByProxy else {
+                self.setState(.failed(.proxy))
+                return
+            }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 var values = URLResourceValues()
@@ -70,12 +89,12 @@ final class GGLocalAssistantModel {
                     let blockSize = UInt64(filesystem.f_frsize)
                     let requiredBytes = UInt64(Self.expectedBytes) + 64 * 1024 * 1024
                     if blockSize > 0 && UInt64(filesystem.f_bavail) < (requiredBytes + blockSize - 1) / blockSize {
-                        self.setState(.failed)
+                        self.setState(.failed(.diskSpace))
                         return
                     }
                 }
             } catch {
-                self.setState(.failed)
+                self.setState(.failed(.storage))
                 return
             }
             let staging = directory.appendingPathComponent("download-\(UUID().uuidString).partial")
@@ -86,16 +105,22 @@ final class GGLocalAssistantModel {
                 self.queue.async {
                     switch event {
                     case let .progress(bytes):
-                        self.setState(.downloading(bytes))
+                        self.setState(bytes >= Self.expectedBytes ? .verifying : .downloading(bytes))
                     case let .complete(file):
-                        self.setState(file.install(to: model) ? .ready(model) : .failed)
+                        self.setState(file.install(to: model) ? .ready(model) : .failed(self.isDownloadBlockedByProxy ? .proxy : .storage))
                     }
                 }
-            }, error: { _ in
+            }, error: { error in
                 self.queue.async {
                     self.download?.dispose()
                     self.download = nil
-                    self.setState(.failed)
+                    let failure: Failure
+                    switch error {
+                    case let .http(status): failure = .server(status)
+                    case .tooLarge, .badSignature: failure = .integrity
+                    case .network, .cancelled: failure = self.isDownloadBlockedByProxy ? .proxy : .network
+                    }
+                    self.setState(.failed(failure))
                 }
             }, completed: {
                 self.queue.async {

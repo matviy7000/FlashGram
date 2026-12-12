@@ -550,7 +550,7 @@ private func ggBuildRootEntries(menuContext: GGMenuContext, state: GGMenuScreenS
         if !ggMenuScreenHasContent(.category(category), menuContext: menuContext) {
             continue
         }
-        categoryEntries.append(GGMenuEntry(id: .category(category.rawValue), key: GGMenuSortKey(section: 3, rank: 1, order: index, tie: ""), section: 3, payload: .navigation(title: category.title, subtitle: category.subtitle, label: nil, icon: category.icon, enabled: true, destructive: false), menuContext: menuContext))
+        categoryEntries.append(GGMenuEntry(id: .category(category.rawValue), key: GGMenuSortKey(section: 3, rank: 1, order: index, tie: ""), section: 3, payload: .navigation(title: category.title, subtitle: category.subtitle, label: nil, icon: variant == .off ? category.icon : category.dashboardIcon, enabled: true, destructive: false), menuContext: menuContext))
     }
     if !categoryEntries.isEmpty {
         result.entries.append(GGMenuEntry(id: .sectionHeader("root.categories"), key: GGMenuSortKey(section: 3, rank: 0, order: 0, tie: ""), section: 3, payload: .sectionHeader(GGStrings.Menu.Root.categories), menuContext: menuContext))
