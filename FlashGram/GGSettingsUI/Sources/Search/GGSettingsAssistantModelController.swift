@@ -143,7 +143,7 @@ final class GGSettingsAssistantModelController: ViewController {
         }
         self.progress.isHidden = fraction == nil
         self.progress.setProgress(fraction ?? 0, animated: false)
-        self.progress.accessibilityValue = fraction.map { "(Int($0 * 100))%" }
+        self.progress.accessibilityValue = fraction.map { String(Int($0 * 100)) + "%" }
         self.download.isHidden = buttonTitle == nil
         self.download.isEnabled = buttonTitle != nil
         self.download.configuration?.title = buttonTitle
