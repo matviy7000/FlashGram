@@ -909,16 +909,21 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     func fixContentOffset(offset: CGFloat) {
         self.currentItemNode.fixContentOffset(offset: offset)
     }
+
+    private static func listBackgroundColor(theme: PresentationTheme, inlineTransition: CGFloat? = nil) -> UIColor {
+        let backgroundColor = theme.chatList.backgroundColor
+        if let inlineTransition {
+            return backgroundColor.mixedWith(theme.chatList.pinnedItemBackgroundColor, alpha: inlineTransition)
+        }
+        return backgroundColor
+    }
     
     public func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
         
         if let validLayout = self.validLayout {
-            if let _ = validLayout.inlineNavigationLocation {
-                self.backgroundColor = self.presentationData.theme.chatList.backgroundColor.mixedWith(self.presentationData.theme.chatList.pinnedItemBackgroundColor, alpha: validLayout.inlineNavigationTransitionFraction)
-            } else {
-                self.backgroundColor = self.presentationData.theme.chatList.backgroundColor
-            }
+            let inlineTransition = validLayout.inlineNavigationLocation == nil ? nil : validLayout.inlineNavigationTransitionFraction
+            self.backgroundColor = Self.listBackgroundColor(theme: presentationData.theme, inlineTransition: inlineTransition)
         }
         
         self.leftSeparatorLayer.backgroundColor = self.presentationData.theme.rootController.navigationBar.separatorColor.cgColor
@@ -1068,9 +1073,6 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     self?.openArchiveSettings()
                 }, autoSetReady: !animated, isMainTab: index == 0)
                 self.applyUnreadOnly(itemNode: itemNode)
-                self.pendingItemNode?.2.dispose()
-                let disposable = MetaDisposable()
-                self.pendingItemNode = (id, itemNode, disposable)
                 
                 if !animated {
                     itemNode.listNode.tempTopInset = self.tempTopInset
@@ -1080,7 +1082,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     self.applyItemNodeAsCurrent(id: id, itemNode: itemNode)
                     if let (layout, navigationBarHeight, visualNavigationHeight, originalNavigationHeight, cleanNavigationBarHeight, insets, isReorderingFilters, isEditing, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout {
                         self.update(layout: layout, navigationBarHeight: navigationBarHeight, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, cleanNavigationBarHeight: cleanNavigationBarHeight, insets: insets, isReorderingFilters: isReorderingFilters, isEditing: isEditing, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .immediate)
-                }
+                    }
                     self.currentItemFilterUpdated?(self.currentItemFilter, self.transitionFraction, .immediate, false)
                     self.pinnedHeaderDisplayFractionUpdated?(.immediate)
                     completion?()

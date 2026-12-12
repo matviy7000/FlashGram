@@ -3777,21 +3777,15 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if hasFailedMessages {
                         statusState = .failed(item.presentationData.theme.chatList.failedFillColor, item.presentationData.theme.chatList.failedForegroundColor)
                     } else {
-                        // `tintsText`: the checkmark states are drawn white and tinted in the apply (`statusIsChecks`,
-                        // which must name the same states).
+                        // The tintable checkmark images are drawn white and colored in the apply step.
+                        let isRead: Bool
                         if let forumTopicData = forumTopicData {
-                            if message.id.namespace == forumTopicData.maxOutgoingReadMessageId.namespace, message.id.id >= forumTopicData.maxOutgoingReadMessageId.id {
-                                statusState = .read(ggChatListCheckmarkColor(read: true, theme: item.tintsText ? .white : item.presentationData.theme)) // GHOST: custom checkmark colors (appearance.checkmarks.*)
-                            } else {
-                                statusState = .delivered(ggChatListCheckmarkColor(read: false, theme: item.tintsText ? .white : item.presentationData.theme)) // GHOST: custom checkmark colors (appearance.checkmarks.*)
-                            }
+                            isRead = message.id.namespace == forumTopicData.maxOutgoingReadMessageId.namespace && message.id.id >= forumTopicData.maxOutgoingReadMessageId.id
                         } else {
-                            if let combinedReadState = combinedReadState, combinedReadState.isOutgoingMessageIndexRead(message.index) {
-                                statusState = .read(ggChatListCheckmarkColor(read: true, theme: item.tintsText ? .white : item.presentationData.theme)) // GHOST: custom checkmark colors (appearance.checkmarks.*)
-                            } else {
-                                statusState = .delivered(ggChatListCheckmarkColor(read: false, theme: item.tintsText ? .white : item.presentationData.theme)) // GHOST: custom checkmark colors (appearance.checkmarks.*)
-                            }
+                            isRead = combinedReadState?.isOutgoingMessageIndexRead(message.index) ?? false
                         }
+                        let checkmarkColor: UIColor = item.tintsText ? .white : ggChatListCheckmarkColor(read: isRead, theme: item.presentationData.theme)
+                        statusState = isRead ? .read(checkmarkColor) : .delivered(checkmarkColor)
                     }
                 }
             }
@@ -5095,16 +5089,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.statusNode.frame = CGRect(origin: CGPoint(x: statusX, y: contentRect.origin.y + 2.0 - UIScreenPixel + floor((dateLayout.size.height - statusSize.height) / 2.0)), size: statusSize)
                     strongSelf.statusNode.fontSize = item.presentationData.fontSize.itemListBaseFontSize
                     let _ = strongSelf.statusNode.transitionToState(statusState, animated: animateContent)
-                    // `tintsText`: the checkmarks drawn white, their colour the node's tint (only theirs: a failed or pending
-                    // status draws its own colours). The states drawn white in the layout must be the ones named here.
-                    var statusIsChecks = false
+                    let statusTint: UIColor?
                     switch statusState {
-                    case .read, .delivered:
-                        statusIsChecks = true
+                    case .read where item.tintsText:
+                        statusTint = ggChatListCheckmarkColor(read: true, theme: item.presentationData.theme)
+                    case .delivered where item.tintsText:
+                        statusTint = ggChatListCheckmarkColor(read: false, theme: item.presentationData.theme)
                     default:
-                        break
+                        statusTint = nil
                     }
-                    strongSelf.statusNode.applyTint(item.tintsText && statusIsChecks ? item.presentationData.theme.chatList.checkmarkColor : nil, transition: tintTransition)
+                    strongSelf.statusNode.applyTint(statusTint, transition: tintTransition)
                     
                     let rightAccessoryVerticalOffset: CGFloat = floorToScreenPixels(-4.0 * min(1.0, item.presentationData.fontSize.itemListBaseFontSize / 17.0))
                     // GHOST: a shortened row (compact list, fewer preview lines) raises contentRect.maxY to the title line, and the badges pinned to it climbed onto the date. They go no higher than centered on the first line under the title (GGChatListRowStyle)

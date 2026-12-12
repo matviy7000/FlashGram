@@ -28,6 +28,7 @@ import GalleryData
 import AppBundle
 import ShimmerEffect
 import ChatListSearchRecentPeersNode
+import ChatListTitleView
 import UndoUI
 import Postbox
 import FetchManagerImpl
@@ -2215,10 +2216,12 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
 
         let communityId = self.communityId
 
-        let foundItems: Signal<([ChatListSearchEntry], Bool, String?)?, NoError> = combineLatest(queue: .mainQueue(), searchQuery, self.approvedGlobalPostQueryState.get(), searchOptions, self.searchScopePromise.get(), downloadItems, globalPostSearchStateType, isPremium)
+        let searchInputs = combineLatest(queue: .mainQueue(), searchQuery, self.approvedGlobalPostQueryState.get(), searchOptions, self.searchScopePromise.get(), downloadItems, globalPostSearchStateType, isPremium)
+        let foundItems: Signal<([ChatListSearchEntry], Bool, String?)?, NoError> = searchInputs
         |> debounceOnMainThread
-        |> mapToSignal { [weak self] query, approvedGlobalPostQueryState, options, searchScope, downloadItems, _, _ -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
-            if query == nil && (options == nil || options?.withUpdatedFolder(nil).isEmpty == true) && [.chats, .topics, .channels, .apps].contains(key) {
+        |> mapToSignal { [weak self] inputs -> Signal<([ChatListSearchEntry], Bool, String?)?, NoError> in
+            let (query, approvedGlobalPostQueryState, options, searchScope, downloadItems, _, _) = inputs
+            if query == nil && (options?.withUpdatedFolder(nil).isEmpty ?? true) && [.chats, .topics, .channels, .apps].contains(key) {
                 let _ = currentRemotePeers.swap(nil)
                 return .single(nil)
             }

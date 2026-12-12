@@ -42,16 +42,21 @@ class FlashGramCloudBuildTests(unittest.TestCase):
         self.assertIn('--sideload', command)
         self.assertIn('--compileOnly', command)
         self.assertNotIn('--continueOnError', command)
+        self.assertNotIn('--cacheDir', command)
         child_environment = run.call_args.kwargs['env']
         self.assertNotIn('TELEGRAM_API_ID', child_environment)
         self.assertNotIn('TELEGRAM_API_HASH', child_environment)
         self.assertEqual(child_environment['DEVELOPER_DIR'], '/example/Xcode')
 
-    def test_device_build_can_continue_to_report_independent_errors(self):
+    def test_device_build_can_cache_results_while_reporting_independent_errors(self):
         environment = {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': 'a' * 32}
-        with patch.object(cloud.platform, 'machine', return_value='arm64'), patch.object(cloud.subprocess, 'run') as run:
-            cloud.compile_ipa(environment, '3740', 'debug_arm64', keep_going=True)
-        self.assertIn('--continueOnError', run.call_args.args[0])
+        with tempfile.TemporaryDirectory() as work:
+            cache_dir = Path(work) / 'Bazel disk cache'
+            with patch.object(cloud.platform, 'machine', return_value='arm64'), patch.object(cloud.subprocess, 'run') as run:
+                cloud.compile_ipa(environment, '3740', 'debug_arm64', keep_going=True, cache_dir=cache_dir)
+        command = run.call_args.args[0]
+        self.assertEqual(command[3:6], ('--cacheDir', str(cache_dir.resolve()), 'build'))
+        self.assertIn('--continueOnError', command)
 
     @unittest.skipUnless(shutil.which('ditto'), 'requires the macOS ZIP extractor')
     def test_stages_actual_bazel_bundle_and_preserves_a_previous_build_on_failure(self):

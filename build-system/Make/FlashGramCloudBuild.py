@@ -81,7 +81,7 @@ def build(env):
     print('Built {}'.format(destination))
 
 
-def compile_ipa(env, build_number, configuration_name, *, keep_going=False):
+def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None):
     if platform.machine() != 'arm64':
         raise ValueError('The FlashGram device build requires an Apple silicon runner.')
     with (ROOT / 'build-system' / 'flashgram-configuration.example.json').open() as source:
@@ -113,9 +113,12 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False):
 
         run('build-system/FlashGramBuild.sh', GG_PATCHES_ONLY='1')
         run('FlashGram/Features/Vless/Core/build-core.sh')
-        command = [sys.executable, '-u', 'build-system/Make/Make.py', 'build', '--sideload', '--compileOnly',
-                   '--configurationPath', str(config_path), '--codesigningInformationPath', str(fixtures),
-                   '--configuration=' + configuration_name, '--buildNumber=' + build_number]
+        command = [sys.executable, '-u', 'build-system/Make/Make.py']
+        if cache_dir is not None:
+            command.extend(['--cacheDir', str(cache_dir.resolve())])
+        command.extend(['build', '--sideload', '--compileOnly', '--configurationPath', str(config_path),
+                        '--codesigningInformationPath', str(fixtures), '--configuration=' + configuration_name,
+                        '--buildNumber=' + build_number])
         if keep_going:
             command.append('--continueOnError')
         run(*command)
@@ -128,15 +131,18 @@ if __name__ == '__main__':
     parser.add_argument('--build-number', default='1')
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
+    parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
     if arguments.keep_going and arguments.ipa_output is None:
         parser.error('--keep-going requires --ipa-output.')
+    if arguments.cache_dir is not None and arguments.ipa_output is None:
+        parser.error('--cache-dir requires --ipa-output.')
     try:
         if arguments.ipa_output is None:
             build(os.environ)
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,
-                                         keep_going=arguments.keep_going)
+                                         keep_going=arguments.keep_going, cache_dir=arguments.cache_dir)
             verify_ipa(ipa, bundle_id)
             arguments.ipa_output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ipa, arguments.ipa_output)

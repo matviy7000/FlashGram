@@ -30,6 +30,9 @@ permissions:
 jobs:
   build:
     runs-on: ${{ inputs.runner }}
+    env:
+      BUILD_CONFIGURATION: ${{ inputs.configuration }}
+      BUILD_KEEP_GOING: ${{ inputs.keep_going }}
     steps:
       - name: Check out FlashGram
         uses: actions/checkout@v7.0.1
@@ -38,6 +41,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Xcode
+        id: xcode
         shell: bash
         run: |
           pinned="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
@@ -47,7 +51,9 @@ jobs:
             exit 1
           fi
           printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$developer_dir" xcodebuild -version
+          version="$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)"
+          printf '%s\n' "$version"
+          printf 'build=%s\n' "$(awk '/^Build version / { print $3 }' <<< "$version")" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go for the VPN framework
         uses: actions/setup-go@v7.1.0
@@ -55,13 +61,23 @@ jobs:
           go-version-file: FlashGram/Features/Vless/Core/go/go.mod
           cache: false
 
+      - name: Restore Bazel compilation cache
+        id: bazel-cache
+        uses: actions/cache/restore@v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/flashgram-bazel-cache
+          key: flashgram-bazel-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner }}-${{ inputs.configuration }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('versions.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            flashgram-bazel-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner }}-${{ inputs.configuration }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('versions.json') }}-
+
       - name: Build FlashGram for iPhone
+        id: compile
         shell: bash
         env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-          BUILD_CONFIGURATION: ${{ inputs.configuration }}
-          BUILD_KEEP_GOING: ${{ inputs.keep_going }}
+          # BuildConfig compiles these values into the binary. Only cache this fixture build.
+          TELEGRAM_API_ID: '8'
+          TELEGRAM_API_HASH: '00000000000000000000000000000000'
         run: |
           build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
           args=(--configuration "$BUILD_CONFIGURATION" --build-number "$build_number")
@@ -69,6 +85,27 @@ jobs:
             args+=(--keep-going)
           fi
           python3 -u build-system/Make/FlashGramCloudBuild.py "${args[@]}" \
+            --cache-dir "$RUNNER_TEMP/flashgram-bazel-cache" \
+            --ipa-output "$RUNNER_TEMP/flashgram-fixture/FlashGram.ipa"
+
+      - name: Save Bazel compilation cache
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        uses: actions/cache/save@v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/flashgram-bazel-cache
+          key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
+
+      - name: Package FlashGram with configured Telegram API
+        shell: bash
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
+          python3 -u build-system/Make/FlashGramCloudBuild.py \
+            --configuration "$BUILD_CONFIGURATION" --build-number "$build_number" \
+            --cache-dir "$RUNNER_TEMP/flashgram-bazel-cache" \
             --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
 
       - name: Upload FlashGram.ipa

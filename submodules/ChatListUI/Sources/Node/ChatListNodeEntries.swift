@@ -194,6 +194,9 @@ public enum ChatListNodeEntry: Comparable, Identifiable {
         
         /// The server marked the chat as spam (`EngineChatList.Item.isSpam`): the SPAM badge.
         public internal(set) var isSpam: Bool = false
+
+        /// A feature decorates this row in place of its preview (ChatListNodeState.ggAccessoryPeerIds).
+        var ggHasAccessory: Bool = false
         
         public static func ==(lhs: PeerEntryData, rhs: PeerEntryData) -> Bool {
             if lhs.index != rhs.index {
@@ -1052,7 +1055,12 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
     }
     // GHOST: mark rows a feature decorates so they re-lay out when that changes (ChatListNodeState.ggAccessoryPeerIds)
     if !state.ggAccessoryPeerIds.isEmpty {
-        for i in result.indices { if case var .PeerEntry(data) = result[i], state.ggAccessoryPeerIds.contains(data.peer.peerId) { data.ggHasAccessory = true; result[i] = .PeerEntry(data) } }
+        for i in result.indices {
+            if case var .PeerEntry(data) = result[i], state.ggAccessoryPeerIds.contains(data.peer.peerId) {
+                data.ggHasAccessory = true
+                result[i] = .PeerEntry(data)
+            }
+        }
     }
     return (result, view.isLoading)
 }
