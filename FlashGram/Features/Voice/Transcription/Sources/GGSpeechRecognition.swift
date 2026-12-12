@@ -16,11 +16,11 @@ enum GGSpeechRecognition {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15.0 * 60.0, execute: timeout)
             self.queue.async {
                 defer { timeout.cancel() }
-                guard !cancellation.isCancelled else { subscriber.putError(.failed); return }
+                guard !cancellation.isCancelled() else { subscriber.putError(.failed); return }
                 autoreleasepool {
                     do {
                         let pcm = try self.decode(path: path, cancellation: cancellation)
-                        guard !cancellation.isCancelled,
+                        guard !cancellation.isCancelled(),
                             let result = GGWhisperRun(modelPath, pcm, cancellation),
                             let transcript = GGWhisperText.assemble(result.tokens.map {
                                 GGWhisperPiece(bytes: $0.bytes, start: $0.start, end: $0.end, probability: $0.probability)
@@ -28,7 +28,7 @@ enum GGSpeechRecognition {
                             subscriber.putError(.failed)
                             return
                         }
-                        guard !cancellation.isCancelled else { subscriber.putError(.failed); return }
+                        guard !cancellation.isCancelled() else { subscriber.putError(.failed); return }
                         subscriber.putNext(transcript)
                         subscriber.putCompletion()
                     } catch let error as GGSpeechError {
@@ -51,11 +51,11 @@ enum GGSpeechRecognition {
         guard attributes[.type] as? FileAttributeType == .typeRegular,
             let size = attributes[.size] as? NSNumber, size.int64Value > 0,
             size.int64Value <= 256 * 1024 * 1024 else { throw GGSpeechError.failed }
-        let source = SoftwareAudioSource(path: path, outputSampleRate: 16000, shouldCancel: { cancellation.isCancelled })
+        let source = SoftwareAudioSource(path: path, outputSampleRate: 16000, shouldCancel: { cancellation.isCancelled() })
         guard source.hasStream else { throw GGSpeechError.noSpeech }
         var pcm = Data()
         while let frame = try source.readOfflineFrame() {
-            guard !cancellation.isCancelled else { throw GGSpeechError.failed }
+            guard !cancellation.isCancelled() else { throw GGSpeechError.failed }
             guard frame.count % 2 == 0,
                 frame.count / 2 <= self.maximumSamples - pcm.count / MemoryLayout<Float>.size else {
                 throw GGSpeechError.tooLong
@@ -69,7 +69,7 @@ enum GGSpeechRecognition {
             }
             floats.withUnsafeBytes { pcm.append(contentsOf: $0) }
         }
-        guard !cancellation.isCancelled else { throw GGSpeechError.failed }
+        guard !cancellation.isCancelled() else { throw GGSpeechError.failed }
         guard !pcm.isEmpty else { throw GGSpeechError.noSpeech }
         return pcm
     }

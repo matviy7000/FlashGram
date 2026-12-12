@@ -316,9 +316,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.buttons[1].setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
             self.buttons[3].alpha = state?.order == .random ? 1.0 : 0.5
             self.buttons[3].accessibilityValue = state?.order == .random ? GGStrings.Music.on : GGStrings.Music.off
-            self.buttons[4].setImage(UIImage(systemName: state?.looping == .item ? "repeat.1" : "repeat"), for: .normal)
-            self.buttons[4].alpha = (state?.looping ?? .none) == .none ? 0.5 : 1.0
-            self.buttons[4].accessibilityValue = state?.looping == .item ? GGStrings.Music.repeatOne : state?.looping == .all ? GGStrings.Music.repeatAll : GGStrings.Music.off
+            let looping: MusicPlaybackSettingsLooping = state?.looping ?? .none
+            self.buttons[4].setImage(UIImage(systemName: looping == .item ? "repeat.1" : "repeat"), for: .normal)
+            self.buttons[4].alpha = looping == .none ? 0.5 : 1.0
+            self.buttons[4].accessibilityValue = looping == .item ? GGStrings.Music.repeatOne : looping == .all ? GGStrings.Music.repeatAll : GGStrings.Music.off
         }
     }
 
@@ -662,7 +663,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             return overflow ? Int64.max : sum
         }
         let size = ByteCountFormatter.string(fromByteCount: knownBytes, countStyle: .file)
-        let text = GGStrings.Music.downloadConfirm(count: String(tracks.count), size: size)
+        let text = GGStrings.Music.downloadConfirm(count: tracks.count, size: size)
         self.confirm(title: GGStrings.Music.downloadSelected, text: text) { [weak self] action in self?.session.startDownloads(tracks, action: action) }
     }
 
@@ -1438,7 +1439,11 @@ final class GGMusicImportController: GGMusicScreen {
         let tracks = self.tracks.filter { self.matches($0.title + " " + $0.performer) }
         var info = GGStrings.Music.scanProgress(found: String(max(self.tracks.count, self.scannedCount)), total: String(self.total))
         info += "\n" + (self.scanning ? GGStrings.Music.loading : self.complete ? GGStrings.Music.importInfo : GGStrings.Music.scanIncomplete)
-        var actions: [GGMusicRow] = [.action("all", GGStrings.Music.selectAll, !tracks.isEmpty), .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty), .action("import", GGStrings.Music.importSelected(count: String(self.selected.count)), !self.selected.isEmpty && !self.scanning)]
+        var actions: [GGMusicRow] = [
+            .action("all", GGStrings.Music.selectAll, !tracks.isEmpty),
+            .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty),
+            .action("import", GGStrings.Music.importSelected(count: self.selected.count), !self.selected.isEmpty && !self.scanning)
+        ]
         if !self.scanning && !self.complete { actions.append(.action("retry", GGStrings.Music.retryScan, true)) }
         return [GGMusicSection(title: "", footer: info, rows: actions), GGMusicSection(title: GGStrings.Music.selectTracks, footer: "", rows: tracks.map { .track($0, self.selected.contains($0.id), false) })]
     }

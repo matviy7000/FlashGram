@@ -40,6 +40,7 @@ public enum SendMessageActionSheetControllerParams {
         public let sendPaidMessageStars: StarsAmount?
         public let isMonoforum: Bool
         public let aiRewrite: AIRewrite?
+        public let additionalItems: [ContextMenuItem]
         
         public init(
             isScheduledMessages: Bool,
@@ -54,7 +55,8 @@ public enum SendMessageActionSheetControllerParams {
             hasTimers: Bool,
             sendPaidMessageStars: StarsAmount?,
             isMonoforum: Bool,
-            aiRewrite: AIRewrite? = nil
+            aiRewrite: AIRewrite? = nil,
+            additionalItems: [ContextMenuItem] = []
         ) {
             self.isScheduledMessages = isScheduledMessages
             self.mediaPreview = mediaPreview
@@ -69,6 +71,7 @@ public enum SendMessageActionSheetControllerParams {
             self.sendPaidMessageStars = sendPaidMessageStars
             self.isMonoforum = isMonoforum
             self.aiRewrite = aiRewrite
+            self.additionalItems = additionalItems
         }
     }
     

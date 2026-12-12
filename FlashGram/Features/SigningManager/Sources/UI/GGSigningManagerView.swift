@@ -559,8 +559,8 @@ private struct GGSigningSettingsView: View {
         switch reminders.state {
         case .off: return GGStrings.SigningManager.expiryRemindersOff
         case .waitingForMaterials: return GGStrings.SigningManager.expiryRemindersWaiting
-        case .scheduled: return GGStrings.SigningManager.expiryRemindersScheduled(count: String(reminders.scheduledCount))
-        case .limited: return GGStrings.SigningManager.expiryRemindersLimited(count: String(reminders.scheduledCount), deferred: String(reminders.deferredCount))
+        case .scheduled: return GGStrings.SigningManager.expiryRemindersScheduled(count: reminders.scheduledCount)
+        case .limited: return GGStrings.SigningManager.expiryRemindersLimited(count: reminders.scheduledCount, deferred: String(reminders.deferredCount))
         case .denied: return GGStrings.SigningManager.expiryRemindersDenied
         case .failed: return GGStrings.SigningManager.expiryRemindersFailed
         }

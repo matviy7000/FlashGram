@@ -278,16 +278,17 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             if let strongSelf = self {
                 // A tap on the bar ends a swipe between tabs where it is.
                 strongSelf.finishTabSwipeImmediately()
+                guard strongSelf.controllers.indices.contains(index) else { return }
+                let targetController = strongSelf.controllers[index]
                 
-                if longTap, let controller = strongSelf.controllers[index] as? TabBarContainedController {
+                if longTap, let controller = targetController as? TabBarContainedController {
                     controller.presentTabBarPreviewingController(sourceNodes: itemNodes)
                     return
                 }
 
                 let timestamp = CACurrentMediaTime()
-                let controller = strongSelf.controllers[index]
-                let id = ObjectIdentifier(controller)
-                if let action = controller.tabBarItemTripleTapAction {
+                let id = ObjectIdentifier(targetController)
+                if let action = targetController.tabBarItemTripleTapAction {
                     let previous = strongSelf.repeatedTabTap
                     let count = previous?.controller == id && timestamp - (previous?.time ?? 0) <= 0.4 ? (previous?.count ?? 0) + 1 : 1
                     strongSelf.repeatedTabTap = count < 3 ? (id, timestamp, count) : nil
@@ -308,7 +309,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 if strongSelf.debugTapCounter.1 >= 10 {
                     strongSelf.debugTapCounter.1 = 0
                     
-                    strongSelf.controllers[index].tabBarItemDebugTapAction?()
+                    targetController.tabBarItemDebugTapAction?()
                 }
                 
                 if let validLayout = strongSelf.validLayout {
@@ -332,8 +333,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                         updatedLayout.intrinsicInsets.bottom = tabBarHeight
                     }
                     
-                    strongSelf.controllers[index].containerLayoutUpdated(updatedLayout, transition: .immediate)
+                    targetController.containerLayoutUpdated(updatedLayout, transition: .immediate)
                 }
+                guard strongSelf.controllers.indices.contains(index), strongSelf.controllers[index] === targetController else { return }
                 if strongSelf.currentController !== targetController,
                    GGFlashStormView.isDesignEnabled && strongSelf.theme.overallDarkAppearance {
                     // The root tabs can display their own loading states. In particular the

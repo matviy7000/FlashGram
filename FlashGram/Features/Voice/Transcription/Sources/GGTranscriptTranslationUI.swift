@@ -137,7 +137,7 @@ private final class GGTranscriptTranslationOwner {
 
     func makeController() -> ItemListController {
         let signal = combineLatest(queue: .mainQueue(), self.context.sharedContext.presentationData, self.promise.get())
-        |> map { presentationData, value -> (ItemListControllerState, (ItemListNodeState, GGTranscriptTranslationOwner)) in
+        |> map { [self] presentationData, value -> (ItemListControllerState, (ItemListNodeState, GGTranscriptTranslationOwner)) in
             let data = ItemListPresentationData(presentationData)
             let target = Self.languageName(value.language)
             let source = self.sourceLanguage.map(Self.languageName) ?? "—"

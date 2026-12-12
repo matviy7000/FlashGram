@@ -458,6 +458,11 @@ public final class SoftwareAudioSource {
         self.init(path: path, ignoreEditList: false, isPlayback: false)
     }
 
+    /// Strict offline decoding uses the FFmpeg resampler and drains it at EOF.
+    public convenience init(path: String, outputSampleRate: Int, shouldCancel: @escaping () -> Bool = { false }) {
+        self.init(path: path, ignoreEditList: false, outputSampleRate: outputSampleRate == 16000 ? 16000 : 48000, strictOffline: true, shouldCancel: shouldCancel)
+    }
+
     init(
         path: String,
         ignoreEditList: Bool,
