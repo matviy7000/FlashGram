@@ -663,7 +663,7 @@ def build(bazel, arguments):
                 for source in sources
             ):
                 call_executable(['bash', os.path.join(installer_dir, 'build-installer.sh')])
-        bazel_command_line.common_build_args += ['--//Telegram:sideload']
+        bazel_command_line.common_build_args += ['--//Telegram:sideload', '--define=apple.compress_ipa=true']
     elif arguments.embedWatchApp:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):
             if arguments.watchApiId is None or arguments.watchApiHash is None:
