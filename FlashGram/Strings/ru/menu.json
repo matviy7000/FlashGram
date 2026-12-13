@@ -17,6 +17,7 @@
   "menu.about.versionCopied": "Версия скопирована",
   "menu.assistant.cancelled": "Хорошо, изменений нет.",
   "menu.assistant.choose": "Выбери настройку",
+  "menu.assistant.clarifyCommand": "Уточни, какую настройку ты имеешь в виду под «{setting}».",
   "menu.assistant.confirmDown": "Какую настройку нужно уменьшить?",
   "menu.assistant.confirmOff": "Какую настройку выключить?",
   "menu.assistant.confirmOn": "Какую настройку включить?",

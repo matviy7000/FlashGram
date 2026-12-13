@@ -8754,6 +8754,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.choose")
             }
 
+            /// Which setting did you mean by “{setting}”?
+            public static func clarifyCommand(setting: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.clarifyCommand", [("setting", setting)])
+            }
+
             /// Which setting should I lower?
             public static var confirmDown: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.confirmDown")
@@ -10149,6 +10154,11 @@ public enum GGStrings {
         /// Playback speed
         public static var playbackSpeed: Swift.String {
             return GGLocalization.shared.string("music.playbackSpeed")
+        }
+
+        /// Playlist Layout
+        public static var playlistLayout: Swift.String {
+            return GGLocalization.shared.string("music.playlistLayout")
         }
 
         /// {minutes} min

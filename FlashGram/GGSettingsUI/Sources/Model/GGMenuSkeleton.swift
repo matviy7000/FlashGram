@@ -87,6 +87,7 @@ extension GGMenuTabID {
     public static let mediaCameraVideoMessages = GGMenuTabID("media.cameraVideoMessages")
     public static let mediaCalls = GGMenuTabID("media.calls")
     public static let mediaDownloads = GGMenuTabID("media.downloads")
+    public static let mediaMusic = GGMenuTabID("media.music")
     // Appearance
     public static let appearanceMessages = GGMenuTabID("appearance.messages")
     public static let appearanceChatList = GGMenuTabID("appearance.chatList")
@@ -163,6 +164,7 @@ private func ggSkeletonTabs() -> [GGSkeletonTab] {
         GGSkeletonTab(id: .mediaCameraVideoMessages, section: .mediaTabs, order: 200, title: { GGStrings.Menu.Tab.Media.cameraVideoMessages }, info: { GGStrings.Menu.Tab.Media.cameraVideoMessagesInfo }, icon: .bundle("Chat/Context Menu/Camera"), emoji: "📹"),
         GGSkeletonTab(id: .mediaCalls, section: .mediaTabs, order: 300, title: { GGStrings.Menu.Tab.Media.calls }, info: { GGStrings.Menu.Tab.Media.callsInfo }, icon: .bundle("Chat/Context Menu/PhoneCall"), emoji: "📞"),
         GGSkeletonTab(id: .mediaDownloads, section: .mediaTabs, order: 400, title: { GGStrings.Menu.Tab.Media.downloads }, info: { GGStrings.Menu.Tab.Media.downloadsInfo }, icon: .bundle("Chat/Context Menu/Download"), emoji: "⚡️"),
+        GGSkeletonTab(id: .mediaMusic, section: .mediaTabs, order: 500, title: { GGStrings.Music.title }, info: { GGStrings.Music.styleHeading }, icon: .system("music.note"), emoji: "🎵"),
 
         GGSkeletonTab(id: .appearanceMessages, section: .appearanceTabs, order: 100, title: { GGStrings.Menu.Tab.Appearance.messages }, info: { GGStrings.Menu.Tab.Appearance.messagesInfo }, icon: .bundle("Chat/Context Menu/MessageBubble"), emoji: "💬"),
         GGSkeletonTab(id: .appearanceChatList, section: .appearanceTabs, order: 200, title: { GGStrings.Menu.Tab.Appearance.chatList }, info: { GGStrings.Menu.Tab.Appearance.chatListInfo }, icon: .bundle("Chat/Context Menu/Chats"), emoji: "📋"),

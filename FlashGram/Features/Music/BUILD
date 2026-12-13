@@ -12,6 +12,7 @@ swift_library(
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//FlashGram/GGCore:GGCore",
         "//FlashGram/GGHooks:GGHooks",
+        "//FlashGram/GGSettingsUI:GGSettingsUI",
         "//submodules/AccountContext:AccountContext",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/AvatarNode:AvatarNode",

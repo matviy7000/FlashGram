@@ -17,6 +17,7 @@
   "menu.about.versionCopied": "Версію скопійовано",
   "menu.assistant.cancelled": "Гаразд, змін не внесено.",
   "menu.assistant.choose": "Яке налаштування ти маєш на увазі?",
+  "menu.assistant.clarifyCommand": "Уточни, яке налаштування маєш на увазі під «{setting}».",
   "menu.assistant.confirmDown": "Яке налаштування потрібно зменшити?",
   "menu.assistant.confirmOff": "Яке налаштування вимкнути?",
   "menu.assistant.confirmOn": "Яке налаштування увімкнути?",

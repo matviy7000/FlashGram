@@ -19,6 +19,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     private var expiryTimer: Foundation.Timer?
     private let model = GGLocalAssistantModel.shared
     private var modelObservation: Disposable?
+    private var presentationObservation: Disposable?
     private var inference: Disposable?
     private var inferenceID: UUID?
     private var modelPath: URL?
@@ -35,9 +36,12 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     }
 
     private var account: Int64 { self.menu.accountID.rawValue }
-    private var dark: Bool { self.menu.presentationData.theme.overallDarkAppearance }
+    private var dark: Bool { self.menu.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance } }
     private var accent: UIColor {
-        return GGFlashStormView.currentVariant.palette.map { UIColor(rgb: $0.action) } ?? self.menu.presentationData.theme.list.itemAccentColor
+        if self.dark, let palette = GGFlashStormView.currentVariant.palette {
+            return UIColor(rgb: palette.action)
+        }
+        return self.menu.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor }
     }
 
     init(menu: GGMenuContext) {
@@ -56,6 +60,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     deinit {
         self.expiryTimer?.invalidate()
         self.modelObservation?.dispose()
+        self.presentationObservation?.dispose()
         self.inference?.dispose()
     }
 
@@ -165,6 +170,9 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         self.modelObservation = (self.model.state |> deliverOnMainQueue).start(next: { [weak self] state in
             self?.updateModel(state)
         })
+        self.presentationObservation = (self.menu.context.sharedContext.presentationData
+        |> distinctUntilChanged(isEqual: { $0.theme === $1.theme })
+        |> deliverOnMainQueue).start(next: { [weak self] data in self?.updateAppearance(data) })
         self.updateComposer()
         self.scheduleExpiry()
     }
@@ -190,6 +198,19 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         if self.composer.isFirstResponder {
             self.scrollToLatest(animated: false)
         }
+    }
+
+    private func updateAppearance(_ data: PresentationData) {
+        let dark = data.theme.overallDarkAppearance
+        self.view.overrideUserInterfaceStyle = dark ? .dark : .light
+        self.view.backgroundColor = GGFlashStormView.fallbackColor(for: dark ? GGFlashStormView.currentVariant : .off)
+            ?? (dark ? UIColor(red: 0.068, green: 0.047, blue: 0.055, alpha: 1) : .systemGroupedBackground)
+        self.storm.configure(active: dark && GGFlashStormView.isDesignEnabled, animate: false)
+        self.composer.backgroundColor = dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.black.withAlphaComponent(0.045)
+        self.sendButton.backgroundColor = self.accent
+        self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)
+        self.statusBar.statusBarStyle = data.theme.rootController.statusBarStyle.style
+        self.table.reloadData()
     }
 
     private func updateModel(_ state: GGLocalAssistantModel.State) {
@@ -253,7 +274,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         let input = self.composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty, self.inferenceID == nil else { return }
         self.refreshHistory()
-        let lastSetting = self.messages.last(where: { !$0.isUser && $0.settingId != nil })?.settingId
+        let lastSetting = self.messages.last?.settingId
         let clarification = self.pending
         self.pending = nil
         self.composer.text = ""
@@ -274,6 +295,10 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         if let clarification {
             self.actions.removeValue(forKey: clarification.messageId)
         }
+        if let commands = GGSettingsAssistantCommand.editSequence(input) {
+            self.performSequence(commands, menu: menu)
+            return
+        }
         if GGSettingsAssistantCommand.asksForOverview(input) {
             let categories = ggMenuSearchIndex(menuContext: menu).filter { $0.id.hasPrefix("category.") }
             if categories.isEmpty {
@@ -285,19 +310,33 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         }
         if let lastSetting, let operation = GGSettingsAssistantCommand.followUp(input),
            let entry = ggMenuSearchIndex(menuContext: menu).first(where: { $0.id == lastSetting }) {
-            self.clarify([entry], operation: operation)
-            return
-        }
-        let explicit = GGSettingsAssistantCommand.parse(input)
-        let resolved = explicit.map { ggSettingsAssistantResolve($0, menu: menu) }
-        if case let .matched(entry, operation)? = resolved {
-            self.respond(to: entry, operation: operation)
+            if ggSettingsAssistantAllows(operation, entry: entry, menu: menu) {
+                self.respond(to: entry, operation: operation)
+            } else {
+                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.invalidValue))
+            }
             return
         }
         let readOnly = GGSettingsAssistantCommand.isReadOnlyRequest(input)
-        if !readOnly, explicit?.operation == .find, let inferred = GGSettingsAssistantIntentModel.inferEdit(input),
-           case let .matched(entry, operation) = ggSettingsAssistantResolve(inferred, menu: menu) {
-            self.clarify([entry], operation: operation)
+        let explicit = GGSettingsAssistantCommand.parse(input)
+        let resolved = explicit.map { ggSettingsAssistantResolve($0, menu: menu) }
+        if case let .matched(entry, operation)? = resolved, operation != .find || readOnly {
+            self.respond(to: entry, operation: operation)
+            return
+        }
+        if !readOnly, explicit?.operation == .find, let inferred = GGSettingsAssistantIntentModel.inferEdit(input) {
+            switch ggSettingsAssistantResolve(inferred, menu: menu) {
+            case let .matched(entry, operation):
+                self.clarify([entry], operation: operation)
+                return
+            case let .clarify(options):
+                self.clarify(options, operation: inferred.operation)
+                return
+            case .unavailable: break
+            }
+        }
+        if case let .matched(entry, operation)? = resolved {
+            self.respond(to: entry, operation: operation)
             return
         }
         let requestedOperation: GGSettingsAssistantCommand.Operation?
@@ -368,9 +407,33 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         if entries.count == 1, ["так", "да", "yes"].contains(input.lowercased()) {
             return entries.first
         }
-        let matches = GGSettingsAssistantModel.rank(input, in: entries.map { .init(id: $0.id, labels: [$0.title]) })
-        guard GGSettingsAssistantModel.isConfident(matches), let first = matches.first else { return nil }
-        return entries.first(where: { $0.id == first.id })
+        let matches = entries.filter { GGSettingsAssistantCommand.selectsClarification(input, labelled: $0.title) }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private typealias ResolvedEdit = (entry: GGMenuSearchEntry, operation: GGSettingsAssistantCommand.Operation)
+
+    private func performSequence(_ commands: [GGSettingsAssistantCommand], menu: GGMenuContext) {
+        var edits: [ResolvedEdit] = []
+        for command in commands {
+            guard case let .matched(entry, operation) = ggSettingsAssistantResolve(command, menu: menu) else {
+                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.clarifyCommand(setting: command.subject)))
+                return
+            }
+            edits.append((entry, operation))
+        }
+        self.performEdits(edits[...])
+    }
+
+    private func performEdits(_ edits: ArraySlice<ResolvedEdit>) {
+        guard let edit = edits.first, self.view.window != nil else { return }
+        ggSettingsAssistantPerform(edit.operation, entry: edit.entry, menu: self.freshMenu) { [weak self] text, id in
+            guard let self else { return }
+            self.append(GGSettingsAssistantMessage(text, settingId: id))
+            if id != nil {
+                self.performEdits(edits.dropFirst())
+            }
+        }
     }
 
     private func clarify(_ entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation, prompt overridePrompt: String? = nil) {

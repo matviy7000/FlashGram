@@ -95,10 +95,7 @@ final class GGMusicSettingsController: ViewController {
             let button = GGMusicStyleCard(style: style, accent: style.accent(dark: dark),
                                           background: surface, text: text, selected: picked)
             button.addAction(UIAction { [weak self] _ in
-                GGSettingsStore.shared.performBatchChanges {
-                    GGMusicAppearance.style.set(style)
-                    GGMusicAppearance.followsFlash.set(false)
-                }
+                GGMusicAppearance.selectStyle(style)
                 self?.refresh()
             }, for: .touchUpInside)
             self.stack.addArrangedSubview(button)

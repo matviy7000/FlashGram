@@ -34,7 +34,7 @@ final class GGSettingsAssistantTests: XCTestCase {
         )
         XCTAssertEqual(
             GGSettingsAssistantCommand.parse("зміни тему на зворотний флеш"),
-            GGSettingsAssistantCommand(subject: "тему", operation: .set("зворотний флеш"))
+            GGSettingsAssistantCommand(subject: "FlashGram style", operation: .set("reverseFlash"))
         )
         XCTAssertEqual(
             GGSettingsAssistantCommand.parse("приглуши блискавки"),
@@ -52,6 +52,7 @@ final class GGSettingsAssistantTests: XCTestCase {
             GGSettingsAssistantCommand(subject: "FlashGram style", operation: .set("reverseFlash"))
         )
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Увімкни FlashGram")?.operation, .set("flash"))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Поверни стандартну тему")?.operation, .set("off"))
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Де ввімкнути зворотній флеш?")?.operation, .find)
     }
 
@@ -63,6 +64,42 @@ final class GGSettingsAssistantTests: XCTestCase {
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Зроби гучність тихіше")?.operation, .step(-1))
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Як зробити блискавки яскравішими?")?.operation, .find)
         XCTAssertEqual(GGSettingsAssistantCommand.parse("Я хочу перемкнути на зворотнього флеша")?.operation, .set("reverseFlash"))
+    }
+
+    func testSpokenUkrainianSettingsCommands() {
+        let examples: [(String, String, GGSettingsAssistantCommand.Operation)] = [
+            ("Ввімкни антивидалення, будь ласка!", "антивидалення", .toggle(true)),
+            ("Зроби шоб сніг не працював", "сніг", .toggle(false)),
+            ("Ну дивись, я хочу, шоб блискавки не світилися", "блискавки", .toggle(false)),
+            ("Щоб блискавки не світилися", "блискавки", .toggle(false)),
+            ("Вистав грозу на сімдесят відсотків", "грозу", .set("сімдесят відсотків")),
+            ("Зменш блискавки до 35%", "блискавки", .set("35%")),
+            ("Блискавки 60,5%", "блискавки", .set("60,5%")),
+            ("Хочу блискавки сильніші", "блискавки", .step(1)),
+            ("Зроби плеєр як у Spotify", "плеєр", .set("spotify")),
+            ("Зроби плейлисти списком", "плейлисти", .set("списком")),
+            ("Режим привида = вимкнено", "режим привида", .set("вимкнено"))
+        ]
+        for (input, subject, operation) in examples {
+            XCTAssertEqual(GGSettingsAssistantCommand.parse(input), .init(subject: subject, operation: operation), input)
+        }
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Зроби, шоб не було видно що я онлайн")?.invertedToggle()?.rowId, "ghostMode.hideOnline")
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Зроби, шоб не було видно що я онлайн")?.invertedToggle()?.value, true)
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Чи ввімкнено антивидалення?")?.operation, .find)
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Чи ввімкнено антивидалення?")?.subject, "антивидалення")
+        XCTAssertNil(GGSettingsAssistantIntentModel.inferEdit("Чи ввімкнено антивидалення?"))
+    }
+
+    func testCompoundEditsPreserveOrderAndRequireExplicitCommands() {
+        let expected: [GGSettingsAssistantCommand] = [
+            .init(subject: "сніг", operation: .toggle(false)),
+            .init(subject: "блискавки", operation: .set("60%")),
+            .init(subject: "FlashGram style", operation: .set("reverseFlash"))
+        ]
+        XCTAssertEqual(GGSettingsAssistantCommand.editSequence("Будь ласка, вимкни сніг, а потім вистав блискавки на 60% і перемкни на зворотнього флеша"), expected)
+        XCTAssertEqual(GGSettingsAssistantCommand.editSequence("Вимкни сніг\nВистав блискавки на 60%"), Array(expected.prefix(2)))
+        XCTAssertNil(GGSettingsAssistantCommand.editSequence("Покажи сніг і увімкни блискавки"))
+        XCTAssertNil(GGSettingsAssistantCommand.editSequence("Не вимикай сніг і зменши блискавки"))
     }
 
     func testOtherLanguagesAndNonCommands() {
@@ -100,6 +137,8 @@ final class GGSettingsAssistantTests: XCTestCase {
         XCTAssertEqual(GGSettingsAssistantCommand.number("35%"), 35)
         XCTAssertEqual(GGSettingsAssistantCommand.number("2,5"), 2.5)
         XCTAssertEqual(GGSettingsAssistantCommand.number("75 відсотків"), 75)
+        XCTAssertEqual(GGSettingsAssistantCommand.number("сімдесят відсотків"), 70)
+        XCTAssertEqual(GGSettingsAssistantCommand.number("дев’яносто п’ять відсотків"), 95)
         XCTAssertNil(GGSettingsAssistantCommand.number("nan"))
         XCTAssertNil(GGSettingsAssistantCommand.number("35% і 50%"))
     }
@@ -183,15 +222,25 @@ final class GGSettingsAssistantTests: XCTestCase {
 
     func testFollowUpCarriesAValueButDoesNotNameASetting() {
         XCTAssertEqual(GGSettingsAssistantCommand.followUp("на 40%"), .set("40%"))
-        XCTAssertEqual(GGSettingsAssistantCommand.followUp("to Reverse Flash"), .set("Reverse Flash"))
+        XCTAssertEqual(GGSettingsAssistantCommand.followUp("to Reverse Flash"), .set("reverse flash"))
         XCTAssertEqual(GGSettingsAssistantCommand.followUp("12,5"), .set("12,5"))
+        XCTAssertEqual(GGSettingsAssistantCommand.followUp("тепер вимкни його"), .toggle(false))
+        XCTAssertEqual(GGSettingsAssistantCommand.followUp("ще тихіше"), .step(-1))
+        XCTAssertNil(GGSettingsAssistantCommand.followUp("чи вимкнено?"))
         XCTAssertNil(GGSettingsAssistantCommand.followUp("tell me more"))
+    }
+
+    func testClarificationDoesNotAcceptANegatedOrApproximateLabel() {
+        XCTAssertTrue(GGSettingsAssistantCommand.selectsClarification("Режим привида.", labelled: "Режим привида"))
+        XCTAssertFalse(GGSettingsAssistantCommand.selectsClarification("не режим привида", labelled: "Режим привида"))
+        XCTAssertFalse(GGSettingsAssistantCommand.selectsClarification("Режим привида?", labelled: "Режим привида"))
+        XCTAssertFalse(GGSettingsAssistantCommand.selectsClarification("режим", labelled: "Режим привида"))
     }
 
     func testTrainedClassifierRecognizesConversationalEditsInAllThreeLanguages() {
         let cases: [(String, String, GGSettingsAssistantCommand.Operation)] = [
-            ("забери іскри реакцій", "іскри реакцій", .toggle(false)),
-            ("убери эффект голосовых", "эффект голосовых", .toggle(false)),
+            ("погаси іскри реакцій", "іскри реакцій", .toggle(false)),
+            ("выруби эффект голосовых", "эффект голосовых", .toggle(false)),
             ("dial down storm lightning", "storm lightning", .step(-1))
         ]
         for (input, subject, operation) in cases {

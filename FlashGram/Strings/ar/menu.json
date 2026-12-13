@@ -17,6 +17,7 @@
   "menu.about.versionCopied": "تم نسخ الإصدار",
   "menu.assistant.cancelled": "حسنًا، لم يُجرَ أي تغيير.",
   "menu.assistant.choose": "اختر إعدادًا",
+  "menu.assistant.clarifyCommand": "أي إعداد تقصد بعبارة «{setting}»؟",
   "menu.assistant.confirmDown": "أي إعداد تريد خفضه؟",
   "menu.assistant.confirmOff": "أي إعداد تريد إيقافه؟",
   "menu.assistant.confirmOn": "أي إعداد تريد تشغيله؟",

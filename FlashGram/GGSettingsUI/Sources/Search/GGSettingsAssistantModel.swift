@@ -12,40 +12,72 @@ struct GGSettingsAssistantCommand: Equatable {
     let operation: Operation
 
     private static let verbs: [(prefixes: [String], operation: Operation)] = [
-        (["turn off", "switch off", "disable", "вимкни", "вимкнути", "виключи", "виключити", "відключи", "відключити", "выключи", "выключить", "отключи", "отключить", "أوقف", "عطّل"], .toggle(false)),
-        (["turn on", "switch on", "enable", "увімкни", "увімкнути", "включи", "вмикай", "активуй", "включить", "شغّل", "فعّل"], .toggle(true)),
-        (["turn down", "reduce", "lower", "зменш", "приглуши", "понизь", "уменьши", "خفّض"], .step(-1)),
-        (["turn up", "increase", "raise", "збільш", "посиль", "увеличь", "повысь", "ارفع"], .step(1)),
-        (["set", "change", "switch to", "встанови", "вистав", "постав", "зміни", "зроби", "зробити", "перемкни", "переключи", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
+        (["turn off", "switch off", "disable", "вимкни", "вимкнути", "вимкнеш", "вимикай", "виключи", "виключити", "відключи", "відключити", "відруби", "деактивуй", "прибери", "забери", "убери", "выключи", "выключить", "отключи", "отключить", "أوقف", "عطّل"], .toggle(false)),
+        (["turn on", "switch on", "enable", "увімкни", "увімкнути", "увімкнеш", "ввімкни", "ввімкнути", "включи", "включити", "вмикай", "вмикни", "вмикнеш", "вруби", "активуй", "активувати", "включить", "شغّل", "فعّل"], .toggle(true)),
+        (["turn down", "reduce", "lower", "зменши", "зменш", "зменшити", "приглуши", "приглушити", "послаб", "скрути", "понизь", "уменьши", "خفّض"], .step(-1)),
+        (["turn up", "increase", "raise", "збільши", "збільш", "збільшити", "підсиль", "посиль", "підніми", "підкрути", "увеличь", "повысь", "ارفع"], .step(1)),
+        (["set", "change", "switch to", "встанови", "встановити", "вистав", "виставити", "постав", "поставити", "зміни", "змінити", "поміняй", "поміняти", "зроби", "зробити", "перемкни", "перемкнути", "переключи", "переключити", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
         (["show me", "where can i find", "where is", "how do i enable", "how do i disable", "find", "open", "show",
           "де знайти", "де знаходиться", "як знайти", "як відкрити", "як увімкнути", "як включити", "як вимкнути",
-          "знайди", "відкрий", "покажи", "де", "где найти", "как включить", "как выключить", "открой", "найди", "أين", "افتح"], .find)
+          "чи увімкнено", "чи ввімкнено", "чи включено", "чи вимкнено", "чи працює", "чи активний", "чи активна",
+          "знайди", "відкрий", "покажи", "підкажи", "скажи", "де", "где найти", "как включить", "как выключить", "открой", "найди", "أين", "افتح"], .find)
     ]
 
-    private static let leadIns = ["а можеш", "чи можеш", "ти можеш", "я хочу щоб", "хочу щоб", "я б хотів", "мені треба",
-                                   "вибач", "будь ласка", "можеш", "можна", "я хочу", "хочу", "прошу",
-                                   "please", "can you", "could you", "пожалуйста", "можешь", "можно", "من فضلك"]
+    private static let leadIns = ["а ти можеш", "чи можна", "чи можеш", "а можеш", "ти можеш", "тепер давай", "а тепер", "тепер",
+                                   "мені потрібно", "мені треба", "я б хотіла", "я б хотів", "було б добре", "будь ласка", "будь-ласка",
+                                   "вибач", "давай", "можеш", "можна", "я хочу", "хочу", "прошу", "пліз", "шоб", "щоб", "щоби",
+                                   "а ну", "ану", "ну", "дивись", "слухай", "коротше", "короче", "зможеш", "будь добрий",
+                                   "please", "can you", "could you", "i want you to", "пожалуйста", "можешь", "можно", "من فضلك"]
 
-    private static func cleanPhrase(_ input: String) -> String {
+    static func cleanPhrase(_ input: String) -> String {
         var phrase = String(input.prefix(200))
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         while let lead = self.leadIns.first(where: { phrase.hasPrefix($0 + " ") || phrase.hasPrefix($0 + ",") }) {
             phrase = String(phrase.dropFirst(lead.count).drop(while: { $0.isWhitespace || $0 == "," }))
         }
-        return phrase
+        let trailingPoliteness = #"[\s,]+(?:будь[ -]ласка|пліз|please|пожалуйста)(?=[.!?…]*$)"#
+        return phrase.replacingOccurrences(of: trailingPoliteness, with: "", options: .regularExpression)
+    }
+
+    private static let editSeparator = try! NSRegularExpression(
+        pattern: #"(?:\s*[,;]\s*(?:(?:і|й|та|а)\s+)?(?:потім|then|затем)\s+|\s*[;\n]+\s*|,\s+|\s+(?:(?:і|й|та|а)\s+)?потім\s+|\s+(?:and then|then|і|й|та|and)\s+)"#,
+        options: .caseInsensitive
+    )
+
+    static func editSequence(_ input: String) -> [Self]? {
+        let bounded = self.cleanPhrase(String(input.prefix(200)).replacingOccurrences(of: #"\s*[\r\n]+\s*"#, with: "; ", options: .regularExpression))
+        var start = bounded.startIndex
+        var parts: [String] = []
+        for match in self.editSeparator.matches(in: bounded, range: NSRange(bounded.startIndex..., in: bounded)) {
+            guard let range = Range(match.range, in: bounded) else { continue }
+            parts.append(String(bounded[start ..< range.lowerBound]))
+            start = range.upperBound
+        }
+        parts.append(String(bounded[start...]))
+        guard (2 ... 4).contains(parts.count) else { return nil }
+        let commands = parts.compactMap(self.parse)
+        guard commands.count == parts.count, commands.allSatisfy({ $0.operation != .find }) else { return nil }
+        return commands
     }
 
     static func parse(_ input: String) -> Self? {
-        let phrase = self.cleanPhrase(input)
+        let clean = self.cleanPhrase(input)
+        let phrase = clean.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?…"))
+            .replacingOccurrences(of: #",(?=\s+(?:щоб|щоби|шоб)\b)"#, with: "", options: .regularExpression)
         guard !phrase.isEmpty else {
             return nil
         }
-        if let theme = self.requestedFlashTheme(phrase) {
+        let readOnly = self.isReadOnlyRequest(input)
+        if !readOnly, let command = self.visibilityCommand(phrase) {
+            return command
+        }
+        if !readOnly, let theme = self.requestedFlashTheme(phrase) {
             return Self(subject: "FlashGram style", operation: .set(theme))
         }
 
         for (prefixes, operation) in self.verbs {
+            guard !readOnly || operation == .find else { continue }
             for prefix in prefixes {
                 let prefix = prefix.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil) + " "
                 guard phrase.hasPrefix(prefix) else {
@@ -55,22 +87,28 @@ struct GGSettingsAssistantCommand: Equatable {
                 guard !subject.isEmpty else {
                     return nil
                 }
-                if operation == .set("") {
-                    for separator in [" на ", " to ", " до ", " إلى ", "="] {
-                        if let split = subject.range(of: separator, options: .backwards) {
-                            let setting = String(subject[..<split.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            let tail = subject[split.upperBound...]
-                            let value = String(tail.reversed().drop(while: { $0.isWhitespace || ".!?".contains($0) }).reversed())
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !setting.isEmpty && !value.isEmpty {
-                                return Self(subject: setting, operation: .set(value))
-                            }
-                        }
+                switch operation {
+                case .set:
+                    if ["щоб ", "щоби ", "шоб "].contains(where: { subject.hasPrefix($0) }),
+                       let command = self.desiredState("хочу " + subject, subject: self.cleanPhrase(subject)) {
+                        return command
                     }
-                    return self.relativeAdjustment(subject) ?? Self(subject: subject, operation: .find)
+                    return self.targetValue(subject) ?? self.playlistLayout(subject) ?? self.relativeAdjustment(subject) ?? Self(subject: subject, operation: .find)
+                case .step:
+                    if let target = self.targetValue(subject, separators: [" до ", " to "]) {
+                        return target
+                    }
+                    // A stated amount should not silently become a single slider tick.
+                    if self.targetValue(subject, separators: [" на ", " by "]) != nil {
+                        return Self(subject: subject, operation: .find)
+                    }
+                default: break
                 }
                 return Self(subject: subject, operation: operation)
             }
+        }
+        if readOnly {
+            return Self(subject: phrase, operation: .find)
         }
         for prefix in ["turn ", "switch "] where phrase.hasPrefix(prefix) {
             let target = phrase.dropFirst(prefix.count).trimmingCharacters(in: .punctuationCharacters)
@@ -81,23 +119,101 @@ struct GGSettingsAssistantCommand: Equatable {
                 }
             }
         }
+        for (suffix, enabled) in [(" вимкни", false), (" виключи", false), (" відключи", false), (" увімкни", true), (" включи", true), (" ввімкни", true)] where phrase.hasSuffix(suffix) {
+            return Self(subject: String(phrase.dropLast(suffix.count)), operation: .toggle(enabled))
+        }
+        if let command = self.desiredState(input, subject: phrase) { return command }
+        if !clean.hasSuffix("?"), let setting = self.targetValue(phrase, separators: ["=", ": "]) {
+            return setting
+        }
         return Self(subject: phrase, operation: .find)
+    }
+
+    private static func targetValue(_ input: String, separators: [String] = [" як у ", " як в ", " на ", " to ", " до ", " إلى ", "="]) -> Self? {
+        for separator in separators {
+            guard let split = input.range(of: separator, options: .backwards) else { continue }
+            let setting = input[..<split.lowerBound].trimmingCharacters(in: .whitespaces)
+            let value = input[split.upperBound...].trimmingCharacters(in: .whitespaces)
+            if !setting.isEmpty && !value.isEmpty {
+                return Self(subject: setting, operation: .set(value))
+            }
+        }
+        return self.percentageSuffix(input)
+    }
+
+    private static func percentageSuffix(_ input: String) -> Self? {
+        let pattern = #"\s+[+-]?\d+(?:[.,]\d+)?\s*(?:%|відсотків|відсотки|процентів|процентов|percent)$"#
+        guard let range = input.range(of: pattern, options: .regularExpression), range.lowerBound != input.startIndex else { return nil }
+        let subject = String(input[..<range.lowerBound])
+        guard !subject.hasSuffix(" на"), !subject.hasSuffix(" by") else { return nil }
+        return Self(subject: subject, operation: .set(input[range].trimmingCharacters(in: .whitespaces)))
+    }
+
+    private static func playlistLayout(_ input: String) -> Self? {
+        guard input.hasPrefix("плейлисти ") else { return nil }
+        let value = String(input.dropFirst("плейлисти ".count))
+        guard ["списком", "сіткою", "плиткою", "переліком"].contains(value) else { return nil }
+        return Self(subject: "плейлисти", operation: .set(value))
+    }
+
+    private static func desiredState(_ input: String, subject: String) -> Self? {
+        let full = self.fold(input).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard full.range(of: #"^(?:щоб|щоби|шоб)\b|(?:хочу|потрібно|треба|було б добре|want)\b"#, options: .regularExpression) != nil else { return nil }
+        for prefix in ["не було видно ", "не було помітно ", "не показувало "] where subject.hasPrefix(prefix) {
+            return self.visibilityCommand("сховай " + subject.dropFirst(prefix.count))
+        }
+        let endings: [(Bool, [String])] = [
+            (false, ["не було видно", "не світилися", "не працювали", "не працювала", "не працював", "не працює", "були вимкнені", "було вимкнено", "була вимкнена", "був вимкнений"]),
+            (true, ["було видно", "світилися", "працювали", "працювала", "працював", "працює", "були увімкнені", "було увімкнено", "була увімкнена", "був увімкнений"])
+        ]
+        for (enabled, options) in endings {
+            if let ending = options.first(where: { subject.hasSuffix(" " + $0) }) {
+                let target = String(subject.dropLast(ending.count + 1))
+                return Self(subject: target, operation: .toggle(enabled))
+            }
+        }
+        return self.relativeAdjustment(subject)
+    }
+
+    private static let visibilityVerbs: [(String, Bool)] = [
+        ("не показуй", false), ("не відображай", false), ("сховай", false), ("приховай", false),
+        ("зроби видимим", true), ("зроби видимою", true), ("покажи знову", true)
+    ]
+
+    private static func visibilityCommand(_ phrase: String) -> Self? {
+        for (verb, show) in self.visibilityVerbs where phrase.hasPrefix(verb + " ") {
+            let command = Self(subject: String(phrase.dropFirst(verb.count + 1)), operation: .toggle(show))
+            if command.invertedToggle() != nil || command.stormToggle() != nil { return command }
+            if ["місто", "силует міста", "місто на фоні", "будинки", "будинки на фоні", "сніг", "снігопад"].contains(command.normalizedToggleSubject) {
+                return command
+            }
+            // Other visibility controls may be labelled directly as “Hide …”.
+            return Self(subject: "приховати " + command.subject, operation: .toggle(!show))
+        }
+        return nil
     }
 
     private static func requestedFlashTheme(_ phrase: String) -> String? {
         let aliases: [(String, [String])] = [
-            ("reverseFlash", ["reverse flash", "reverse-flash", "зворотний флеш", "зворотній флеш", "зворотного флеша", "зворотнього флеша", "обратный флеш", "обратного флеша"]),
-            ("flash", ["flashgram", "флешграм", "тему флеша", "режим флеша", "flash gram"]),
+            ("reverseFlash", ["reverse flash", "reverse-flash", "реверс флеш", "реверс", "зворотна", "зворотну", "зворотний флеш", "зворотній флеш", "зворотного флеша", "зворотнього флеша", "обратный флеш", "обратного флеша"]),
+            ("flash", ["flashgram", "флешграм", "флеш", "флеша", "звичайного флеша", "звичайний флеш", "flash gram"]),
+            ("off", ["стандартну", "класичну", "звичайну", "стандартна тема", "класична тема", "classic"]),
         ]
         let normalized = phrase.trimmingCharacters(in: .punctuationCharacters)
-        let verbs = ["увімкни", "увімкнути", "включи", "включити", "постав", "поставити", "встанови", "встановити",
+        let disabling = ["вимкни", "вимкнути", "виключи", "відключи", "disable", "turn off"]
+        let verbs = ["увімкни", "увімкнути", "увімкнеш", "ввімкни", "включи", "включити", "постав", "поставити", "встанови", "встановити",
                      "зміни", "змінити", "перемкни", "перемкнути", "переключи", "переключити",
-                     "enable", "turn on", "switch to", "change", "set", "установи", "измени"]
-        guard let verb = verbs.first(where: { normalized.hasPrefix($0 + " ") }) else { return nil }
+                     "поверни", "повернути", "зроби", "зробити", "enable", "turn on", "switch to", "change", "set", "установи", "измени"]
+        guard let verb = (verbs + disabling).first(where: { normalized.hasPrefix($0 + " ") }) else { return nil }
         var target = String(normalized.dropFirst(verb.count + 1))
-        let prefixes = ["на ", "тему ", "режим "]
-        if let prefix = prefixes.first(where: { target.hasPrefix($0) }) {
+        let prefixes = ["на ", "тему ", "тема ", "режим ", "оформлення "]
+        while let prefix = prefixes.first(where: { target.hasPrefix($0) }) {
             target.removeFirst(prefix.count)
+        }
+        if target.hasSuffix(" тему") { target.removeLast(" тему".count) }
+        if disabling.contains(verb) {
+            return ["тему", "тему флеша", "оформлення", "flashgram style"].contains(target)
+                || aliases.contains(where: { $0.1.contains(target) }) ? "off" : nil
         }
         return aliases.first(where: { $0.1.contains(target) })?.0
     }
@@ -105,12 +221,13 @@ struct GGSettingsAssistantCommand: Equatable {
     private static func relativeAdjustment(_ subject: String) -> Self? {
         let text = subject.trimmingCharacters(in: .punctuationCharacters)
         let endings: [(Int, [String])] = [
-            (1, ["сильнішими", "яскравішими", "густішими", "гучнішим", "яскравіше", "сильніше", "голосніше", "більшими", "stronger", "brighter", "louder"]),
-            (-1, ["слабшими", "тьмянішими", "тихішим", "слабше", "тихіше", "меншими", "dimmer", "weaker", "quieter"]),
+            (1, ["більш яскравими", "більш густими", "сильнішими", "яскравішими", "густішими", "сильніші", "яскравіші", "густіші", "гучнішим", "яскравіше", "сильніше", "голосніше", "гучніше", "більшими", "більше", "stronger", "brighter", "louder"]),
+            (-1, ["менш яскравими", "менш густими", "слабшими", "тьмянішими", "слабші", "тьмяніші", "тихішим", "слабше", "тихіше", "меншими", "менше", "dimmer", "weaker", "quieter"]),
         ]
         for (direction, names) in endings {
             if let suffix = names.first(where: { text.hasSuffix(" " + $0) }) {
                 let target = String(text.dropLast(suffix.count + 1))
+                    .replacingOccurrences(of: #"\s+(?:трошки|трохи|ледь|набагато)$"#, with: "", options: .regularExpression)
                 if !target.isEmpty { return Self(subject: target, operation: .step(direction)) }
             }
         }
@@ -119,15 +236,16 @@ struct GGSettingsAssistantCommand: Equatable {
 
     static func asksForOverview(_ input: String) -> Bool {
         let phrase = self.cleanPhrase(input).trimmingCharacters(in: .punctuationCharacters)
-        return ["що ти вмієш", "що можна змінити", "що ти можеш", "покажи меню", "показати меню", "покажи всі налаштування", "які є налаштування",
+        return ["що ти вмієш", "шо ти вмієш", "що можна змінити", "що ти можеш", "покажи меню", "показати меню", "покажи всі налаштування", "які є налаштування",
                 "что ты умеешь", "покажи меню настроек", "what can you do", "show all settings", "show settings menu",
                 "ماذا يمكنك أن تفعل", "اعرض جميع الإعدادات"].contains(phrase)
     }
 
     static func isReadOnlyRequest(_ input: String) -> Bool {
         let phrase = self.cleanPhrase(input)
+        if self.visibilityVerbs.contains(where: { phrase.hasPrefix($0.0 + " ") }) { return false }
         return self.verbs.last?.prefixes.contains(where: { phrase.hasPrefix($0 + " ") }) == true
-            || ["як ", "де ", "как ", "где ", "how ", "where ", "не ", "don't ", "do not ", "لا "].contains(where: { phrase.hasPrefix($0) })
+            || ["як ", "де ", "чи ", "чому ", "що ", "шо ", "для чого ", "как ", "где ", "почему ", "how ", "where ", "why ", "is ", "what ", "не ", "я не хочу ", "don't ", "do not ", "لا "].contains(where: { phrase.hasPrefix($0) })
     }
 
     /// Ukrainian and Russian share a script. Only load both lookup tables for Cyrillic input.
@@ -156,6 +274,10 @@ struct GGSettingsAssistantCommand: Equatable {
             return ("chats.noDeleteEffect", !show)
         case "кільця історій", "кільця навколо аватарів від історій", "кольца историй", "кольца сторис", "story rings", "story rings on avatars":
             return ("interface.chatList.hideStoryRings", !show)
+        case "мій онлайн", "статус онлайн", "що я онлайн", "шо я онлайн", "моя активність", "мою активність", "online status":
+            return ("ghostMode.hideOnline", !show)
+        case "мій номер", "мій номер телефону", "номер телефону в налаштуваннях", "номер в налаштуваннях", "phone number in settings":
+            return ("ghostMode.hidePhoneInSettings", !show)
         default:
             return nil
         }
@@ -164,7 +286,7 @@ struct GGSettingsAssistantCommand: Equatable {
     func stormToggle() -> Bool? {
         guard case let .toggle(enabled) = self.operation else { return nil }
         switch self.normalizedToggleSubject {
-        case "блискавки", "блискавки на фоні", "блискавки шторму", "блискавки на задньому фоні", "анімацію блискавок", "живий шторм",
+        case "блискавки", "блискавки на фоні", "блискавки шторму", "блискавки на задньому фоні", "анімацію блискавок", "живий шторм", "грозу", "гроза",
              "молнии", "молнии на фоне", "молнии шторма", "анимацию молний", "lightning", "lightning animation", "storm lightning", "background lightning":
             return enabled
         default:
@@ -180,17 +302,41 @@ struct GGSettingsAssistantCommand: Equatable {
 
     static func number(_ value: String) -> Double? {
         let value = self.fold(value)
-        let trimmed = value.replacingOccurrences(of: #"\s*(%|відсотків|відсотки|процентів|процентов|percent)\s*$"#, with: "", options: .regularExpression)
+        let trimmed = value.replacingOccurrences(of: #"\s*(%|відсотків|відсотки|відсоток|відсотка|процентів|процентов|percent)\s*$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
-        guard let number = Double(trimmed), number.isFinite else {
-            return nil
+            .replacingOccurrences(of: "−", with: "-")
+        if let number = Double(trimmed), number.isFinite {
+            return number
         }
-        return number
+        let small = ["нуль", "один", "два", "три", "чотири", "пять", "шість", "сім", "вісім", "девять",
+                     "десять", "одинадцять", "дванадцять", "тринадцять", "чотирнадцять", "пятнадцять", "шістнадцять", "сімнадцять", "вісімнадцять", "девятнадцять"]
+        let tens = ["двадцять", "тридцять", "сорок", "пятдесят", "шістдесят", "сімдесят", "вісімдесят", "девяносто", "сто"]
+        let words = trimmed.filter { !"ʼ’'".contains($0) }.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words.count == 1, let word = words.first, let index = small.firstIndex(of: word) {
+            return Double(index)
+        }
+        if let first = words.first, let ten = tens.firstIndex(of: first) {
+            let base = (ten + 2) * 10
+            if words.count == 1 { return Double(base) }
+            if words.count == 2, base < 100, let unit = small.prefix(10).firstIndex(of: words[1]), unit > 0 {
+                return Double(base + unit)
+            }
+        }
+        return nil
+    }
+
+    static func boolean(_ value: String) -> Bool? {
+        switch self.fold(value).trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "увімкнено", "ввімкнено", "включено", "увімк", "увімкнути", "включить", "on", "enabled", "true", "مفعّل": return true
+        case "вимкнено", "виключено", "выключено", "вимк", "вимкнути", "выключить", "off", "disabled", "false", "معطّل": return false
+        default: return nil
+        }
     }
 
     static func followUp(_ input: String) -> Operation? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), !self.isReadOnlyRequest(input) else { return nil }
+        let text = self.cleanPhrase(input).trimmingCharacters(in: CharacterSet(charactersIn: " ,.!…"))
         let normalized = self.fold(text)
         for prefix in ["на ", "до ", "to "] where normalized.hasPrefix(prefix) {
             let value = String(text.dropFirst(prefix.count))
@@ -201,7 +347,22 @@ struct GGSettingsAssistantCommand: Equatable {
         if self.number(text) != nil {
             return .set(text)
         }
+        guard !normalized.isEmpty else { return nil }
+        let bare = self.fold(text.replacingOccurrences(of: #"\s+(?:його|її|це|їх|it)$"#, with: "", options: .regularExpression))
+        for (prefixes, operation) in self.verbs where operation != .find && operation != .set("") {
+            if prefixes.contains(where: { self.fold($0) == bare }) { return operation }
+        }
+        let relative = bare.replacingOccurrences(of: #"^(?:ще|трохи|трошки)\s+"#, with: "", options: .regularExpression)
+        if let command = self.relativeAdjustment("setting " + relative), command.subject == "setting" {
+            return command.operation
+        }
         return nil
+    }
+
+    static func selectsClarification(_ input: String, labelled label: String) -> Bool {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), !self.isReadOnlyRequest(input) else { return false }
+        return self.fold(input).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+            == self.fold(label).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
     }
 
     fileprivate static func fold(_ value: String) -> String {

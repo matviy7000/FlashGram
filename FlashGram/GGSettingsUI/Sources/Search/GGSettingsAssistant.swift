@@ -3,10 +3,13 @@ import Display
 import GGCore
 
 private let ggSettingsAssistantAliases: [String: [String]] = [
-    "appearance.theme.flashDesign": ["тема", "тему", "тема флеша", "режим флеша", "оформлення флеша", "зворотній флеш", "reverse flash", "theme", "FlashGram style", "тема оформления"],
+    "appearance.theme.flashVariant": ["FlashGram style", "тема", "тему", "оформлення", "стиль флеша", "зворотній флеш", "reverse flash", "theme", "тема оформления"],
+    "appearance.theme.flashDesign": ["дизайн флеша", "оформлення флеша", "режим флеша", "flash design"],
     "appearance.theme.flashAnimations": ["анімації флеша", "всі ефекти флеша", "переходи між екранами флеша", "анимации флеша", "эффекты флеша", "переходы флеша", "flash effects", "speed force effects", "flash transitions"],
-    "appearance.theme.stormIntensity": ["блискавки", "блискавки на фоні", "фонова гроза", "яскравість блискавок", "інтенсивність блискавок", "сила шторму", "lightning intensity", "storm lightning intensity", "молнии", "яркость молний", "интенсивность молний"],
-    "appearance.theme.stormCity": ["місто під блискавками", "місто на фоні", "будинки під грозою", "силует міста", "силуэт города", "city skyline"],
+    "appearance.theme.stormIntensity": ["блискавки", "блискавок", "гроза", "грозу", "блискавки на фоні", "фонова гроза", "яскравість блискавок", "інтенсивність блискавок", "густина блискавок", "сила шторму", "lightning intensity", "storm lightning intensity", "молнии", "яркость молний", "интенсивность молний"],
+    "appearance.theme.stormCity": ["місто", "будинки", "панорама", "місто під блискавками", "місто на фоні", "будинки на фоні", "будинки під грозою", "силует міста", "силуэт города", "city skyline"],
+    "music.themeStyle": ["стиль музики", "тема музики", "тему музики", "музичну тему", "оформлення музики", "оформлення плеєра", "вигляд плеєра", "плеєр", "music theme", "player style"],
+    "music.playlistLayoutMode": ["вигляд плейлистів", "розкладка плейлистів", "плейлисти", "макет плейлистов", "playlist layout"],
     "appearance.theme.splash": ["заставка", "заставку", "лого при запуску", "логотип при відкритті програми", "спалах при запуску", "логотип при запуске", "вспышка при открытии", "startup logo", "app opening animation", "splash screen"],
     GGFlashState.voiceBolt.key: ["ефект голосових", "заряд голосового", "блискавка при відправці голосового", "ефект відправлення голосових", "эффект голосовых", "разряд при отправке голосового", "молния при отправке голосового", "voice send effect", "voice message bolt", "lightning when sending voice messages"],
     GGFlashState.recordingRing.key: ["кільце запису голосового", "ефект навколо мікрофона", "пульсація мікрофона", "іскри мікрофона", "кольцо записи голосового", "эффект вокруг микрофона", "пульсация микрофона", "recording ring", "microphone glow", "microphone pulse"],
@@ -30,7 +33,14 @@ private let ggSettingsAssistantAliases: [String: [String]] = [
     "appearance.profileBackground.opacity": ["прозорість відеофону профілю", "прозрачность видеообоев профиля", "animated profile wallpaper opacity"],
     "interface.chatList.hidePreview": ["антипідглядання", "приховати текст чатів", "превʼю в списку чатів", "скрытие текста чатов", "hide chat previews"],
     "interface.folders.hideAllChats": ["папка усі чати", "папка все чаты", "all chats folder"],
-    "voice.morph.enabled": ["змінювач голосу", "зміна голосу", "voice changer"]
+    "voice.morph.enabled": ["змінювач голосу", "зміна голосу", "voice changer"],
+    "antiDelete.enabled": ["антивидалення", "анти видалення", "антиделіт", "зберігати видалені повідомлення", "збереження видалених повідомлень", "антиудаление", "anti delete"],
+    "antiDelete.keepOwn": ["мої видалені повідомлення", "зберігати мої видалені повідомлення"],
+    "ghostMode.group": ["привид", "невидимка", "режим привида", "режим привид", "режим невидимки", "гост режим", "ghost mode", "режим призрака"],
+    "ghostMode.hideReadReceipts": ["приховати прочитання", "приховати прочитане", "сховати статус прочитання", "приховати галочки прочитання", "hide read receipts"],
+    "ghostMode.hideOnline": ["приховати онлайн", "приховати мій онлайн", "приховати статус онлайн", "приховати мою активність", "hide online"],
+    "ghostMode.hideTyping": ["приховати набір тексту", "приховати що я пишу", "приховати індикатор набору", "hide typing"],
+    "ghostMode.hidePhoneInSettings": ["приховати номер", "приховати мій номер", "приховати номер телефону", "hide phone number in settings"]
 ]
 
 private func ggSettingsAssistantSupports(_ operation: GGSettingsAssistantCommand.Operation, row: GGMenuRow?) -> Bool {
@@ -44,6 +54,8 @@ private func ggSettingsAssistantSupports(_ operation: GGSettingsAssistantCommand
     case (.toggle, .toggle), (.toggle, .expandableGroup), (.set, .slider), (.step, .slider),
          (.set, .choice), (.set, .discreteChoice), (.set, .cards):
         return true
+    case let (.set(value), .toggle), let (.set(value), .expandableGroup):
+        return GGSettingsAssistantCommand.boolean(value) != nil
     default:
         return false
     }
@@ -56,7 +68,7 @@ private func ggSettingsAssistantSetChoice(_ value: String, rowId: String, bindin
         for language in languageCodes {
             labels.append(GGLocalization.shared.withLookupLanguage(language, option.title))
         }
-        if rowId == "appearance.theme.flashDesign" {
+        if rowId == "appearance.theme.flashVariant" {
             switch option.value {
             case "reverseFlash":
                 labels += ["зворотний флеш", "зворотній флеш", "зворотнього флеша", "зворотного флеша", "обратный флеш", "reverse flash"]
@@ -68,6 +80,21 @@ private func ggSettingsAssistantSetChoice(_ value: String, rowId: String, bindin
                 break
             }
         }
+        if rowId == "music.themeStyle" {
+            switch option.value {
+            case "followFlash": labels += ["як в основній темі", "основна тема", "як у програмі", "як у FlashGram", "тема програми"]
+            case "flashGram": labels += ["флешграм", "флеш", "флеша"]
+            case "reverseFlash": labels += ["зворотний флеш", "зворотній флеш", "зворотнього флеша"]
+            case "appleMusic": labels += ["епл мюзік", "епл мьюзік", "апл мюзік"]
+            case "spotify": labels += ["спотіфай", "спотіфая", "спотифай"]
+            case "deezer": labels += ["дізер", "дізера"]
+            case "youtubeMusic": labels += ["ютуб мюзік", "ютуб музика", "youtube"]
+            case "soundCloud": labels += ["саундклауд", "саундклауда"]
+            default: break
+            }
+        } else if rowId == "music.playlistLayoutMode" {
+            labels += option.value == "grid" ? ["сіткою", "плиткою"] : ["списком", "переліком"]
+        }
         return GGSettingsAssistantModel.Candidate(id: option.value, labels: labels)
     }
     let matches = GGSettingsAssistantModel.rank(value, in: candidates)
@@ -77,8 +104,8 @@ private func ggSettingsAssistantSetChoice(_ value: String, rowId: String, bindin
     if binding.value(in: menu) != first.id {
         binding.set(first.id, in: menu)
     }
-    let actualValue = binding.value(in: menu)
-    return options.first(where: { $0.value == actualValue })?.title()
+    guard binding.value(in: menu) == first.id else { return nil }
+    return options.first(where: { $0.value == first.id })?.title()
 }
 
 private func ggSettingsAssistantApply(_ operation: GGSettingsAssistantCommand.Operation, row: GGMenuRow, menu: GGMenuContext) -> String? {
@@ -87,7 +114,11 @@ private func ggSettingsAssistantApply(_ operation: GGSettingsAssistantCommand.Op
         if binding.value(in: menu) != value {
             binding.set(value, in: menu)
         }
-        return binding.value(in: menu) ? GGStrings.Menu.Settings.valueOn : GGStrings.Menu.Settings.valueOff
+        guard binding.value(in: menu) == value else { return nil }
+        return value ? GGStrings.Menu.Settings.valueOn : GGStrings.Menu.Settings.valueOff
+    case let (.set(text), .toggle), let (.set(text), .expandableGroup):
+        guard let value = GGSettingsAssistantCommand.boolean(text) else { return nil }
+        return ggSettingsAssistantApply(.toggle(value), row: row, menu: menu)
     case let (.set(value), .choice(binding, options)), let (.set(value), .discreteChoice(binding, options)):
         return ggSettingsAssistantSetChoice(value, rowId: row.id, binding: binding, options: options.map { ($0.value, $0.title) }, menu: menu)
     case let (.set(value), .cards(binding, options)):
@@ -165,13 +196,13 @@ func ggSettingsAssistantLocalCandidates(_ input: String, menu: GGMenuContext) ->
     }
     let subject = GGSettingsAssistantCommand.parse(input)?.subject ?? input
     let ranked = GGSettingsAssistantModel.rankForLookup(subject, in: candidates)
-    return ranked.prefix(9).compactMap { match in
+    return ranked.prefix(6).compactMap { match in
         guard let entry = byId[match.id] else { return nil }
         let row = entry.focusRowId.flatMap { GGMenuStorage.shared.rowsById[$0] }
         let path = (entry.path + [entry.title]).joined(separator: " › ")
         let variants = (ggSettingsAssistantAliases[entry.id] ?? []).prefix(2).joined(separator: ", ")
         let capabilities = ggSettingsAssistantCapabilities(row, menu: menu)
-        let description = "\(path.prefix(110)) [\(capabilities.prefix(100))] \(variants.prefix(55))"
+        let description = "\(path.prefix(96)) [\(capabilities.prefix(100))] \(variants.prefix(44))"
         return (entry, description)
     }
 }
@@ -252,7 +283,8 @@ func ggSettingsAssistantResolve(_ command: GGSettingsAssistantCommand, menu: GGM
         return .unavailable
     }
 
-    if GGSettingsAssistantModel.canApply(command, matches: matches, aliases: ggSettingsAssistantAliases[first.id] ?? []) {
+    let explicitNames = [first.title] + (ggSettingsAssistantAliases[first.id] ?? []) + (alternateLabels[first.id] ?? [])
+    if GGSettingsAssistantModel.canApply(command, matches: matches, aliases: explicitNames) {
         return .matched(first, command.operation)
     }
     return .clarify(Array(results))

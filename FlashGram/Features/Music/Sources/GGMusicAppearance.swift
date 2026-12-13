@@ -138,6 +138,13 @@ enum GGMusicAppearance {
     static let followsFlash = GGSetting<Bool>("music.themeFollowsFlash", default: true)
     static let layoutMode = GGSetting<GGMusicPlaylistLayout>("music.playlistLayoutMode", default: .grid)
 
+    static func selectStyle(_ style: GGMusicThemeStyle) {
+        GGSettingsStore.shared.performBatchChanges {
+            self.style.set(style)
+            self.followsFlash.set(false)
+        }
+    }
+
     static var current: GGMusicThemeStyle {
         if self.followsFlash.value {
             switch GGFlashState.shared.variant {

@@ -166,14 +166,11 @@ enum GGLocalAssistantInference {
         let mode = readOnly ? "This is a question about a setting. Use find, clarify, or unavailable." : "Use the action the user actually requests."
         let prompt = """
         <|im_start|>system
-        You help with FlashGram settings. Each numbered row shows its real menu path, allowed actions, and where relevant its current value or valid values. Select the most specific row and only an action it lists.
+        Match the user's FlashGram settings request to a numbered row. Use only its listed actions.
         \(mode)
-        Return JSON with action, index, value in that order. The value is empty unless action is set. For set, use the requested number or one listed option, not the current value by default. For an unclear request use clarify with index 0. For a feature outside the catalogue use unavailable with index 0.
-        off: disable, вимкни, виключи, відключи, выключи, отключи.
-        on: enable, увімкни, включи, включить.
-        find: show, where, знайди, де, де знаходиться, найди, где.
-        down: reduce, зменш, приглуши, уменьши. up: increase, збільш, увеличь.
-        set: set a specific number, встанови на, поставь на.
+        Output only JSON: action, index, value. Use an empty value except for set. For set, use the requested number or a listed option. Use index 0 with clarify or unavailable if the target or change is unclear.
+        Direct requests include “щоб не працювало” (off), “хочу щоб працювало” (on), “блискавки яскравіше” (up), “гучність трохи тихіше” (down), and “вистав на шістдесят” (set, 60).
+        “Де увімкнути”, “чи ввімкнено”, “как включить”, “how to enable”, and “не вимикай” are not requests to edit. For them use find or clarify.
         Numbered settings:
         \(catalogue)
         <|im_end|>

@@ -17,6 +17,7 @@
   "menu.about.versionCopied": "Version copied",
   "menu.assistant.cancelled": "Okay, no changes made.",
   "menu.assistant.choose": "Choose a Setting",
+  "menu.assistant.clarifyCommand": "Which setting did you mean by “{setting}”?",
   "menu.assistant.confirmDown": "Which setting should I lower?",
   "menu.assistant.confirmOff": "Which setting should I turn off?",
   "menu.assistant.confirmOn": "Which setting should I turn on?",

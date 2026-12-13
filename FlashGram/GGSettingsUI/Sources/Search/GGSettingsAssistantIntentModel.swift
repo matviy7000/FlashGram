@@ -49,7 +49,8 @@ enum GGSettingsAssistantIntentModel {
     }
 
     static func inferEdit(_ input: String) -> GGSettingsAssistantCommand? {
-        let words = input.split(whereSeparator: { $0.isWhitespace })
+        guard !GGSettingsAssistantCommand.isReadOnlyRequest(input) else { return nil }
+        let words = GGSettingsAssistantCommand.cleanPhrase(input).split(whereSeparator: { $0.isWhitespace })
         guard words.count >= 2 else { return nil }
         var best: (command: GGSettingsAssistantCommand, margin: Double)?
         for count in 1 ... min(3, words.count - 1) {

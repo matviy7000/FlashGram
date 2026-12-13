@@ -315,12 +315,28 @@ enum GGAppearanceMenu {
         GGMenuRegistry.register(GGMenuRow(id: "appearance.theme.hideSeparators", section: main, order: 300, title: { GGStrings.Appearance.Theme.hideSeparators }, kind: .toggle(.global(GGAppearanceSettings.hideSeparators))))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.theme.nameSaturation", section: main, order: 400, title: { GGStrings.Appearance.Theme.nameSaturation }, subtitle: { GGStrings.Appearance.Theme.nameSaturationInfo }, kind: .slider(.global(GGAppearanceSettings.nameColorSaturation), range: 0.0 ... 100.0, step: 5.0, format: GGAppearanceMenu.percent)))
 
+        let themeBinding = GGMenuBinding<String>.custom(
+            key: GGAppearanceSettings.flashVariant.key,
+            read: { _ in
+                GGAppearanceSettings.flashDesign.value ? GGAppearanceSettings.flashVariant.value : GGFlashThemeVariant.off.rawValue
+            },
+            write: { value, _ in
+                if let variant = GGFlashThemeVariant(rawValue: value) { GGFlashState.select(variant) }
+            },
+            isDefault: { _ in GGAppearanceSettings.flashDesign.isDefault && GGAppearanceSettings.flashVariant.isDefault },
+            reset: { _ in
+                GGSettingsStore.shared.performBatchChanges {
+                    GGAppearanceSettings.flashDesign.reset()
+                    GGAppearanceSettings.flashVariant.reset()
+                }
+            }
+        )
         GGMenuRegistry.register(GGMenuRow(
             id: "appearance.theme.flashVariant",
             section: main,
             order: 410,
             title: { GGStrings.Appearance.Theme.flashVariant },
-            kind: .discreteChoice(.global(GGAppearanceSettings.flashVariant), options: [
+            kind: .discreteChoice(themeBinding, options: [
                 GGMenuChoiceOption(value: GGFlashThemeVariant.flash.rawValue, title: { "FlashGram" }),
                 GGMenuChoiceOption(value: GGFlashThemeVariant.reverseFlash.rawValue, title: { "Reverse Flash" }),
                 GGMenuChoiceOption(value: GGFlashThemeVariant.off.rawValue, title: { GGStrings.Appearance.Edges.styleOff })
