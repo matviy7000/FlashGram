@@ -1713,6 +1713,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         
         var state: SemanticStatusNodeState
         var streamingState: SemanticStatusNodeState = .none
+        var isFileDownloadControl = false
         
         let isSending = message.flags.isSending
         
@@ -1787,6 +1788,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             state = .check(appearance: nil)
                         } else {
                             state = .progress(value: CGFloat(adjustedProgress), cancelEnabled: true, appearance: nil, animateRotation: true)
+                            isFileDownloadControl = !isAudio && !isSending
                         }
                     }
                 case .Local:
@@ -1802,6 +1804,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         state = .play
                     } else {
                         state = .download
+                        isFileDownloadControl = !isAudio && !isSending
                     }
                 }
             case let .playbackStatus(playbackStatus):
@@ -1855,13 +1858,16 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         var backgroundNodeColor: UIColor
         let foregroundNodeColor: UIColor
         var statusGlassTint: UIColor?
-        if self.iconNode != nil {
+        let flashPalette = arguments.customTintColor == nil && presentationData.theme.theme.overallDarkAppearance
+            ? GGFlashState.shared.variant.palette : nil
+        if isFileDownloadControl, let flashPalette {
+            backgroundNodeColor = .white
+            foregroundNodeColor = UIColor(rgb: incoming ? flashPalette.incoming : flashPalette.outgoing)
+        } else if self.iconNode != nil {
             backgroundNodeColor = presentationData.theme.theme.chat.message.mediaOverlayControlColors.fillColor
             foregroundNodeColor = .white
         } else {
-            let usesFlashVoiceColors = isVoice && arguments.customTintColor == nil
-                && presentationData.theme.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
-            let voicePalette = usesFlashVoiceColors ? GGFlashState.shared.variant.palette : nil
+            let voicePalette = isVoice ? flashPalette : nil
             backgroundNodeColor = arguments.customTintColor ?? (voicePalette == nil ? messageTheme.mediaActiveControlColor : .white)
             if case .customIcon = state {
                 if backgroundNodeColor.rgb == 0xffffff { backgroundNodeColor = UIColor(rgb: 0x555555) }
