@@ -17,10 +17,11 @@ import GGAppearanceSettings
 enum GGChatDecor {
     static func register() {
         GGChatScreenHooks.overlays.register({ screen in
+            let storm = GGChatStormOverlay(context: screen.context)
             if screen.isPreview {
-                return []
+                return [storm]
             }
-            return [GGChatStormOverlay(context: screen.context), GGChatBackgroundOverlay(), GGChatEdgesOverlay(context: screen.context)]
+            return [storm, GGChatBackgroundOverlay(), GGChatEdgesOverlay(context: screen.context)]
         }, order: 100)
 
         GGLifecycleHooks.applicationDidBecomeActive.register({
