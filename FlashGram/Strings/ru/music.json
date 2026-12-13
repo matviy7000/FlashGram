@@ -43,6 +43,8 @@
   "music.lyrics": "Текст песни",
   "music.lyricsConsent": "Найти текст песни? Её название и исполнитель будут отправлены в LRCLIB.",
   "music.lyricsUnavailable": "Текст песни недоступен",
+  "music.matchAudioFiles": "Сопоставить аудиофайлы",
+  "music.matchAudioFilesResult": "Сопоставлено файлов: {matched}. Пропущено: {skipped}.",
   "music.newPlaylist": "Новый плейлист",
   "music.next": "Следующий трек",
   "music.noSongsFound": "Песни не найдены.",

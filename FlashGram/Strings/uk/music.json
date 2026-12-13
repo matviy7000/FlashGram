@@ -43,6 +43,8 @@
   "music.lyrics": "Текст пісні",
   "music.lyricsConsent": "Знайти текст пісні? Її назву та виконавця буде надіслано в LRCLIB.",
   "music.lyricsUnavailable": "Текст пісні недоступний",
+  "music.matchAudioFiles": "Зіставити аудіофайли",
+  "music.matchAudioFilesResult": "Зіставлено файлів: {matched}. Пропущено: {skipped}.",
   "music.newPlaylist": "Новий плейлист",
   "music.next": "Наступний трек",
   "music.noSongsFound": "Пісень не знайдено.",

@@ -1396,8 +1396,14 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
 }
 
 final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
+    private enum FileImport {
+        case append
+        case replace(GGMusicTrack)
+        case matchPlaylist
+    }
+
     private let id: String
-    private var pendingFileImport: (action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>, catalogTrack: GGMusicTrack?)?
+    private var pendingFileImport: (action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>, mode: FileImport)?
     private var fileImportLease: GGMusicFileLease?
     private var playbackRequest = UUID()
     private var selecting = false
@@ -1472,6 +1478,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                        ("link", GGStrings.Music.addLink, "link.badge.plus", true),
                        ("channel", GGStrings.Music.addChannel, "paperplane", true),
                        ("file", GGStrings.Music.addAudioFile, "folder", self.fileImportLease == nil),
+                       ("matchFiles", GGStrings.Music.matchAudioFiles, "music.note.list", self.fileImportLease == nil && playlist.tracks.contains(where: \.canFindFullAudio)),
                        ("rename", GGStrings.Music.rename, "pencil", true),
                        ("delete", GGStrings.Music.deletePlaylist, "trash", true)]
         self.presentOptions(title: playlist.title, options: actions.map { id, title, icon, enabled in
@@ -1539,7 +1546,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         var options = [play, lyrics, download]
         if track.serviceURL != nil {
             options.append(GGMusicOption(title: GGStrings.Music.attachAudioFile, icon: "folder", enabled: self.fileImportLease == nil) { [weak self] in
-                self?.pickAudioFile(for: track)
+                self?.pickAudioFile(.replace(track))
             })
             options.append(GGMusicOption(title: GGStrings.Music.downloadAudioLink, icon: "link", enabled: !self.session.isDownloading) { [weak self] in
                 self?.attachAudioLink(to: track)
@@ -1576,6 +1583,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             case "songs": self.findSongs(in: self.id)
             case "channel": self.pickChannel(target: self.id)
             case "file": self.pickAudioFile()
+            case "matchFiles": self.pickAudioFile(.matchPlaylist)
             case "link":
                 self.prompt(title: GGStrings.Music.addLink, url: true) { [weak self] url in
                     guard let self else { return }
@@ -1616,13 +1624,14 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         }
     }
 
-    private func pickAudioFile(for catalogTrack: GGMusicTrack? = nil) {
+    private func pickAudioFile(_ mode: FileImport = .append) {
         guard self.pendingFileImport == nil, self.fileImportLease == nil else { return }
-        if let catalogTrack {
+        if case let .replace(catalogTrack) = mode {
             guard catalogTrack.serviceURL != nil, self.playlist?.tracks.contains(catalogTrack) == true else { return }
         }
-        self.pendingFileImport = (self.session.libraryAction(), catalogTrack)
+        self.pendingFileImport = (self.session.libraryAction(), mode)
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
+        if case .matchPlaylist = mode { picker.allowsMultipleSelection = true }
         picker.delegate = self
         self.native(picker)
     }
@@ -1634,41 +1643,64 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let pending = self.pendingFileImport
         self.pendingFileImport = nil
-        guard let (action, catalogTrack) = pending, let url = urls.first, self.session.consume(action) else { return }
+        guard let (action, mode) = pending, !urls.isEmpty, self.session.consume(action) else { return }
         let expected = GGMusicLibrary.playlists.snapshot(for: self.session.context.account.id.gg)
-        guard action.isCurrent(if: expected) else { return }
+        guard action.isCurrent(if: expected), let index = expected.value.firstIndex(where: { $0.id == self.id }) else { return }
         let directory = GGMusicLibrary.directory(self.session.context)
         let lease = GGMusicFileLease()
         self.fileImportLease = lease
         Task { [weak self] in
-            do {
-                let track = try await GGMusicLocalImport.prepare(url, directory: directory, lease: lease, catalogTrack: catalogTrack)
-                let accepted = self?.commitAudioFile(track, replacing: catalogTrack, expected: expected, action: action) ?? false
-                if !accepted {
+            var prepared: [String: GGMusicTrack] = [:]
+            var saved = false
+            defer {
+                for track in prepared.values where !saved {
                     try? FileManager.default.removeItem(at: directory.appendingPathComponent(GGMusicLibrary.offlineFileName(track)))
                 }
-            } catch {
-                if lease.isActive && self?.session.isCurrent(action) == true { self?.error(GGStrings.Music.audioImportFailed) }
+                if self?.fileImportLease === lease { self?.fileImportLease = nil }
             }
-            if self?.fileImportLease === lease { self?.fileImportLease = nil }
+            var playlists = expected.value
+            switch mode {
+            case .matchPlaylist:
+                let recordings = Dictionary(grouping: playlists[index].tracks.filter(\.canFindFullAudio).compactMap { track in
+                    track.recording.map { ($0, track) }
+                }, by: { $0.0 }).mapValues { $0.map { $0.1 } }
+                for url in urls {
+                    guard lease.isActive, self?.session.isCurrent(action) == true else { return }
+                    let track = try? await GGMusicLocalImport.prepare(url, directory: directory, lease: lease, matchCatalog: { recording, duration in
+                        guard let match = GGMusicLocalImport.matchedCatalogTrack(recordings[recording] ?? [], duration: duration),
+                              prepared[match.id] == nil else { return nil }
+                        return match
+                    })
+                    if let track { prepared[track.id] = track }
+                }
+                playlists[index].tracks = playlists[index].tracks.map { prepared[$0.id] ?? $0 }
+            case .append, .replace:
+                let target: GGMusicTrack?
+                if case let .replace(track) = mode { target = track } else { target = nil }
+                guard let track = try? await GGMusicLocalImport.prepare(urls[0], directory: directory, lease: lease, catalogTrack: target) else {
+                    if lease.isActive && self?.session.isCurrent(action) == true { self?.error(GGStrings.Music.audioImportFailed) }
+                    return
+                }
+                prepared[track.id] = track
+                if let target {
+                    guard let trackIndex = playlists[index].tracks.firstIndex(of: target) else { return }
+                    playlists[index].tracks[trackIndex] = track
+                } else {
+                    playlists[index].tracks.append(track)
+                }
+            }
+            guard lease.isActive, self?.session.isCurrent(action) == true else { return }
+            if !prepared.isEmpty {
+                saved = GGMusicLibrary.playlists.set(playlists, matching: expected) != nil
+                if !saved {
+                    if self?.session.isCurrent(action) == true { self?.error(GGStrings.Music.libraryLimit) }
+                    return
+                }
+            }
+            if case .matchPlaylist = mode, let self, self.navigationController?.topViewController === self {
+                self.error(GGStrings.Music.matchAudioFilesResult(matched: String(prepared.count), skipped: String(urls.count - prepared.count)))
+            }
         }
-    }
-
-    private func commitAudioFile(_ track: GGMusicTrack, replacing catalogTrack: GGMusicTrack?,
-                                 expected: GGAccountSettingSnapshot<[GGMusicPlaylist]>,
-                                 action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
-        guard self.session.isCurrent(action) else { return false }
-        var playlists = expected.value
-        guard let index = playlists.firstIndex(where: { $0.id == self.id }) else { return false }
-        if let catalogTrack {
-            guard let trackIndex = playlists[index].tracks.firstIndex(of: catalogTrack) else { return false }
-            playlists[index].tracks[trackIndex] = track
-        } else {
-            playlists[index].tracks.append(track)
-        }
-        if GGMusicLibrary.playlists.set(playlists, matching: expected) != nil { return true }
-        if self.session.isCurrent(action) { self.error(GGStrings.Music.libraryLimit) }
-        return false
     }
 
     deinit { self.fileImportLease?.cancel() }

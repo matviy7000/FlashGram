@@ -10106,6 +10106,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.lyricsUnavailable")
         }
 
+        /// Match audio files
+        public static var matchAudioFiles: Swift.String {
+            return GGLocalization.shared.string("music.matchAudioFiles")
+        }
+
+        /// Matched files: {matched}. Skipped files: {skipped}.
+        public static func matchAudioFilesResult(matched: Swift.String, skipped: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.matchAudioFilesResult", [("matched", matched), ("skipped", skipped)])
+        }
+
         /// No matching audio in Telegram.
         public static var nativeAudioUnavailable: Swift.String {
             return GGLocalization.shared.string("music.nativeAudioUnavailable")

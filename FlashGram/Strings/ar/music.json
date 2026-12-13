@@ -43,6 +43,8 @@
   "music.lyrics": "كلمات الأغنية",
   "music.lyricsConsent": "هل تريد العثور على كلمات الأغنية؟ سيُرسل عنوانها واسم الفنان إلى LRCLIB.",
   "music.lyricsUnavailable": "كلمات الأغنية غير متاحة",
+  "music.matchAudioFiles": "مطابقة ملفات الصوت",
+  "music.matchAudioFilesResult": "الملفات المطابقة: {matched}. الملفات المتخطاة: {skipped}.",
   "music.newPlaylist": "قائمة تشغيل جديدة",
   "music.next": "المقطع التالي",
   "music.noSongsFound": "لم يتم العثور على أغانٍ.",

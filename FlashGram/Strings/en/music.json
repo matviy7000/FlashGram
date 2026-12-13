@@ -43,6 +43,8 @@
   "music.lyrics": "Lyrics",
   "music.lyricsConsent": "Find lyrics for this track? Its title and artist will be sent to LRCLIB.",
   "music.lyricsUnavailable": "Lyrics unavailable",
+  "music.matchAudioFiles": "Match audio files",
+  "music.matchAudioFilesResult": "Matched files: {matched}. Skipped files: {skipped}.",
   "music.newPlaylist": "New playlist",
   "music.next": "Next track",
   "music.noSongsFound": "No songs found.",

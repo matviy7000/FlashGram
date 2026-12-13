@@ -110,6 +110,19 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(downloaded.removingInternetDownload(), catalog)
     }
 
+    func testBatchFileMatchUsesDurationAndSkipsAmbiguousVersions() {
+        let album = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                title: "Song", performer: "Artist", duration: 200)
+        let edit = GGMusicTrack(url: "https://open.spotify.com/track/1111111111ABCDEFGHIJKL",
+                               title: "Song", performer: "Artist", duration: 194)
+        let another = GGMusicTrack(url: "https://open.spotify.com/track/2222222222ABCDEFGHIJKL",
+                                  title: "Song", performer: "Artist", duration: 199)
+        XCTAssertEqual(GGMusicLocalImport.matchedCatalogTrack([edit, album], duration: 199.8), album)
+        XCTAssertNil(GGMusicLocalImport.matchedCatalogTrack([album, edit], duration: 30))
+        XCTAssertNil(GGMusicLocalImport.matchedCatalogTrack([edit, another, album], duration: 199.5))
+        XCTAssertNil(GGMusicLocalImport.matchedCatalogTrack([album, another, edit], duration: 199.5))
+    }
+
     func testLibraryStoresMetadataWithoutPrivateMessageText() throws {
         try ggMusicOnMain {
             let file = GGMusicFixtures.file()
