@@ -54,6 +54,7 @@ final class GGMusicSession {
         self.disposables.add((context.sharedContext.mediaManager.musicMediaPlayerState
         |> deliverOnMainQueue).start(next: { [weak self] value in
             guard let self else { return }
+            let hadPlayerState = self.playerState != nil
             self.playerState = nil
             if let (account, state, _) = value, account.id == context.account.id,
                case let .state(state) = state, let playlist = self.playback,
@@ -68,7 +69,9 @@ final class GGMusicSession {
                     }
                 }
             }
-            self.changed()
+            if hadPlayerState || self.playerState != nil {
+                self.changed()
+            }
         }))
     }
 

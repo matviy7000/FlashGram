@@ -73,6 +73,7 @@ final class SettingsScreenComponent: Component {
         private var searchEdgeEffectView: EdgeEffectView?
         /// Today's bottom edge over the tab bar's band (PIS:5720-5725).
         private let bottomEdgeEffectView = EdgeEffectView()
+        private let flashStorm = GGFlashStormView(style: .profile)
         /// Only the header is coloured, as the profile's (`ProfileColorExtent.header`, the user's call of 2026-11-26): the
         /// middle of the colours' edge while the account's profile is coloured; the latch that turns the header standard
         /// as the colours leave with the scroll (`ProfileHeaderColorLatch`), what it decided, and what the layout shows
@@ -88,6 +89,7 @@ final class SettingsScreenComponent: Component {
             super.init(frame: frame)
             self.core.host = self
             self.core.install(in: self)
+            self.insertSubview(self.flashStorm, belowSubview: self.core.pageScroller)
             // The account's photos as today's Settings lists them ("Public Photo" on the fallback).
             self.core.photoView.isSettings = true
             // The gifts' grab and spin on the page (the core's, as the profile's).
@@ -368,7 +370,11 @@ final class SettingsScreenComponent: Component {
                 self.updateHeaderColor(gradient: nil, fade: ProfileHeaderColorFade(firstCardMinY: 0.0), width: availableSize.width, transition: .immediate)
             }
 
-            transition.setBackgroundColor(view: self, color: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor)
+            let flashColor = theme.overallDarkAppearance ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant) : nil
+            let showsStorm = flashColor != nil && !self.isEditing
+            transition.setBackgroundColor(view: self, color: (showsStorm ? flashColor : nil) ?? pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor)
+            self.flashStorm.frame = CGRect(origin: .zero, size: availableSize)
+            self.flashStorm.configure(active: showsStorm, animate: GGFlashStormView.isAnimationsEnabled)
             core.pocketHeight = rowCenterY + 58.0
             // The pocket: the page's colour, and over it the header's top colour as much as the colours are left as the
             // header collapses (the core's pass sets its alpha), so the bar's colour leaves with the scroll.
@@ -381,16 +387,21 @@ final class SettingsScreenComponent: Component {
             if let headerColorPocketColor {
                 core.headerColorPocketView.update(content: headerColorPocketColor, blur: true, alpha: 1.0, rect: pocketRect, edge: .top, edgeSize: 72.0, transition: transition)
             }
-            transition.setFrame(view: core.backdropView, frame: CGRect(origin: CGPoint(), size: availableSize))
-            core.backdropView.update(size: availableSize, look: pageLook, pageColor: pageColor, transition: self.isSwitchingLook ? transition : .immediate)
+            core.backdropView.isHidden = showsStorm
+            if !showsStorm {
+                transition.setFrame(view: core.backdropView, frame: CGRect(origin: CGPoint(), size: availableSize))
+                core.backdropView.update(size: availableSize, look: pageLook, pageColor: pageColor, transition: self.isSwitchingLook ? transition : .immediate)
+            }
             core.applyLookGlass(gradient: gradient)
             // The bottom edge over the tab bar (today's): the tab bar's band, in the page's bottom colour; none while
             // editing (the tab bar is hidden).
             let bottomEdgeHeight = self.controller?.currentlyAppliedLayout?.intrinsicInsets.bottom ?? 0.0
-            let bottomEdgeFrame = CGRect(x: 0.0, y: availableSize.height - bottomEdgeHeight, width: availableSize.width, height: bottomEdgeHeight)
-            transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeFrame)
-            self.bottomEdgeEffectView.update(content: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor, rect: bottomEdgeFrame, edge: .bottom, edgeSize: bottomEdgeFrame.height, transition: transition)
-            self.bottomEdgeEffectView.isHidden = self.isEditing || bottomEdgeHeight <= 0.0
+            self.bottomEdgeEffectView.isHidden = showsStorm || self.isEditing || bottomEdgeHeight <= 0.0
+            if !self.bottomEdgeEffectView.isHidden {
+                let bottomEdgeFrame = CGRect(x: 0.0, y: availableSize.height - bottomEdgeHeight, width: availableSize.width, height: bottomEdgeHeight)
+                transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeFrame)
+                self.bottomEdgeEffectView.update(content: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor, rect: bottomEdgeFrame, edge: .bottom, edgeSize: bottomEdgeFrame.height, transition: transition)
+            }
             if self.isSwitchingLook && !transition.animation.isImmediate {
                 self.controller?.fadeAppearance(to: self.barGlass, duration: SettingsScreenComponent.View.lookSwitchDuration, readaptsGlass: true)
             } else {

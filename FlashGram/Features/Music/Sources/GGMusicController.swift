@@ -29,6 +29,20 @@ private struct GGMusicSection: Equatable {
     let rows: [GGMusicRow]
 }
 
+private final class GGMusicScreenNode: ASDisplayNode {
+    var visibilityChanged: ((Bool) -> Void)?
+
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.visibilityChanged?(true)
+    }
+
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.visibilityChanged?(false)
+    }
+}
+
 /// UIKit is hosted in Telegram's navigation/layout machinery. Lists never start downloads;
 /// every download path ends in a separate confirmation for the explicitly selected tracks.
 class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
@@ -38,6 +52,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let storm = GGFlashStormView(style: .settings)
     private let headerGlow = CAGradientLayer()
     private var isVisible = false
+    private var needsAppearanceRefresh = false
+    private var refreshScheduled = false
     fileprivate let search = UISearchBar()
     private let panel = UIView()
     private let playerTitle = UILabel()
@@ -58,9 +74,13 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let playbackTools = UIStackView()
     private let playDisc = UIView()
     private var buttons: [UIButton] = []
+    private var appliedPlayIcon: (playing: Bool, size: CGFloat)?
+    private var appliedRepeatOneIcon = false
     private var sections: [GGMusicSection] = []
     private var appliedTheme: PresentationTheme?
+    private var appliedStrings: PresentationStrings?
     private var appliedStyle: GGMusicThemeStyle?
+    private var appliedLanguageCode: String?
     private var appliedRowsRevision = -1
     private var appliedBarIconColor: UIColor?
     private var layout: ContainerViewLayout?
@@ -87,22 +107,24 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.statusBar.statusBarStyle = data.theme.rootController.statusBarStyle.style
         self.subscriptions.add((session.changes |> deliverOnMainQueue).start(next: { [weak self] _ in self?.refreshSession() }))
         self.subscriptions.add((combineLatest(session.context.sharedContext.presentationData, GGLocalization.shared.languageCodeSignal)
-        |> deliverOnMainQueue).start(next: { [weak self] data, _ in
-            guard let self else { return }
-            self.updateNavigationAppearance(data)
-            self.refresh()
-        }))
-        self.subscriptions.add((GGAppearanceSnapshot.signal |> deliverOnMainQueue).start(next: { [weak self] _ in
-            self?.refresh()
-        }))
+        |> distinctUntilChanged(isEqual: { lhs, rhs in lhs.0.theme === rhs.0.theme && lhs.0.strings === rhs.0.strings && lhs.1 == rhs.1 })
+        |> deliverOnMainQueue).start(next: { [weak self] _, _ in self?.requestAppearanceRefresh() }))
+        self.subscriptions.add((GGAppearanceSnapshot.signal
+        |> distinctUntilChanged(isEqual: { lhs, rhs in
+            lhs.flashVariant == rhs.flashVariant && lhs.flashAnimations == rhs.flashAnimations
+                && lhs.stormIntensity == rhs.stormIntensity && lhs.showsStormCity == rhs.showsStormCity
+        })
+        |> deliverOnMainQueue).start(next: { [weak self] _ in self?.requestAppearanceRefresh() }))
         self.subscriptions.add((combineLatest(GGMusicAppearance.style.signal, GGMusicAppearance.followsFlash.signal, GGMusicAppearance.layoutMode.signal)
-        |> deliverOnMainQueue).start(next: { [weak self] _, _, _ in self?.refresh() }))
+        |> deliverOnMainQueue).start(next: { [weak self] _, _, _ in self?.requestAppearanceRefresh() }))
     }
 
     required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadDisplayNode() {
-        self.displayNode = ASDisplayNode()
+        let node = GGMusicScreenNode()
+        node.visibilityChanged = { [weak self] visible in self?.setVisible(visible) }
+        self.displayNode = node
         self.displayNodeDidLoad()
         self.table.dataSource = self
         self.table.delegate = self
@@ -150,10 +172,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.sleepButton.isHidden = !self.isFullPlayer
         self.controls.axis = .horizontal
         self.controls.distribution = .fillEqually
-        for (index, image) in ["backward.end.fill", "play.fill", "forward.end.fill", "shuffle", "repeat"].enumerated() {
+        let skipGlyphs = UIImage.SymbolConfiguration(pointSize: self.isFullPlayer ? 24 : 17, weight: .semibold)
+        for (index, image) in ["backward.fill", "play.fill", "forward.fill", "shuffle", "repeat"].enumerated() {
             let button = GGMusicControlButton(frame: .zero)
             button.tag = index
-            button.setImage(UIImage(systemName: image), for: .normal)
+            let configuration = index == 0 || index == 2 ? skipGlyphs : nil
+            button.setImage(UIImage(systemName: image, withConfiguration: configuration), for: .normal)
             button.addTarget(self, action: #selector(self.playerAction(_:)), for: .touchUpInside)
             self.buttons.append(button)
         }
@@ -201,17 +225,51 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.refresh()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        self.isVisible = true
-        self.refresh()
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.setVisible(true)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        self.isVisible = false
-        self.storm.configure(active: false, animate: false)
-        self.rhythm.stop()
+        self.setVisible(false)
+    }
+
+    private func setVisible(_ visible: Bool) {
+        guard self.isVisible != visible, self.isNodeLoaded else { return }
+        self.isVisible = visible
+        let theme = self.session.context.sharedContext.currentPresentationData.with { $0.theme }
+        self.updateStorm(dark: theme.overallDarkAppearance, style: GGMusicAppearance.current)
+        if visible {
+            if self.needsAppearanceRefresh || self.appliedRowsRevision != self.session.rowsRevision {
+                self.refresh()
+            } else {
+                self.refreshSession()
+            }
+        } else {
+            self.rhythm.stop()
+        }
+    }
+
+    private func requestAppearanceRefresh() {
+        self.needsAppearanceRefresh = true
+        guard self.isVisible, !self.refreshScheduled else { return }
+        self.refreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refreshScheduled = false
+            if self.isVisible, self.needsAppearanceRefresh { self.refresh() }
+        }
+    }
+
+    @discardableResult
+    private func updateStorm(dark: Bool, style: GGMusicThemeStyle) -> GGFlashThemeVariant {
+        let appearance = GGAppearanceSnapshot.current
+        let variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
+        self.storm.configure(active: dark, animate: self.isVisible && appearance.flashAnimations,
+                             variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
+                             showsCity: appearance.showsStormCity)
+        return dark ? variant : .off
     }
 
     fileprivate func makeSections() -> [GGMusicSection] { return [] }
@@ -220,6 +278,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate func trackOptions(_ track: GGMusicTrack) {}
     fileprivate func playlistMenu(_ playlist: GGMusicPlaylist) -> UIMenu? { return nil }
     fileprivate func layoutEmptyState(in frame: CGRect) {}
+    fileprivate func updatePlaybackArtwork() {}
 
     func matches(_ text: String) -> Bool {
         return self.query.isEmpty || text.localizedCaseInsensitiveContains(self.query)
@@ -228,23 +287,20 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     func refresh() {
         self.title = self.screenTitle
         guard self.isNodeLoaded else { return }
+        self.needsAppearanceRefresh = false
         let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
         self.appliedRowsRevision = self.session.rowsRevision
         let dark = data.theme.overallDarkAppearance
-        self.displayNode.backgroundColor = (self.usesLibraryLayout || self.isFullPlayer) && dark ? .black : data.theme.list.blocksBackgroundColor
-        let appearance = GGAppearanceSnapshot.current
         let style = GGMusicAppearance.current
-        let variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
-        let showsStorm = variant != .off && dark
+        let variant = self.updateStorm(dark: dark, style: style)
+        self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant)
+            ?? ((self.usesLibraryLayout || self.isFullPlayer) && dark ? .black : data.theme.list.blocksBackgroundColor)
         self.storm.alpha = self.isFullPlayer ? 0.36 : self.hasPlayerHeaderGlow ? 0.49 : 0.80
-        self.storm.configure(active: self.isVisible && showsStorm, animate: appearance.flashAnimations,
-                             variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
-                             showsCity: appearance.showsStormCity)
         let accent = self.musicAccent
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.headerGlow.isHidden = !dark || !self.hasPlayerHeaderGlow
-        self.headerGlow.colors = [style.playerBackground(dark: dark).withAlphaComponent(showsStorm ? 0.78 : 0.57).cgColor, UIColor.clear.cgColor]
+        self.headerGlow.colors = [style.playerBackground(dark: dark).withAlphaComponent(variant == .off ? 0.57 : 0.78).cgColor, UIColor.clear.cgColor]
         CATransaction.commit()
         self.table.backgroundColor = .clear
         self.table.separatorColor = data.theme.list.itemBlocksSeparatorColor
@@ -287,13 +343,17 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.lyricsButton.accessibilityLabel = GGStrings.Music.lyrics
         self.equalizerButton.accessibilityLabel = GGStrings.Voice.Eq.header
         let sections = self.makeSections()
-        if self.sections != sections || self.appliedTheme !== data.theme || self.appliedStyle != style {
-            if self.appliedTheme !== data.theme || self.appliedStyle != style {
-                self.updateNavigationAppearance(data)
-            }
+        let appearanceChanged = self.appliedTheme !== data.theme || self.appliedStrings !== data.strings || self.appliedStyle != style
+        let languageCode = GGLocalization.shared.languageCode
+        if appearanceChanged {
+            self.updateNavigationAppearance(data)
+        }
+        if appearanceChanged || self.appliedLanguageCode != languageCode || self.sections != sections {
             self.sections = sections
             self.appliedTheme = data.theme
+            self.appliedStrings = data.strings
             self.appliedStyle = style
+            self.appliedLanguageCode = languageCode
             self.table.reloadData()
         }
         self.updatePlayer()
@@ -336,8 +396,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     private func refreshSession() {
-        guard self.isNodeLoaded else { return }
-        if self.isFullPlayer || self.appliedRowsRevision != self.session.rowsRevision {
+        guard self.isNodeLoaded, self.isVisible else { return }
+        if self.appliedRowsRevision != self.session.rowsRevision {
             self.refresh()
             return
         }
@@ -353,6 +413,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate var hasPlayerHeaderGlow: Bool { return self.isFullPlayer }
 
     private func updatePlayer() {
+        guard self.allowsPlayer else { return }
         let state = self.session.playerState
         let queue = self.session.queueState
         let track = (state?.item as? GGMusicPlaybackItem)?.track ?? (queue?.item as? GGMusicPlaybackItem)?.track ?? self.session.requestedTrack
@@ -404,7 +465,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         if !self.seek.isTracking { self.seek.value = Float(state?.status.timestamp ?? 0) }
         let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next, GGStrings.Music.shuffle, GGStrings.Music.repeat]
         let accent = self.musicAccent
-        self.rhythm.update(session: self.session, active: self.isVisible && self.showsPlayer, color: accent)
+        self.rhythm.update(session: self.session, active: self.isFullPlayer && self.isVisible && self.showsPlayer, color: accent)
         for (index, button) in self.buttons.enumerated() {
             button.accessibilityLabel = labels[index]
             button.isEnabled = state != nil
@@ -416,11 +477,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             let play = self.buttons[1]
             let style = GGMusicAppearance.current
             let symbolSize: CGFloat = self.isFullPlayer ? (style == .appleMusic ? 34 : 26) : 20
-            play.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill",
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold)), for: .normal)
-            let skipGlyphs = UIImage.SymbolConfiguration(pointSize: self.isFullPlayer ? 24 : 17, weight: .semibold)
-            self.buttons[0].setImage(UIImage(systemName: "backward.fill", withConfiguration: skipGlyphs), for: .normal)
-            self.buttons[2].setImage(UIImage(systemName: "forward.fill", withConfiguration: skipGlyphs), for: .normal)
+            if self.appliedPlayIcon?.playing != playing || self.appliedPlayIcon?.size != symbolSize {
+                self.appliedPlayIcon = (playing, symbolSize)
+                play.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold)), for: .normal)
+            }
             if self.isFullPlayer {
                 let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
                 play.tintColor = style == .appleMusic ? (dark ? .white : .black) : style.playButtonColors(dark: dark).foreground
@@ -429,10 +490,15 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.buttons[3].alpha = state?.order == .random ? 1.0 : 0.5
             self.buttons[3].accessibilityValue = state?.order == .random ? GGStrings.Music.on : GGStrings.Music.off
             let looping: MusicPlaybackSettingsLooping = state?.looping ?? .none
-            self.buttons[4].setImage(UIImage(systemName: looping == .item ? "repeat.1" : "repeat"), for: .normal)
+            let repeatOne = looping == .item
+            if self.appliedRepeatOneIcon != repeatOne {
+                self.appliedRepeatOneIcon = repeatOne
+                self.buttons[4].setImage(UIImage(systemName: repeatOne ? "repeat.1" : "repeat"), for: .normal)
+            }
             self.buttons[4].alpha = looping == .none ? 0.5 : 1.0
             self.buttons[4].accessibilityValue = looping == .item ? GGStrings.Music.repeatOne : looping == .all ? GGStrings.Music.repeatAll : GGStrings.Music.off
         }
+        self.updatePlaybackArtwork()
     }
 
     @objc private func seekChanged() { self.session.control(.seek(Double(self.seek.value))) }
@@ -925,6 +991,9 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         self.artwork.backgroundColor = GGMusicAppearance.current.playerBackground(dark: theme.overallDarkAppearance)
         self.artwork.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
         self.artwork.tintColor = self.musicAccent
+    }
+
+    fileprivate override func updatePlaybackArtwork() {
         let item = self.session.playerState?.item as? GGMusicPlaybackItem
         guard self.artworkItem !== item else { return }
         self.artworkItem = item

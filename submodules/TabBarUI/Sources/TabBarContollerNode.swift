@@ -168,7 +168,7 @@ final class TabBarControllerNode: ASDisplayNode {
             }
         }
         
-        self.backgroundColor = theme.list.plainBackgroundColor
+        self.backgroundColor = Self.contentBackgroundColor(theme)
         
         //self.addSubnode(self.tabBarNode)
         //self.addSubnode(self.disabledOverlayNode)
@@ -188,10 +188,17 @@ final class TabBarControllerNode: ASDisplayNode {
     
     func updateTheme(_ theme: PresentationTheme) {
         self.theme = theme
-        self.backgroundColor = theme.list.plainBackgroundColor
+        self.backgroundColor = Self.contentBackgroundColor(theme)
         
         self.disabledOverlayNode.backgroundColor = theme.rootController.tabBar.backgroundColor.withAlphaComponent(0.5)
         self.requestUpdate()
+    }
+
+    private static func contentBackgroundColor(_ theme: PresentationTheme) -> UIColor {
+        if theme.overallDarkAppearance, let color = GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant) {
+            return color
+        }
+        return theme.list.plainBackgroundColor
     }
     
     func updateIsTabBarEnabled(_ value: Bool, transition: ContainedViewLayoutTransition) {

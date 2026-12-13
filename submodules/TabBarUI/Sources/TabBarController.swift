@@ -311,6 +311,13 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                     
                     targetController.tabBarItemDebugTapAction?()
                 }
+
+                if strongSelf.currentController !== targetController, strongSelf.usesFlashTabBackground {
+                    guard strongSelf.controllers.indices.contains(index), strongSelf.controllers[index] === targetController else { return }
+                    // This path lays out the new tab once, using its own bottom inset.
+                    strongSelf.selectedIndex = index
+                    return
+                }
                 
                 if let validLayout = strongSelf.validLayout {
                     var updatedLayout = validLayout
@@ -336,14 +343,6 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                     targetController.containerLayoutUpdated(updatedLayout, transition: .immediate)
                 }
                 guard strongSelf.controllers.indices.contains(index), strongSelf.controllers[index] === targetController else { return }
-                if strongSelf.currentController !== targetController,
-                   GGFlashStormView.isDesignEnabled && strongSelf.theme.overallDarkAppearance {
-                    // The root tabs can display their own loading states. In particular the
-                    // chat list may be reloading its folders while another tab is open.
-                    strongSelf.selectedIndex = index
-                    return
-                }
-
                 let startTime = CFAbsoluteTimeGetCurrent()
                 strongSelf.pendingControllerDisposable.set((targetController.ready.get()
                 |> filter { $0 }
@@ -433,6 +432,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     
     public func updateBackgroundAlpha(_ alpha: CGFloat, transition: ContainedViewLayoutTransition) {
     }
+
+    private var usesFlashTabBackground: Bool {
+        return self.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
+    }
     
     private func updateSelectedIndex(animated: Bool = false) {
         if !self.isNodeLoaded {
@@ -442,16 +445,22 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         // A selection made any other way ends a swipe between tabs where it is.
         self.finishTabSwipeImmediately()
         
+        let usesFlashTabBackground = self.usesFlashTabBackground
         var animated = animated
-        if let layout = self.validLayout, case .regular = layout.metrics.widthClass {
+        if usesFlashTabBackground {
+            self.completeTabSelectionTransitions()
+            animated = false
+        } else if let layout = self.validLayout, case .regular = layout.metrics.widthClass {
             animated = false
         }
+        var commitAfterLayout: (() -> Void)?
+        var needsSynchronousDisplay = true
         
         let tabBarSelectedIndex = self.selectedIndex
         self.tabBarControllerNode.updateSelectedIndex(index: tabBarSelectedIndex)
         
         var transitionScale: CGFloat = 0.998
-        if let height = self.currentController?.view.bounds.height, height.isFinite, height > 3.0 {
+        if animated, let height = self.currentController?.view.bounds.height, height.isFinite, height > 3.0 {
             transitionScale = (height - 3.0) / height
         }
         if let currentController = self.currentController {
@@ -480,6 +489,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.currentController?.inFocusUpdated(isInFocus: self.isInFocus)
 
         if let currentController = self.currentController {
+            if usesFlashTabBackground {
+                needsSynchronousDisplay = !currentController.isNodeLoaded
+            }
             currentController.willMove(toParent: self)
             self.addChild(currentController)
             
@@ -498,25 +510,36 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                     selectionTransition.complete()
                     self?.tabSelectionTransitions.removeAll(where: { $0 === selectionTransition })
                 })
+            } else if usesFlashTabBackground {
+                // Keep the previous tab under the incoming content until its first layout.
+                commitAfterLayout = commit
             } else {
                 commit()
             }
             currentController.didMove(toParent: self)
 
-            self.connectCurrentController(currentController)
+            if !usesFlashTabBackground {
+                self.connectCurrentController(currentController)
+            }
         }
         
         if let layout = self.validLayout {
             self.containerLayoutUpdated(layout, transition: .immediate)
         }
+        if usesFlashTabBackground, let currentController = self.currentController {
+            self.connectCurrentController(currentController, ensureDisplay: needsSynchronousDisplay)
+        }
+        commitAfterLayout?()
         
         self.scheduleNeighbourPreload()
     }
     
     /// What the tab that became the current one gets however it was selected, by a tap or by a swipe: its content
     /// displayed, its status bar style, and its hold on the bar's search.
-    private func connectCurrentController(_ currentController: ViewController) {
-        currentController.displayNode.recursivelyEnsureDisplaySynchronously(true)
+    private func connectCurrentController(_ currentController: ViewController, ensureDisplay: Bool = true) {
+        if ensureDisplay {
+            currentController.displayNode.recursivelyEnsureDisplaySynchronously(true)
+        }
         self.statusBar.statusBarStyle = currentController.statusBar.statusBarStyle
 
         currentController.tabBarSearchStateUpdated = { [weak self] transition in

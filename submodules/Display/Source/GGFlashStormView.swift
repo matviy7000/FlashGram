@@ -16,6 +16,10 @@ public final class GGFlashStormView: UIView {
     public static var currentVariant: GGFlashThemeVariant { GGFlashState.shared.variant }
     public static var isAnimationsEnabled: Bool { GGFlashState.shared.isAnimationsEnabled }
 
+    public static func fallbackColor(for variant: GGFlashThemeVariant) -> UIColor? {
+        return variant.palette.map { UIColor(rgb: $0.surface) }
+    }
+
     private struct Bolt {
         let bloom = CAShapeLayer()
         let halo = CAShapeLayer()
@@ -48,6 +52,7 @@ public final class GGFlashStormView: UIView {
                 layer.frame = bounds
                 layer.path = path
             }
+            self.halo.shadowPath = path.copy(strokingWithWidth: self.halo.lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 0.0)
         }
     }
 
@@ -77,6 +82,7 @@ public final class GGFlashStormView: UIView {
     private var active = false
     private var lightningFraction: Double = 0
     private var animated = false
+    private var cityVisible = false
     private var timer: Timer?
     private var lastStrikeLayer = 2
 
@@ -134,22 +140,29 @@ public final class GGFlashStormView: UIView {
         let visible = active && isDark && variant != .off
         let intensity = min(1, max(0, lightningFraction ?? GGFlashState.shared.stormLightningFraction))
         let animate = visible && animate && intensity > 0
-        let changeAnimation = self.active != visible || self.animated != animate || self.variant != variant
-            || (animate && self.lightningFraction != intensity)
+        let variantChanged = self.variant != variant
+        let visibilityChanged = self.active != visible
+        let intensityChanged = self.lightningFraction != intensity
+        let changeAnimation = visibilityChanged || self.animated != animate || variantChanged || (animate && intensityChanged)
         let cityVisible = self.style != .call && (showsCity ?? GGFlashState.shared.showsCity)
+        let cityChanged = self.cityVisible != cityVisible
+        guard changeAnimation || intensityChanged || cityChanged else { return }
         self.lightningFraction = intensity
         self.active = visible
         self.animated = animate
-        self.isHidden = !visible
+        self.cityVisible = cityVisible
+        if visibilityChanged { self.isHidden = !visible }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if self.variant != variant {
+        if variantChanged {
             self.variant = variant
             self.applyColors(reverse: variant == .reverseFlash)
         }
-        for layer in [self.farBuildings, self.nearBuildings] + self.windows {
-            layer.isHidden = !cityVisible
+        if cityChanged || variantChanged {
+            for layer in [self.farBuildings, self.nearBuildings] + self.windows {
+                layer.isHidden = !cityVisible
+            }
         }
         if self.timer == nil {
             self.veinsLayer.opacity = Float(0.31 * intensity)
