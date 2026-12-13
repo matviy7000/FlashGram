@@ -1335,16 +1335,11 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                     waveformTransition = .immediate
                                 }
                                 
-                                let waveformColor: UIColor
-                                if arguments.incoming {
-                                    if consumableContentIcon != nil {
-                                        waveformColor = messageTheme.mediaActiveControlColor
-                                    } else {
-                                        waveformColor = messageTheme.mediaInactiveControlColor
-                                    }
-                                } else {
-                                    waveformColor = messageTheme.mediaInactiveControlColor
-                                }
+                                let themedVoice = arguments.customTintColor == nil
+                                    && arguments.presentationData.theme.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
+                                let activeWaveform: UIColor = themedVoice ? .white : messageTheme.mediaActiveControlColor
+                                let inactiveWaveform = themedVoice ? UIColor.white.withAlphaComponent(0.43) : messageTheme.mediaInactiveControlColor
+                                let waveformColor = arguments.incoming && consumableContentIcon != nil ? activeWaveform : inactiveWaveform
                                 
                                 var isTranscriptionInProgress = false
                                 if case .inProgress = effectiveAudioTranscriptionState {
@@ -1354,9 +1349,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                 let _ = waveformView.update(
                                     transition: waveformTransition.withUserData(ComponentHostViewSkipSettingFrame()),
                                     component: AnyComponent(AudioWaveformComponent(
-                                        backgroundColor: isTranscriptionInProgress ? messageTheme.mediaInactiveControlColor : waveformColor,
-                                        foregroundColor: messageTheme.mediaActiveControlColor,
-                                        shimmerColor: isTranscriptionInProgress ? messageTheme.mediaActiveControlColor : nil,
+                                        backgroundColor: isTranscriptionInProgress ? inactiveWaveform : waveformColor,
+                                        foregroundColor: activeWaveform,
+                                        shimmerColor: isTranscriptionInProgress ? activeWaveform : nil,
                                         style: .bottom,
                                         samples: audioWaveform?.samples ?? Data(),
                                         peak: audioWaveform?.peak ?? 0,
@@ -1866,10 +1861,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         } else {
             let usesFlashVoiceColors = isVoice && arguments.customTintColor == nil
                 && presentationData.theme.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
-            let flashControls = usesFlashVoiceColors ? presentationData.theme.theme.chat.message.mediaOverlayControlColors : nil
-            backgroundNodeColor = arguments.customTintColor ?? flashControls?.fillColor ?? messageTheme.mediaActiveControlColor
-            if let flashControls {
-                foregroundNodeColor = flashControls.foregroundColor
+            let voicePalette = usesFlashVoiceColors ? GGFlashState.shared.variant.palette : nil
+            backgroundNodeColor = arguments.customTintColor ?? (voicePalette == nil ? messageTheme.mediaActiveControlColor : .white)
+            if case .customIcon = state {
+                if backgroundNodeColor.rgb == 0xffffff { backgroundNodeColor = UIColor(rgb: 0x555555) }
+                foregroundNodeColor = .white
+            } else if let voicePalette {
+                foregroundNodeColor = UIColor(rgb: incoming ? voicePalette.incoming : voicePalette.outgoing)
             } else if incoming && messageTheme.mediaActiveControlColor.rgb != 0xffffff {
                 foregroundNodeColor = .white
             } else if arguments.bubbleStyle.isBubbleless {

@@ -1,4 +1,5 @@
 {
+  "music.nativeAudioUnavailable": "لم يُعثر على صوت مطابق في مكتبة FlashGram أو قنوات تيليجرام المتاحة. أضف ملفًا صوتيًا لتشغيل الأغنية.",
   "music.actions": "إجراءات الموسيقى",
   "music.addAudioFile": "إضافة ملف صوتي",
   "music.addChannel": "إضافة من قناة",
@@ -71,7 +72,6 @@
   "music.seek": "موضع التشغيل",
   "music.selectAll": "تحديد كل المعروض",
   "music.selectTracks": "تحديد المقاطع",
-  "music.serviceConsent": "هل تريد فتح مشغّل الخدمة الرسمي داخل Telegram؟ سيتصل جهازك بالخدمة ويرسل إليها عنوان IP ومعلومات المتصفح. قد يلزم اشتراك أو يقتصر التشغيل على مقتطفات. لا تستورد هذه الروابط أغاني منفردة ولا تنزّل الموسيقى. سيتم إيقاف موسيقى Telegram مؤقتًا؛ ويتوقف مشغّل الويب عند مغادرة هذه الشاشة.",
   "music.serviceImportFailed": "تعذّر استيراد المقاطع من هذا الرابط.",
   "music.serviceImportLimit": "تجاوز ردّ الخدمة الحد المسموح للحجم.",
   "music.serviceOnline": "مشغّل رسمي عبر الإنترنت. تحدد الخدمة مدى التوفر وحدود التشغيل؛ وقد لا تعمل بعض المقاطع في المشغّل المضمّن. التنزيل غير متاح. يتوقف التشغيل عند مغادرة الشاشة أو انتقال التطبيق إلى الخلفية.",
@@ -81,9 +81,7 @@
   "music.songAddedToPlaylist": "تمت الإضافة إلى {name}",
   "music.songAlreadyAdded": "هذه الأغنية موجودة بالفعل في قائمة التشغيل.",
   "music.songPreviewFailed": "تعذّر تشغيل هذا المقطع. جرّب نتيجة أخرى.",
-  "music.songSearchConsent": "هل تريد البحث في YouTube Music؟ سيتلقى YouTube عبارة البحث وعنوان IP.",
   "music.songSearchFailed": "تعذّر البحث عن أغانٍ. تحقّق من الاتصال وحاول مجددًا.",
-  "music.songSearchHint": "ابحث في YouTube Music بعنوان الأغنية أو اسم الفنان.",
   "music.songSearchPlaceholder": "عنوان الأغنية أو الفنان",
   "music.spotifyDownloadsUnavailable": "نزّل هذه التسجيلات في Spotify للاستماع دون اتصال.",
   "music.spotifyImportConsent": "عرض مقاطع قائمة Spotify العامة لاختيارها؟ سيتلقى Spotify عنوان IP ومعلومات المتصفح. يحفظ الاستيراد الروابط دون تنزيل الصوت.",

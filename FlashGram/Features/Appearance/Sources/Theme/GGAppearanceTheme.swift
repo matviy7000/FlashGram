@@ -157,11 +157,11 @@ enum GGAppearanceTheme {
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
                     return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: pressed,
-                                                stroke: fill.mixedWith(border, alpha: 0.18), reactionInactiveBackground: raised,
+                                                stroke: fill.mixedWith(border, alpha: 0.09), reactionInactiveBackground: fill,
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)
                 }
-                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.96),
+                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.93),
                                           withoutWallpaper: components(bubble.withoutWallpaper, alpha: 1))
             }
 
@@ -224,9 +224,9 @@ enum GGAppearanceTheme {
                                     itemPlaceholderTextColor: .white, itemBlocksBackgroundColor: surface.withAlphaComponent(0.90),
                                     itemHighlightedBackgroundColor: pressed, sectionHeaderTextColor: .white, freeTextColor: .white,
                                     itemCheckColors: list.itemCheckColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white))
-            chatList = chatList.withUpdated(backgroundColor: surface, pinnedItemBackgroundColor: .clear,
+            chatList = chatList.withUpdated(backgroundColor: surface, itemBackgroundColor: surface, pinnedItemBackgroundColor: .clear,
                                             itemHighlightedBackgroundColor: pressed, pinnedItemHighlightedBackgroundColor: pressed,
-                                            itemSelectedBackgroundColor: pressed.withAlphaComponent(0.62), titleColor: .white,
+                                            itemSelectedBackgroundColor: pressed.withAlphaComponent(0.80), titleColor: .white,
                                             secretTitleColor: .white, dateTextColor: .white, authorNameColor: .white, messageTextColor: .white,
                                             messageHighlightedTextColor: .white, messageDraftTextColor: .white, checkmarkColor: check,
                                             unreadBadgeActiveBackgroundColor: action, unreadBadgeActiveTextColor: .white,

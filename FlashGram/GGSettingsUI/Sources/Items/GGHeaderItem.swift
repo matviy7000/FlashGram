@@ -119,11 +119,14 @@ private final class GGHeaderItemNode: ListViewItemNode {
             let titleFont = Font.semibold(floor(baseFontSize * 20.0 / 17.0))
             let versionFont = Font.regular(floor(baseFontSize * 14.0 / 17.0))
             let availableWidth = max(1, params.width - params.leftInset - params.rightInset)
-            let cardWidth = min(availableWidth - min(32, availableWidth * 0.12), 530)
-            let constrainedWidth = max(1, cardWidth - 28.0)
-            let columns = baseFontSize > 22 || cardWidth < 280 ? 1 : 2
+            let cardWidth = min(availableWidth - min(20, availableWidth * 0.07), 530)
+            let tileInset: CGFloat = 10
+            let gap: CGFloat = 7
+            let constrainedWidth = max(1, cardWidth - tileInset * 2)
+            let tileTitleFont = Font.semibold(baseFontSize * 0.76)
+            let titleWidth = item.tiles.map { ($0.title as NSString).size(withAttributes: [.font: tileTitleFont]).width }.max() ?? 0
+            let columns = (constrainedWidth - gap) / 2 < ceil(titleWidth) + 52 || baseFontSize > 22 ? 1 : 2
             let rowHeight = max(46, floor(baseFontSize * 2.5))
-            let gap: CGFloat = 8.0
             let tileCount = item.tiles.count
             let rows = (tileCount + columns - 1) / columns
             let dark = item.theme.overallDarkAppearance
@@ -177,7 +180,7 @@ private final class GGHeaderItemNode: ListViewItemNode {
                     strongSelf.tiles.append(button)
                     strongSelf.view.addSubview(button)
                 }
-                let tileWidth = max(1, (cardWidth - 28 - gap * CGFloat(columns - 1)) / CGFloat(columns))
+                let tileWidth = max(1, (constrainedWidth - gap * CGFloat(columns - 1)) / CGFloat(columns))
                 for (index, button) in strongSelf.tiles.enumerated() {
                     button.isHidden = index >= tileCount
                     guard item.tiles.indices.contains(index) else { continue }
@@ -186,11 +189,11 @@ private final class GGHeaderItemNode: ListViewItemNode {
                     var configuration = UIButton.Configuration.filled()
                     configuration.cornerStyle = .fixed
                     configuration.background.cornerRadius = 18
-                    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+                    let symbol = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
                     configuration.image = UIImage(systemName: tile.symbol, withConfiguration: symbol)?.withTintColor(accent, renderingMode: .alwaysOriginal)
                     configuration.imagePadding = 7
                     var title = AttributedString(tile.title)
-                    title.font = Font.semibold(baseFontSize * 0.76)
+                    title.font = tileTitleFont
                     var subtitle = AttributedString(tile.value)
                     subtitle.font = Font.regular(baseFontSize * 0.74)
                     subtitle.foregroundColor = accent
@@ -206,7 +209,7 @@ private final class GGHeaderItemNode: ListViewItemNode {
                     button.accessibilityLabel = tile.title
                     button.accessibilityValue = tile.value
                     button.addAction(UIAction(identifier: .init("dashboard")) { _ in item.activate(tile.id) }, for: .touchUpInside)
-                    button.frame = CGRect(x: cardX + 14 + CGFloat(index % columns) * (tileWidth + gap),
+                    button.frame = CGRect(x: cardX + tileInset + CGFloat(index % columns) * (tileWidth + gap),
                                           y: startTiles + CGFloat(index / columns) * (rowHeight + gap), width: tileWidth, height: rowHeight)
                 }
             })

@@ -215,8 +215,10 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
     let play = GGMusicControlButton(frame: .zero)
     let shuffle = GGMusicControlButton(frame: .zero)
     private let controls = UIStackView()
+    private let controlSpacer = UIView()
     private let column = UIStackView()
     private var coverWidth: NSLayoutConstraint?
+    private var controlsFullWidth: NSLayoutConstraint?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -233,7 +235,8 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         self.subtitle.textAlignment = .center
 
         let controls = self.controls
-        for button in [self.download, self.play, self.shuffle] { controls.addArrangedSubview(button) }
+        for view in [self.download, self.controlSpacer, self.shuffle, self.play] { controls.addArrangedSubview(view) }
+        self.controlSpacer.isHidden = true
         controls.alignment = .center
         controls.spacing = 24
         let column = self.column
@@ -248,6 +251,7 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         let coverWidth = self.cover.widthAnchor.constraint(equalToConstant: 216)
         coverWidth.priority = .defaultHigh
         self.coverWidth = coverWidth
+        self.controlsFullWidth = controls.widthAnchor.constraint(equalTo: column.widthAnchor)
         NSLayoutConstraint.activate([
             column.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
             column.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16),
@@ -255,6 +259,7 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
             column.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -16),
             self.cover.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             self.cover.heightAnchor.constraint(equalTo: self.cover.widthAnchor),
+            self.controlSpacer.heightAnchor.constraint(equalToConstant: 1),
             self.name.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             self.subtitle.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             coverWidth
@@ -277,6 +282,15 @@ final class GGMusicPlaylistHeroCell: UITableViewCell {
         self.name.textAlignment = layout.leadingTitles ? .natural : .center
         self.subtitle.textAlignment = self.name.textAlignment
         self.controls.spacing = layout.controlSpacing
+
+        let trailingPlay = style == .spotify || style == .soundCloud
+        self.controlSpacer.isHidden = !trailingPlay
+        self.controlsFullWidth?.isActive = trailingPlay
+        let playIndex = trailingPlay ? 3 : 2
+        if self.controls.arrangedSubviews.firstIndex(of: self.play) != playIndex {
+            self.controls.removeArrangedSubview(self.play)
+            self.controls.insertArrangedSubview(self.play, at: playIndex)
+        }
 
         let playColors = style.playButtonColors(dark: dark)
         self.play.backgroundColor = playColors.fill

@@ -8696,7 +8696,7 @@ public enum GGStrings {
     }
 
     public enum Menu {
-        /// Telegram
+        /// FlashGram
         public static var title: Swift.String {
             return GGLocalization.shared.string("menu.title")
         }
@@ -9732,7 +9732,7 @@ public enum GGStrings {
                     return GGLocalization.shared.string("menu.tab.more.fakeGiftsInfo")
                 }
 
-                /// Telegram Settings
+                /// FlashGram Settings
                 public static var telegramSettings: Swift.String {
                     return GGLocalization.shared.string("menu.tab.more.telegramSettings")
                 }
@@ -10081,6 +10081,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.lyricsUnavailable")
         }
 
+        /// This song has no matching audio in your FlashGram library or Telegram channels. Add the audio file to play it here.
+        public static var nativeAudioUnavailable: Swift.String {
+            return GGLocalization.shared.string("music.nativeAudioUnavailable")
+        }
+
         /// New playlist
         public static var newPlaylist: Swift.String {
             return GGLocalization.shared.string("music.newPlaylist")
@@ -10271,11 +10276,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.selectTracks")
         }
 
-        /// Open the official service player inside Telegram? Your device will connect to the service and send it your IP address and browser information. Playback may r...
-        public static var serviceConsent: Swift.String {
-            return GGLocalization.shared.string("music.serviceConsent")
-        }
-
         /// Could not import tracks from this link.
         public static var serviceImportFailed: Swift.String {
             return GGLocalization.shared.string("music.serviceImportFailed")
@@ -10321,19 +10321,9 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.songPreviewFailed")
         }
 
-        /// Search YouTube Music? Your query and IP address are shared with YouTube.
-        public static var songSearchConsent: Swift.String {
-            return GGLocalization.shared.string("music.songSearchConsent")
-        }
-
         /// Couldn’t search for songs. Check your connection and try again.
         public static var songSearchFailed: Swift.String {
             return GGLocalization.shared.string("music.songSearchFailed")
-        }
-
-        /// Search YouTube Music by title or artist.
-        public static var songSearchHint: Swift.String {
-            return GGLocalization.shared.string("music.songSearchHint")
         }
 
         /// Song title or artist

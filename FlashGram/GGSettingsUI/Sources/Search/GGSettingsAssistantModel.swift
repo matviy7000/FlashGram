@@ -16,13 +16,14 @@ struct GGSettingsAssistantCommand: Equatable {
         (["turn on", "switch on", "enable", "увімкни", "увімкнути", "включи", "вмикай", "активуй", "включить", "شغّل", "فعّل"], .toggle(true)),
         (["turn down", "reduce", "lower", "зменш", "приглуши", "понизь", "уменьши", "خفّض"], .step(-1)),
         (["turn up", "increase", "raise", "збільш", "посиль", "увеличь", "повысь", "ارفع"], .step(1)),
-        (["set", "change", "switch to", "встанови", "вистав", "постав", "зміни", "зроби", "перемкни", "переключи", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
+        (["set", "change", "switch to", "встанови", "вистав", "постав", "зміни", "зроби", "зробити", "перемкни", "переключи", "установи", "установить", "поменяй", "измени", "غيّر", "اضبط"], .set("")),
         (["show me", "where can i find", "where is", "how do i enable", "how do i disable", "find", "open", "show",
           "де знайти", "де знаходиться", "як знайти", "як відкрити", "як увімкнути", "як включити", "як вимкнути",
           "знайди", "відкрий", "покажи", "де", "где найти", "как включить", "как выключить", "открой", "найди", "أين", "افتح"], .find)
     ]
 
-    private static let leadIns = ["а можеш", "чи можеш", "ти можеш", "вибач", "будь ласка", "можеш", "можна", "я хочу", "прошу",
+    private static let leadIns = ["а можеш", "чи можеш", "ти можеш", "я хочу щоб", "хочу щоб", "я б хотів", "мені треба",
+                                   "вибач", "будь ласка", "можеш", "можна", "я хочу", "хочу", "прошу",
                                    "please", "can you", "could you", "пожалуйста", "можешь", "можно", "من فضلك"]
 
     private static func cleanPhrase(_ input: String) -> String {
@@ -66,7 +67,7 @@ struct GGSettingsAssistantCommand: Equatable {
                             }
                         }
                     }
-                    return Self(subject: subject, operation: .find)
+                    return self.relativeAdjustment(subject) ?? Self(subject: subject, operation: .find)
                 }
                 return Self(subject: subject, operation: operation)
             }
@@ -89,7 +90,8 @@ struct GGSettingsAssistantCommand: Equatable {
             ("flash", ["flashgram", "флешграм", "тему флеша", "режим флеша", "flash gram"]),
         ]
         let normalized = phrase.trimmingCharacters(in: .punctuationCharacters)
-        let verbs = ["увімкни", "увімкнути", "включи", "постав", "встанови", "зміни", "перемкни", "переключи",
+        let verbs = ["увімкни", "увімкнути", "включи", "включити", "постав", "поставити", "встанови", "встановити",
+                     "зміни", "змінити", "перемкни", "перемкнути", "переключи", "переключити",
                      "enable", "turn on", "switch to", "change", "set", "установи", "измени"]
         guard let verb = verbs.first(where: { normalized.hasPrefix($0 + " ") }) else { return nil }
         var target = String(normalized.dropFirst(verb.count + 1))
@@ -98,6 +100,21 @@ struct GGSettingsAssistantCommand: Equatable {
             target.removeFirst(prefix.count)
         }
         return aliases.first(where: { $0.1.contains(target) })?.0
+    }
+
+    private static func relativeAdjustment(_ subject: String) -> Self? {
+        let text = subject.trimmingCharacters(in: .punctuationCharacters)
+        let endings: [(Int, [String])] = [
+            (1, ["сильнішими", "яскравішими", "густішими", "гучнішим", "яскравіше", "сильніше", "голосніше", "більшими", "stronger", "brighter", "louder"]),
+            (-1, ["слабшими", "тьмянішими", "тихішим", "слабше", "тихіше", "меншими", "dimmer", "weaker", "quieter"]),
+        ]
+        for (direction, names) in endings {
+            if let suffix = names.first(where: { text.hasSuffix(" " + $0) }) {
+                let target = String(text.dropLast(suffix.count + 1))
+                if !target.isEmpty { return Self(subject: target, operation: .step(direction)) }
+            }
+        }
+        return nil
     }
 
     static func asksForOverview(_ input: String) -> Bool {

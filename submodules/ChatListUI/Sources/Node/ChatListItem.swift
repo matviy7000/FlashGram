@@ -25,6 +25,7 @@ import ComponentFlow
 import EmojiStatusComponent
 import AvatarVideoNode
 import AppBundle
+import GGCore
 import MultilineTextComponent
 import MultilineTextWithEntitiesComponent
 import ShimmerEffect
@@ -5979,6 +5980,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let highlightedBackgroundColor: UIColor
                     if item.selected {
                         backgroundColor = theme.itemSelectedBackgroundColor
+                        highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
+                    } else if case .chatList = item.index, !item.interaction.isSearchMode,
+                              item.presentationData.theme.overallDarkAppearance, GGFlashState.shared.isDesignEnabled {
+                        backgroundColor = theme.itemBackgroundColor.withAlphaComponent(0.80)
                         highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
                     } else if isPinned && item.appearsPinned {
                         if case let .groupReference(groupReferenceData) = item.content, groupReferenceData.hiddenByDefault {

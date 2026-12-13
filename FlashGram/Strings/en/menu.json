@@ -202,7 +202,7 @@
   "menu.tab.more.aboutInfo": "Version, links and license",
   "menu.tab.more.fakeGifts": "Fake Gifts",
   "menu.tab.more.fakeGiftsInfo": "Gifts and Stars on your profile that only you see",
-  "menu.tab.more.telegramSettings": "Telegram Settings",
+  "menu.tab.more.telegramSettings": "FlashGram Settings",
   "menu.tab.more.telegramSettingsInfo": "Language, export, import and reset",
   "menu.tab.more.vpn": "Subscription VPN",
   "menu.tab.more.vpnInfo": "VLESS subscriptions and proxy",
@@ -220,5 +220,5 @@
   "menu.tab.security.chatProtectionInfo": "Chat passwords, secret folder, screenshots",
   "menu.tab.security.passcode": "Passcode",
   "menu.tab.security.passcodeInfo": "Additions to the built-in passcode",
-  "menu.title": "Telegram"
+  "menu.title": "FlashGram"
 }

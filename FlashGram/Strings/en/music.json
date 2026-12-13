@@ -1,4 +1,5 @@
 {
+  "music.nativeAudioUnavailable": "This song has no matching audio in your FlashGram library or Telegram channels. Add the audio file to play it here.",
   "music.actions": "Music actions",
   "music.addAudioFile": "Add audio file",
   "music.addChannel": "Add from a channel",
@@ -71,7 +72,6 @@
   "music.seek": "Playback position",
   "music.selectAll": "Select all shown",
   "music.selectTracks": "Select tracks",
-  "music.serviceConsent": "Open the official service player inside Telegram? Your device will connect to the service and send it your IP address and browser information. Playback may require a subscription or be limited to previews. These links do not import individual songs or download music. Telegram music will be paused; leaving this screen stops the web player.",
   "music.serviceImportFailed": "Could not import tracks from this link.",
   "music.serviceImportLimit": "The service response exceeded the size limit.",
   "music.serviceOnline": "Official online player. Availability and playback limits are set by the service; some tracks may not play in an embed. Offline downloading is unavailable. Playback stops when you leave this screen or put the app in the background.",
@@ -81,9 +81,7 @@
   "music.songAddedToPlaylist": "Added to {name}",
   "music.songAlreadyAdded": "This song is already in the playlist.",
   "music.songPreviewFailed": "This track couldn’t be played. Try another result.",
-  "music.songSearchConsent": "Search YouTube Music? Your query and IP address are shared with YouTube.",
   "music.songSearchFailed": "Couldn’t search for songs. Check your connection and try again.",
-  "music.songSearchHint": "Search YouTube Music by title or artist.",
   "music.songSearchPlaceholder": "Song title or artist",
   "music.spotifyDownloadsUnavailable": "Use Spotify to download this music for offline listening.",
   "music.spotifyImportConsent": "Read the public Spotify playlist to show tracks you can select. Spotify receives your IP address and browser information. Import saves links and does not download audio.",

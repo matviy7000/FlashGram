@@ -51,6 +51,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let table: UITableView
     private let storm = GGFlashStormView(style: .settings)
     private let headerGlow = CAGradientLayer()
+    private lazy var artworkFade: CAGradientLayer = {
+        let gradient = CAGradientLayer()
+        gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        gradient.locations = [0, 0.60, 1]
+        return gradient
+    }()
     private var isVisible = false
     private var needsAppearanceRefresh = false
     private var refreshScheduled = false
@@ -97,6 +103,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate var playerArtwork: UIView? { return nil }
     fileprivate var isFullPlayer: Bool { return false }
     fileprivate var usesLibraryLayout: Bool { return false }
+    fileprivate var showsSearchField: Bool { return !self.isFullPlayer }
+    fileprivate var searchPlaceholder: String { return GGStrings.Music.search }
     var screenTitle: String { return GGStrings.Music.title }
 
     init(session: GGMusicSession, tableStyle: UITableView.Style = .insetGrouped) {
@@ -133,7 +141,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.table.keyboardDismissMode = .onDrag
         self.table.contentInsetAdjustmentBehavior = .never
         self.table.sectionHeaderTopPadding = 0
-        if !self.isFullPlayer {
+        if self.showsSearchField {
             self.table.contentInset.top = Self.searchHeight
             self.table.verticalScrollIndicatorInsets.top = Self.searchHeight
             self.table.contentOffset.y = -Self.searchHeight
@@ -200,10 +208,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.displayNode.view.layer.addSublayer(self.headerGlow)
         self.displayNode.view.addSubview(self.table)
         self.displayNode.view.addSubview(self.search)
+        self.search.isHidden = !self.showsSearchField
         self.displayNode.view.addSubview(self.panel)
         if let artwork = self.playerArtwork {
-            self.displayNode.view.addSubview(artwork)
-            self.search.isHidden = true
+            self.displayNode.view.insertSubview(artwork, belowSubview: self.panel)
             self.table.isHidden = true
         }
         self.panel.addSubview(self.playerTitle)
@@ -277,6 +285,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate func playlistControl(_ action: String) {}
     fileprivate func trackOptions(_ track: GGMusicTrack) {}
     fileprivate func playlistMenu(_ playlist: GGMusicPlaylist) -> UIMenu? { return nil }
+    fileprivate func songMenu(_ track: GGMusicTrack) -> UIMenu? { return nil }
     fileprivate func layoutEmptyState(in frame: CGRect) {}
     fileprivate func updatePlaybackArtwork() {}
 
@@ -307,7 +316,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.table.tintColor = accent
         self.table.separatorStyle = .none
         self.search.tintColor = dark ? .white : accent
-        self.search.placeholder = GGStrings.Music.search
+        self.search.placeholder = self.searchPlaceholder
         if self.usesLibraryLayout {
             let field = self.search.searchTextField
             field.backgroundColor = dark ? style.playerBackground(dark: true).withAlphaComponent(0.82) : data.theme.list.itemBlocksBackgroundColor
@@ -599,7 +608,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     private func layoutContent(_ layout: ContainerViewLayout) {
-        let playerLayout = GGMusicAppearance.current.playerLayout
+        let style = GGMusicAppearance.current
+        let playerLayout = style.playerLayout
         self.storm.frame = CGRect(origin: .zero, size: layout.size)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         CATransaction.begin()
@@ -614,7 +624,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         let panelWidth = max(0, width - 16)
         self.search.frame = CGRect(x: left + 6, y: top, width: max(0, width - 12), height: Self.searchHeight)
         self.panel.isHidden = !self.showsPlayer
-        let contentTop = top + (self.isFullPlayer ? 0 : Self.searchHeight)
+        let contentTop = top + (self.showsSearchField ? Self.searchHeight : 0)
         self.panel.frame = CGRect(x: left + 8, y: max(contentTop, layout.size.height - bottom - panelHeight - 8), width: panelWidth, height: panelHeight)
         self.table.frame = CGRect(x: left, y: top, width: width, height: max(0, self.panel.frame.minY - top))
         self.layoutEmptyState(in: CGRect(x: left, y: contentTop, width: width, height: max(0, self.panel.frame.minY - contentTop)))
@@ -628,8 +638,20 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.openPlayerButton.frame = CGRect(x: 0, y: 0, width: max(0, panelWidth - 96), height: panelHeight)
         if let artwork = self.playerArtwork {
             let availableHeight = max(0, self.panel.frame.minY - top)
-            let side = min(playerLayout.playerCover, max(0, min(width - 48, availableHeight - 36)))
-            artwork.frame = CGRect(x: left + (width - side) / 2, y: top + (availableHeight - side) / 2, width: side, height: side)
+            if style == .appleMusic {
+                let artworkTop = max(0, top - 48)
+                artwork.frame = CGRect(x: left, y: artworkTop, width: width,
+                                       height: max(0, self.panel.frame.minY - artworkTop + 26))
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.artworkFade.frame = artwork.bounds
+                artwork.layer.mask = self.artworkFade
+                CATransaction.commit()
+            } else {
+                artwork.layer.mask = nil
+                let side = min(playerLayout.playerCover, max(0, min(width - 48, availableHeight - 36)))
+                artwork.frame = CGRect(x: left + (width - side) / 2, y: top + (availableHeight - side) / 2, width: side, height: side)
+            }
         }
         if self.isFullPlayer {
             self.seek.frame = CGRect(x: 16, y: 78, width: max(0, panelWidth - 32), height: 30)
@@ -809,9 +831,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath,
                    point: CGPoint) -> UIContextMenuConfiguration? {
         guard self.sections.indices.contains(indexPath.section),
-              self.sections[indexPath.section].rows.indices.contains(indexPath.row),
-              case let .playlist(playlist) = self.sections[indexPath.section].rows[indexPath.row],
-              let menu = self.playlistMenu(playlist) else { return nil }
+              self.sections[indexPath.section].rows.indices.contains(indexPath.row) else { return nil }
+        let menu: UIMenu?
+        switch self.sections[indexPath.section].rows[indexPath.row] {
+        case let .playlist(playlist): menu = self.playlistMenu(playlist)
+        case let .track(track, nil, _): menu = self.songMenu(track)
+        default: menu = nil
+        }
+        guard let menu else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
 
@@ -910,13 +937,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         (self.navigationController as? NavigationController)?.pushViewController(picker)
     }
 
-    func openService(_ track: GGMusicTrack, playlist: [GGMusicTrack] = []) {
-        guard let url = track.externalURL, let link = GGMusicServiceLink(url) else { return }
-        if self.session.playLibraryMatch(for: track) { return }
-        self.confirm(title: link.service.rawValue, text: GGStrings.Music.serviceConsent) { [weak self] _ in
-            guard let self else { return }
-            let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
-            (self.navigationController as? NavigationController)?.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
+    func playServiceTrack(_ track: GGMusicTrack) {
+        guard track.externalURL != nil else { return }
+        self.session.playServiceAudio(track) { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            self.error(GGStrings.Music.nativeAudioUnavailable)
         }
     }
 
@@ -941,10 +966,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     func findSongs(in playlistId: String? = nil) {
         self.view.endEditing(true)
-        self.confirm(title: GGStrings.Music.findSongs, text: GGStrings.Music.songSearchConsent) { [weak self] _ in
-            guard let self, let navigation = self.navigationController as? NavigationController else { return }
-            navigation.pushViewController(GGMusicSongSearchController(session: self.session, query: self.query, target: playlistId))
-        }
+        guard let navigation = self.navigationController as? NavigationController else { return }
+        navigation.pushViewController(GGMusicSongSearchController(session: self.session, target: playlistId))
     }
 
     var downloadFooter: String {
@@ -989,7 +1012,7 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         guard self.isNodeLoaded else { return }
         let theme = self.session.context.sharedContext.currentPresentationData.with { $0 }.theme
         self.artwork.backgroundColor = GGMusicAppearance.current.playerBackground(dark: theme.overallDarkAppearance)
-        self.artwork.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
+        self.artwork.layer.cornerRadius = GGMusicAppearance.current == .appleMusic ? 0 : GGMusicAppearance.current.artworkRadius
         self.artwork.tintColor = self.musicAccent
     }
 
@@ -1038,6 +1061,7 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
 
 final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
     private let emptyCreateButton = UIButton(type: .system)
+    private let emptyCreateGradient = CAGradientLayer()
     private static let tabIcon: UIImage = {
         let size = CGSize(width: 27, height: 27)
         return UIGraphicsImageRenderer(size: size).image { context in
@@ -1056,6 +1080,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
 
     var ggRootTabId: String { return "music" }
     fileprivate override var usesLibraryLayout: Bool { return true }
+    fileprivate override var showsSearchField: Bool { return false }
 
     init(context: AccountContext) {
         super.init(session: GGMusicSession(context: context), tableStyle: .plain)
@@ -1073,14 +1098,15 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         self.applyBarIcons(left: "plus", right: ["gearshape", "magnifyingglass"])
         self.navigationItem.rightBarButtonItems?.first?.accessibilityLabel = GGStrings.Music.appearance
         self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.findSongs
-        var emptyAction = UIButton.Configuration.tinted()
-        emptyAction.title = GGStrings.Music.create
+        var emptyAction = UIButton.Configuration.plain()
+        var title = AttributedString(GGStrings.Music.create)
+        title.font = UIFont.preferredFont(forTextStyle: .title2)
+        emptyAction.attributedTitle = title
         emptyAction.image = UIImage(systemName: "plus")
         emptyAction.imagePlacement = .trailing
         emptyAction.imagePadding = 9
         emptyAction.cornerStyle = .capsule
         emptyAction.baseForegroundColor = .white
-        emptyAction.baseBackgroundColor = self.musicAccent.withAlphaComponent(0.78)
         self.emptyCreateButton.configuration = emptyAction
         self.emptyCreateButton.accessibilityHint = GGStrings.Music.emptyLibrary
         self.emptyCreateButton.isHidden = !self.session.playlists.isEmpty
@@ -1088,6 +1114,14 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
 
     override func loadDisplayNode() {
         super.loadDisplayNode()
+        self.emptyCreateGradient.colors = [UIColor(rgb: 0xbb191d).cgColor, UIColor(rgb: 0xf36215).cgColor]
+        self.emptyCreateGradient.startPoint = CGPoint(x: 0.0, y: 1.0)
+        self.emptyCreateGradient.endPoint = CGPoint(x: 1.0, y: 0.0)
+        self.emptyCreateButton.layer.insertSublayer(self.emptyCreateGradient, at: 0)
+        self.emptyCreateButton.layer.shadowColor = UIColor(rgb: 0xf97618).cgColor
+        self.emptyCreateButton.layer.shadowOpacity = 0.50
+        self.emptyCreateButton.layer.shadowRadius = 18
+        self.emptyCreateButton.layer.shadowOffset = .zero
         self.emptyCreateButton.addTarget(self, action: #selector(self.createPressed), for: .touchUpInside)
         self.displayNode.view.addSubview(self.emptyCreateButton)
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: self, action: #selector(self.createPressed))
@@ -1117,8 +1151,15 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
     }
 
     fileprivate override func layoutEmptyState(in frame: CGRect) {
-        let width = min(frame.width, max(144, self.emptyCreateButton.sizeThatFits(frame.size).width + 16))
-        self.emptyCreateButton.frame = CGRect(x: frame.midX - width / 2, y: frame.midY - 23, width: width, height: 46)
+        let width = min(288, max(0, frame.width - 32))
+        let height = min(92, frame.height)
+        self.emptyCreateButton.frame = CGRect(x: frame.midX - width / 2, y: frame.midY - height / 2, width: width, height: height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.emptyCreateGradient.frame = self.emptyCreateButton.bounds
+        self.emptyCreateGradient.cornerRadius = height / 2
+        self.emptyCreateButton.layer.shadowPath = UIBezierPath(roundedRect: self.emptyCreateButton.bounds, cornerRadius: height / 2).cgPath
+        CATransaction.commit()
     }
 
     fileprivate override func playlistMenu(_ playlist: GGMusicPlaylist) -> UIMenu? {
@@ -1197,6 +1238,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     private var playlist: GGMusicPlaylist? { return self.session.playlists.first(where: { $0.id == self.id }) }
     override var screenTitle: String { return self.playlist?.title ?? GGStrings.Music.playlists }
     fileprivate override var usesLibraryLayout: Bool { return true }
+    fileprivate override var showsSearchField: Bool { return false }
     fileprivate override var hasPlayerHeaderGlow: Bool { return true }
 
     private func isDownloadCandidate(_ track: GGMusicTrack) -> Bool {
@@ -1280,7 +1322,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         } else {
             let track = action == "shuffle" ? playlist.tracks.randomElement() : playlist.tracks.first
             guard let track else { return }
-            if track.externalURL != nil { self.openService(track, playlist: playlist.tracks) }
+            if track.externalURL != nil { self.playServiceTrack(track) }
             else { self.session.play(track, in: self.id, shuffled: action == "shuffle") }
         }
     }
@@ -1310,7 +1352,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         switch row {
         case let .track(track, _, _):
             if self.selecting { if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }; self.refresh() }
-            else if track.externalURL != nil { self.openService(track, playlist: playlist.tracks) }
+            else if track.externalURL != nil { self.playServiceTrack(track) }
             else { self.session.play(track, in: self.id) }
         case let .action(id, _, _):
             switch id {
@@ -1410,17 +1452,15 @@ private final class GGMusicSongSearchController: GGMusicScreen {
         case idle, loading, results(songs: [GGMusicTrack], playlists: [GGMusicTrack]), failed
     }
 
-    private let initialQuery: String
     private let target: String?
     private let request = MetaDisposable()
     private var generation = UUID()
     private var state: State = .idle
     private var didStart = false
     override var screenTitle: String { return GGStrings.Music.findSongs }
-    override var allowsPlayer: Bool { return false }
+    fileprivate override var searchPlaceholder: String { return GGStrings.Music.songSearchPlaceholder }
 
-    init(session: GGMusicSession, query: String, target: String?) {
-        self.initialQuery = String(query.prefix(160))
+    init(session: GGMusicSession, target: String?) {
         self.target = target
         super.init(session: session)
     }
@@ -1431,14 +1471,7 @@ private final class GGMusicSongSearchController: GGMusicScreen {
         super.viewDidAppear(animated)
         guard !self.didStart else { return }
         self.didStart = true
-        self.search.text = self.initialQuery
-        self.startSearch(self.initialQuery, delay: 0)
-        if self.query.isEmpty { self.search.becomeFirstResponder() }
-    }
-
-    override func refresh() {
-        super.refresh()
-        self.search.placeholder = GGStrings.Music.songSearchPlaceholder
+        self.search.becomeFirstResponder()
     }
 
     override func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
@@ -1480,7 +1513,7 @@ private final class GGMusicSongSearchController: GGMusicScreen {
 
     fileprivate override func makeSections() -> [GGMusicSection] {
         switch self.state {
-        case .idle: return [GGMusicSection(title: "", footer: GGStrings.Music.songSearchHint, rows: [])]
+        case .idle: return []
         case .loading: return [GGMusicSection(title: "", footer: GGStrings.Music.loading, rows: [])]
         case let .results(songs, playlists):
             var sections = [GGMusicSection(title: "", footer: songs.isEmpty ? GGStrings.Music.noSongsFound : "",
@@ -1503,13 +1536,29 @@ private final class GGMusicSongSearchController: GGMusicScreen {
             (self.navigationController as? NavigationController)?.pushViewController(GGMusicPlaylistController(session: self.session, id: playlist.id))
         case let .track(track, _, _):
             self.view.endEditing(true)
-            (self.navigationController as? NavigationController)?.pushViewController(
-                GGMusicSongResultController(session: self.session, track: track, target: self.target)
-            )
+            if track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil {
+                self.openSongOptions(track)
+            } else {
+                self.playServiceTrack(track)
+            }
         case .action("retry", _, _):
             self.startSearch(self.query, delay: 0)
         default: break
         }
+    }
+
+    fileprivate override func songMenu(_ track: GGMusicTrack) -> UIMenu? {
+        let action = UIAction(title: GGStrings.Music.addToPlaylist, image: UIImage(systemName: "plus")) { [weak self] _ in
+            self?.openSongOptions(track)
+        }
+        return UIMenu(title: track.title, children: [action])
+    }
+
+    private func openSongOptions(_ track: GGMusicTrack) {
+        self.view.endEditing(true)
+        (self.navigationController as? NavigationController)?.pushViewController(
+            GGMusicSongResultController(session: self.session, track: track, target: self.target)
+        )
     }
 
     deinit { self.request.dispose() }
@@ -1519,7 +1568,6 @@ private final class GGMusicSongResultController: GGMusicScreen {
     private let track: GGMusicTrack
     private let target: String?
     override var screenTitle: String { return self.track.title }
-    override var allowsPlayer: Bool { return false }
 
     init(session: GGMusicSession, track: GGMusicTrack, target: String?) {
         self.track = track
@@ -1531,7 +1579,7 @@ private final class GGMusicSongResultController: GGMusicScreen {
 
     fileprivate override func makeSections() -> [GGMusicSection] {
         if self.track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil {
-            var actions: [GGMusicRow] = [.action("play", GGStrings.Music.play, true), .action("import", GGStrings.Music.addLink, true)]
+            var actions: [GGMusicRow] = [.action("import", GGStrings.Music.addLink, true)]
             if self.target != nil { actions.append(.action("importNew", GGStrings.Music.newPlaylist, true)) }
             return [GGMusicSection(title: "", footer: self.track.performer, rows: actions)]
         }
@@ -1554,7 +1602,7 @@ private final class GGMusicSongResultController: GGMusicScreen {
         guard case let .action(id, _, _) = row, let url = self.track.externalURL else { return }
         let track = GGMusicTrack(url: url, title: self.track.title, performer: self.track.performer, duration: self.track.duration, artworkURL: self.track.artworkURL)
         switch id {
-        case "play": self.openService(self.track)
+        case "play": self.playServiceTrack(self.track)
         case "lyrics": self.openLyrics(self.track)
         case "import", "importNew":
             guard let link = GGMusicServiceLink(url), link.youtubePlaylistID != nil else { return }

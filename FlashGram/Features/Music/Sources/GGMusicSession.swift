@@ -2,6 +2,8 @@ import Foundation
 import AccountContext
 import SwiftSignalKit
 import TelegramUIPreferences
+import Postbox
+import TelegramCore
 import GGCore
 
 /// Owned by one account's root tab. No global account/player cache. Pushed screens share this
@@ -24,6 +26,8 @@ final class GGMusicSession {
     private var sleepTimer: Foundation.Timer?
     var hasSleepTimer: Bool { return self.sleepTimer != nil }
     private let disposables = DisposableSet()
+    private let serviceLookup = MetaDisposable()
+    private var serviceLookupId: UUID?
     private var generation = UUID()
     private var revision = 0
     private(set) var rowsRevision = 0
@@ -84,15 +88,21 @@ final class GGMusicSession {
 
     func play(_ track: GGMusicTrack, in id: String, shuffled: Bool = false) {
         guard let saved = self.playlists.first(where: { $0.id == id }), saved.tracks.contains(track), track.externalURL == nil else { return }
+        self.startPlayback(track, tracks: saved.tracks, playlistId: id, shuffled: shuffled)
+    }
+
+    private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false) {
+        self.serviceLookupId = nil
+        self.serviceLookup.set(nil)
         let action = self.libraryAction()
         guard self.consume(action) else { return }
         let token = self.detachPlayback()
         guard self.generation == token, self.isCurrent(action) else { return }
         self.playerState = nil
         self.requestedTrack = track
-        self.playlistId = id
+        self.playlistId = playlistId
         let context = self.context
-        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(id):\(UUID().uuidString)", tracks: saved.tracks, startId: track.id, resolver: {
+        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, resolver: {
             GGMusicLibrary.playbackReference($0, context: context)
         })
         guard self.generation == token, self.isCurrent(action) else { playlist.invalidate(); return }
@@ -115,25 +125,53 @@ final class GGMusicSession {
         if self.playback === playlist, !self.isCurrent(action) { self.detachPlayback() }
     }
 
-    func playLibraryMatch(for serviceTrack: GGMusicTrack) -> Bool {
-        guard serviceTrack.externalURL != nil else { return false }
+    func playServiceAudio(_ serviceTrack: GGMusicTrack, unavailable: @escaping () -> Void) {
+        self.serviceLookupId = nil
+        self.serviceLookup.set(nil)
         func searchKey(_ text: String) -> String {
             return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
                 .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
         }
         let title = searchKey(serviceTrack.title)
         let performer = searchKey(serviceTrack.performer)
-        guard !title.isEmpty, !performer.isEmpty else { return false }
+        guard !title.isEmpty, !performer.isEmpty else {
+            unavailable()
+            return
+        }
+        let matches: (GGMusicTrack) -> Bool = { candidate in
+            candidate.externalURL == nil && searchKey(candidate.title) == title && searchKey(candidate.performer) == performer
+                && (candidate.duration <= 0 || serviceTrack.duration <= 0 || abs(candidate.duration - serviceTrack.duration) <= 8)
+        }
         for playlist in self.playlists {
-            if let track = playlist.tracks.first(where: { candidate in
-                candidate.externalURL == nil && searchKey(candidate.title) == title && searchKey(candidate.performer) == performer
-                    && (candidate.duration <= 0 || serviceTrack.duration <= 0 || abs(candidate.duration - serviceTrack.duration) <= 8)
-            }) {
+            if let track = playlist.tracks.first(where: matches) {
                 self.play(track, in: playlist.id)
-                return true
+                return
             }
         }
-        return false
+        let id = UUID()
+        self.serviceLookupId = id
+        let location: SearchMessagesLocation = .general(scope: .channels, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil)
+        let lookup = self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
+        |> map { result, _ -> GGMusicTrack? in
+            return result.messages.lazy.compactMap { message in
+                GGMusicLibrary.musicFile(message).map { GGMusicTrack(message: message, file: $0) }
+            }.first(where: matches)
+        }
+        |> then(.single(nil))
+        |> take(1)
+        |> timeout(8, queue: .mainQueue(), alternate: .single(nil))
+        |> deliverOnMainQueue
+        let request = MetaDisposable()
+        self.serviceLookup.set(request)
+        request.set(lookup.start(next: { [weak self] track in
+            guard let self, self.serviceLookupId == id else { return }
+            self.serviceLookupId = nil
+            if let track {
+                self.startPlayback(track, tracks: [track], playlistId: nil)
+            } else {
+                unavailable()
+            }
+        }))
     }
 
     func control(_ action: SharedMediaPlayerControlAction) {
@@ -245,6 +283,7 @@ final class GGMusicSession {
     }
 
     deinit {
+        self.serviceLookup.dispose()
         self.sleepTimer?.invalidate()
         self.promise.invalidate()
         self.playback?.invalidate()

@@ -210,7 +210,7 @@
   "menu.tab.more.aboutInfo": "Версия, ссылки и лицензия",
   "menu.tab.more.fakeGifts": "Фейковые подарки",
   "menu.tab.more.fakeGiftsInfo": "Подарки и звёзды в профиле, которые видишь только ты",
-  "menu.tab.more.telegramSettings": "Настройки Telegram",
+  "menu.tab.more.telegramSettings": "Настройки FlashGram",
   "menu.tab.more.telegramSettingsInfo": "Язык, экспорт, импорт и сброс",
   "menu.tab.more.vpn": "VPN по подписке",
   "menu.tab.more.vpnInfo": "VLESS-подписки и прокси",
@@ -228,5 +228,5 @@
   "menu.tab.security.chatProtectionInfo": "Пароль на чаты, секретная папка, скриншоты",
   "menu.tab.security.passcode": "Код-пароль",
   "menu.tab.security.passcodeInfo": "Дополнения к штатному код-паролю",
-  "menu.title": "Telegram"
+  "menu.title": "FlashGram"
 }

@@ -218,7 +218,7 @@
   "menu.tab.more.aboutInfo": "الإصدار، الروابط والرخصة",
   "menu.tab.more.fakeGifts": "الهدايا الوهمية",
   "menu.tab.more.fakeGiftsInfo": "هدايا ونجوم في ملفك الشخصي لا يراها غيرك",
-  "menu.tab.more.telegramSettings": "إعدادات Telegram",
+  "menu.tab.more.telegramSettings": "إعدادات FlashGram",
   "menu.tab.more.telegramSettingsInfo": "اللغة، التصدير، الاستيراد وإعادة التعيين",
   "menu.tab.more.vpn": "شبكة VPN بالاشتراك",
   "menu.tab.more.vpnInfo": "اشتراكات VLESS والبروكسي",
@@ -236,5 +236,5 @@
   "menu.tab.security.chatProtectionInfo": "رموز مرور المحادثات، المجلد السري، لقطات الشاشة",
   "menu.tab.security.passcode": "رمز المرور",
   "menu.tab.security.passcodeInfo": "إضافات إلى رمز المرور المدمج",
-  "menu.title": "Telegram"
+  "menu.title": "FlashGram"
 }

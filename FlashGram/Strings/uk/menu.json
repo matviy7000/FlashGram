@@ -210,7 +210,7 @@
   "menu.tab.more.aboutInfo": "Версія, посилання й ліцензія",
   "menu.tab.more.fakeGifts": "Фейкові подарунки",
   "menu.tab.more.fakeGiftsInfo": "Подарунки й зірки в профілі, які бачиш лише ти",
-  "menu.tab.more.telegramSettings": "Налаштування Telegram",
+  "menu.tab.more.telegramSettings": "Налаштування FlashGram",
   "menu.tab.more.telegramSettingsInfo": "Мова, експорт, імпорт і скидання",
   "menu.tab.more.vpn": "VPN за підпискою",
   "menu.tab.more.vpnInfo": "VLESS-підписки й проксі",
@@ -228,5 +228,5 @@
   "menu.tab.security.chatProtectionInfo": "Пароль на чати, секретна папка, знімки екрана",
   "menu.tab.security.passcode": "Код-пароль",
   "menu.tab.security.passcodeInfo": "Доповнення до штатного код-пароля",
-  "menu.title": "Telegram"
+  "menu.title": "FlashGram"
 }
