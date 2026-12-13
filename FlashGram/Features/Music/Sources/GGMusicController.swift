@@ -110,6 +110,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate var playerArtwork: UIView? { return nil }
     fileprivate var isFullPlayer: Bool { return false }
     fileprivate var usesLibraryLayout: Bool { return false }
+    fileprivate var playbackPlaylistID: String? { return nil }
     fileprivate var showsSearchField: Bool { return !self.isFullPlayer }
     fileprivate var searchPlaceholder: String { return GGStrings.Music.search }
     var screenTitle: String { return GGStrings.Music.title }
@@ -786,23 +787,22 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             content.text = playlist.title
             content.secondaryText = GGStrings.Music.trackCount(count: playlist.tracks.count)
             cell.accessoryType = .disclosureIndicator
-        case let .track(track, selected, offline):
-            content.text = track.title
-            var subtitle = track.performer
-            if track.duration > 0 { subtitle += (subtitle.isEmpty ? "" : " · ") + "\(track.duration / 60):\(String(format: "%02d", track.duration % 60))" }
-            if offline { subtitle += (subtitle.isEmpty ? "" : " · ") + GGStrings.Music.offline }
-            content.secondaryText = subtitle
-            if selected == true { cell.accessoryType = .checkmark; cell.accessibilityTraits.insert(.selected) }
-        case let .queuedTrack(track):
-            content.text = track.title
-            content.secondaryText = track.performer
-            cell.accessibilityTraits = .staticText
-            cell.selectionStyle = .none
-        case .playlistGrid, .playlistHero:
+        case .track, .queuedTrack, .playlistGrid, .playlistHero:
             break
         }
         cell.contentConfiguration = content
         return cell
+    }
+
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        guard let row = self.row(at: indexPath) else { return }
+        switch row {
+        case .track, .queuedTrack:
+            // The navigation container normally gives edge swipes priority.
+            cell.disablesInteractiveTransitionGestureRecognizerNow = { true }
+        default:
+            cell.disablesInteractiveTransitionGestureRecognizerNow = nil
+        }
     }
 
     private func libraryCell(_ table: UITableView, row: GGMusicRow, at index: IndexPath) -> UITableViewCell? {
@@ -863,44 +863,102 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             cell.duration.text = nil
             cell.more.isHidden = true
             cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
             return cell
-        case let .track(track, nil, offline) where self.usesLibraryLayout:
-            let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
-            cell.backgroundColor = .clear
-            cell.cover.layer.cornerRadius = min(14, GGMusicAppearance.current.artworkRadius * 0.58)
-            cell.cover.display([track], context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
-            cell.name.text = track.title
-            cell.name.textColor = colors.itemPrimaryTextColor
-            cell.subtitle.text = [track.performer, offline ? GGStrings.Music.offlineLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ")
-            cell.subtitle.textColor = colors.itemSecondaryTextColor
-            cell.duration.text = track.duration > 0 ? "\(track.duration / 60):\(String(format: "%02d", track.duration % 60))" : nil
-            cell.duration.textColor = colors.itemSecondaryTextColor
-            cell.more.tintColor = colors.itemSecondaryTextColor
-            cell.more.isHidden = false
-            cell.accessoryType = .none
-            cell.more.accessibilityLabel = GGStrings.Music.actions
-            cell.more.addAction(UIAction(identifier: .init("track-options")) { [weak self] _ in self?.trackOptions(track) }, for: .touchUpInside)
-            return cell
+        case let .track(track, selected, offline):
+            return self.trackCell(in: table, at: index, track: track, colors: colors, accent: accent,
+                                  selected: selected, offline: offline, inQueue: false)
+        case let .queuedTrack(track):
+            return self.trackCell(in: table, at: index, track: track, colors: colors, accent: accent,
+                                  selected: nil, offline: GGMusicLibrary.isOffline(track, context: self.session.context), inQueue: true)
         default:
             return nil
         }
     }
 
+    private func trackCell(in table: UITableView, at index: IndexPath, track: GGMusicTrack, colors: PresentationThemeList,
+                           accent: UIColor, selected: Bool?, offline: Bool, inQueue: Bool) -> GGMusicTrackCell {
+        let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
+        cell.backgroundColor = .clear
+        cell.cover.layer.cornerRadius = min(14, GGMusicAppearance.current.artworkRadius * 0.58)
+        cell.cover.display([track], context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
+        cell.name.text = track.title
+        cell.name.textColor = colors.itemPrimaryTextColor
+        cell.subtitle.text = [track.performer, offline ? GGStrings.Music.offlineLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        cell.subtitle.textColor = colors.itemSecondaryTextColor
+        cell.duration.text = track.duration > 0 ? "\(track.duration / 60):\(String(format: "%02d", track.duration % 60))" : nil
+        cell.duration.textColor = colors.itemSecondaryTextColor
+        cell.more.tintColor = colors.itemSecondaryTextColor
+        cell.more.isHidden = selected != nil || inQueue
+        cell.accessoryType = selected == true ? .checkmark : .none
+        cell.selectionStyle = inQueue ? .none : .default
+        cell.accessibilityTraits = inQueue ? .staticText : .button
+        if selected == true { cell.accessibilityTraits.insert(.selected) }
+        if !cell.more.isHidden {
+            cell.more.accessibilityLabel = GGStrings.Music.actions
+            cell.more.addAction(UIAction(identifier: .init("track-options")) { [weak self] _ in self?.trackOptions(track) }, for: .touchUpInside)
+        }
+        return cell
+    }
+
+    private func row(at indexPath: IndexPath) -> GGMusicRow? {
+        guard self.sections.indices.contains(indexPath.section),
+              self.sections[indexPath.section].rows.indices.contains(indexPath.row) else { return nil }
+        return self.sections[indexPath.section].rows[indexPath.row]
+    }
+
+    private func playNextTrack(at indexPath: IndexPath) -> GGMusicTrack? {
+        switch self.row(at: indexPath) {
+        case let .track(track, nil, _):
+            if track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil { return nil }
+            if self.session.queueState?.playedToEnd == false, self.session.requestedTrack?.id == track.id { return nil }
+            return track
+        case let .queuedTrack(track):
+            return self.session.upcomingTracks.contains(track) ? track : nil
+        default:
+            return nil
+        }
+    }
+
+    private func playNextActions(at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let track = self.playNextTrack(at: indexPath) else { return nil }
+        let action = UIContextualAction(style: .normal, title: GGStrings.Music.playNext) { [weak self] _, _, completion in
+            guard let self, self.playNextTrack(at: indexPath) == track else { completion(false); return }
+            if track.externalURL != nil {
+                completion(true)
+                self.playSearchResult(track, next: true)
+            } else {
+                completion(self.session.playNext(track, from: self.playbackPlaylistID))
+            }
+        }
+        action.image = UIImage(systemName: "text.line.first.and.arrowtriangle.forward")
+        action.backgroundColor = self.musicAccent
+        let configuration = UISwipeActionsConfiguration(actions: [action])
+        configuration.performsFirstActionWithFullSwipe = true
+        return configuration
+    }
+
+    func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        return tableView.effectiveUserInterfaceLayoutDirection == .leftToRight ? self.playNextActions(at: indexPath) : nil
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        return tableView.effectiveUserInterfaceLayoutDirection == .rightToLeft ? self.playNextActions(at: indexPath) : nil
+    }
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard self.sections.indices.contains(indexPath.section),
-              self.sections[indexPath.section].rows.indices.contains(indexPath.row) else { return }
-        let row = self.sections[indexPath.section].rows[indexPath.row]
+        guard let row = self.row(at: indexPath) else { return }
         if case let .action(_, _, enabled) = row, !enabled { return }
         self.select(row)
     }
 
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath,
                    point: CGPoint) -> UIContextMenuConfiguration? {
-        guard self.sections.indices.contains(indexPath.section),
-              self.sections[indexPath.section].rows.indices.contains(indexPath.row) else { return nil }
+        guard let row = self.row(at: indexPath) else { return nil }
         let menu: UIMenu?
-        switch self.sections[indexPath.section].rows[indexPath.row] {
+        switch row {
         case let .playlist(playlist): menu = self.playlistMenu(playlist)
         case let .track(track, nil, _): menu = self.songMenu(track)
         default: menu = nil
@@ -1022,10 +1080,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         (self.navigationController as? NavigationController)?.pushViewController(picker)
     }
 
-    func playSearchResult(_ track: GGMusicTrack) {
+    func playSearchResult(_ track: GGMusicTrack, next: Bool = false) {
         guard let navigation = self.navigationController as? NavigationController,
               navigation.topViewController === self else { return }
-        self.session.playRecording(track, mayStart: { [weak self, weak navigation] in
+        self.session.playRecording(track, next: next, mayStart: { [weak self, weak navigation] in
             guard let self, let navigation else { return false }
             return UIApplication.shared.applicationState == .active && self.isVisible && navigation.topViewController === self
         }) { [weak self, weak navigation] started in
@@ -1069,6 +1127,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         let state = self.session.downloadState
         var lines: [String] = []
+        if self.session.isFindingAudio { lines.append(GGStrings.Music.loading) }
         if state.total > 0 {
             lines.append(GGStrings.Music.downloadProgress(done: String(state.finished), total: String(state.total), failed: String(state.failed)))
         }
@@ -1176,12 +1235,15 @@ private final class GGMusicPlaybackQueueController: GGMusicScreen {
     override var allowsPlayer: Bool { return false }
     fileprivate override var showsSearchField: Bool { return false }
 
-    override init(session: GGMusicSession, tableStyle: UITableView.Style = .insetGrouped) {
+    override init(session: GGMusicSession, tableStyle: UITableView.Style = .plain) {
         super.init(session: session, tableStyle: tableStyle)
         self.queueUpdates.set((session.changes
         |> map { [weak session] _ in session?.queueState }
         |> distinctUntilChanged(isEqual: { $0 === $1 })
-        |> deliverOnMainQueue).start(next: { [weak self] _ in self?.refresh() }))
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            // Let UIKit finish the contextual action before reloading the moved row.
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }))
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1406,6 +1468,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     private var playlist: GGMusicPlaylist? { return self.session.playlists.first(where: { $0.id == self.id }) }
     override var screenTitle: String { return self.playlist?.title ?? GGStrings.Music.playlists }
     fileprivate override var usesLibraryLayout: Bool { return true }
+    fileprivate override var playbackPlaylistID: String? { return self.id }
     fileprivate override var showsSearchField: Bool { return false }
     fileprivate override var hasPlayerHeaderGlow: Bool { return true }
 
@@ -1727,7 +1790,7 @@ private final class GGMusicSongSearchController: GGMusicScreen {
 
     init(session: GGMusicSession, target: String?) {
         self.target = target
-        super.init(session: session)
+        super.init(session: session, tableStyle: .plain)
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1818,6 +1881,10 @@ private final class GGMusicSongSearchController: GGMusicScreen {
             self?.openSongOptions(track)
         }
         return UIMenu(title: track.title, children: [action])
+    }
+
+    fileprivate override func trackOptions(_ track: GGMusicTrack) {
+        self.openSongOptions(track)
     }
 
     private func openSongOptions(_ track: GGMusicTrack) {
@@ -1941,13 +2008,13 @@ final class GGMusicImportController: GGMusicScreen {
         self.source = .channel(channel)
         self.target = target
         self.libraryAction = libraryAction
-        super.init(session: session)
+        super.init(session: session, tableStyle: .plain)
     }
     init(session: GGMusicSession, source: Source, target: String?, libraryAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
         self.source = source
         self.target = target
         self.libraryAction = libraryAction
-        super.init(session: session)
+        super.init(session: session, tableStyle: .plain)
     }
 
     required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }

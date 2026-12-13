@@ -225,6 +225,62 @@ final class GGMusicPlaylistTests: GGMusicTestCase {
         }
     }
 
+    func testPlayNextMovesTracksWithoutRestartingCurrentAudio() {
+        ggMusicOnMain {
+            let tracks = (1 ... 5).map { GGMusicFixtures.track(Int32($0)) }
+            let start = tracks[1]
+            var resolved: [String] = []
+            let playlist = GGMusicPlaybackPlaylist(id: "fixture", tracks: Array(tracks.prefix(4)), startId: start.id, resolver: {
+                resolved.append($0.id)
+                return .single(.standalone(media: GGMusicFixtures.file()))
+            })
+            defer { playlist.invalidate() }
+
+            playlist.setLooping(.item)
+            XCTAssertTrue(playlist.playNext(tracks[3]))
+            XCTAssertTrue(playlist.playNext(tracks[0]))
+            XCTAssertTrue(playlist.playNext(tracks[3]))
+            XCTAssertFalse(playlist.playNext(start))
+            XCTAssertEqual(playlist.looping, .none)
+            XCTAssertEqual(playlist.upcomingTracks, [tracks[3], tracks[0], tracks[2]])
+            XCTAssertEqual(resolved, [start.id])
+
+            playlist.setOrder(.random)
+            playlist.updateTracks(Array(tracks.reversed()))
+            XCTAssertEqual(Array(playlist.upcomingTracks.prefix(2)), [tracks[3], tracks[0]])
+            XCTAssertEqual(playlist.selectedTrack, start)
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, tracks[3])
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, tracks[0])
+        }
+    }
+
+    func testPlayNextKeepsAnAddedRecordingAndResolvesItAtItsTurn() {
+        ggMusicOnMain {
+            let first = GGMusicFixtures.track(1)
+            let added = GGMusicFixtures.track(2)
+            let last = GGMusicFixtures.track(3)
+            var resolved: [String] = []
+            let playlist = GGMusicPlaybackPlaylist(id: "fixture", tracks: [first, last], startId: first.id, resolver: {
+                resolved.append($0.id)
+                return .single(.standalone(media: GGMusicFixtures.file()))
+            })
+            defer { playlist.invalidate() }
+
+            XCTAssertTrue(playlist.playNext(added, resolve: {
+                resolved.append("added")
+                return .single(.standalone(media: GGMusicFixtures.file()))
+            }))
+            playlist.updateTracks([last, first])
+            XCTAssertEqual(playlist.upcomingTracks.first, added)
+            XCTAssertEqual(resolved, [first.id])
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, added)
+            XCTAssertEqual(resolved, [first.id, "added"])
+        }
+    }
+
     func testRandomOrderRetainsJourneyAcrossReorderAndAppendsOnlyNewTrack() {
         ggMusicOnMain {
             let tracks = (1 ... 4).map { GGMusicFixtures.track(Int32($0)) }

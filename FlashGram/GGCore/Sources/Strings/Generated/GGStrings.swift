@@ -10141,11 +10141,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.off")
         }
 
-        /// Downloaded
-        public static var offline: Swift.String {
-            return GGLocalization.shared.string("music.offline")
-        }
-
         /// Offline
         public static var offlineLabel: Swift.String {
             return GGLocalization.shared.string("music.offlineLabel")
@@ -10179,6 +10174,11 @@ public enum GGStrings {
         /// Play
         public static var play: Swift.String {
             return GGLocalization.shared.string("music.play")
+        }
+
+        /// Play Next
+        public static var playNext: Swift.String {
+            return GGLocalization.shared.string("music.playNext")
         }
 
         /// Playback speed

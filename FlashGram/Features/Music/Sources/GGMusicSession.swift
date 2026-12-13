@@ -78,6 +78,11 @@ final class GGMusicSession {
     private(set) var requestedTrack: GGMusicTrack?
     private var playback: GGMusicPlaybackPlaylist?
     var upcomingTracks: [GGMusicTrack] { return self.playback?.upcomingTracks ?? [] }
+    private var activeQueue: GGMusicPlaybackPlaylist? {
+        guard let playlist = self.playback, playlist.isValidForPlayback, let state = self.queueState,
+              !state.playedToEnd, state.loading || self.playerState != nil else { return nil }
+        return playlist
+    }
     private var startShuffled = false
     private var playlistId: String?
     private var queue: MetaDisposable?
@@ -155,6 +160,20 @@ final class GGMusicSession {
         self.startPlayback(track, tracks: saved.tracks, playlistId: id, shuffled: shuffled)
     }
 
+    func playNext(_ track: GGMusicTrack, from playlistID: String?) -> Bool {
+        let playlist = playlistID.flatMap { id in self.playlists.first { $0.id == id } }
+        let queue = self.activeQueue
+        guard track.externalURL == nil,
+              playlist?.tracks.contains(track) == true || (playlistID == nil && queue?.upcomingTracks.contains(track) == true),
+              self.consume(self.libraryAction()) else { return false }
+        let wasFinding = self.isFindingAudio
+        self.cancelServiceLookup()
+        defer { if wasFinding { self.changed(rows: true) } }
+        if let queue { return queue.playNext(track) }
+        guard let playlist else { return false }
+        return self.startPlayback(track, tracks: playlist.tracks, playlistId: playlist.id)
+    }
+
     @discardableResult
     private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false,
                                initialReference: FileMediaReference? = nil,
@@ -179,7 +198,8 @@ final class GGMusicSession {
             }
             // The resolver keeps temporary audio alive for as long as the native
             // player can resolve or repeat it.
-            return GGMusicLibrary.playbackReference(selected, context: context, localDirectory: temporaryAudio?.directory)
+            let directory = selected.id == track.id ? temporaryAudio?.directory : nil
+            return GGMusicLibrary.playbackReference(selected, context: context, localDirectory: directory)
         })
         guard self.generation == token, self.isCurrent(action) else { playlist.invalidate(); return false }
         self.playback = playlist
@@ -236,7 +256,7 @@ final class GGMusicSession {
         |> then(.single(nil))
     }
 
-    func playRecording(_ track: GGMusicTrack, mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
+    func playRecording(_ track: GGMusicTrack, next: Bool = false, mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
         let wasFinding = self.isFindingAudio
         self.cancelServiceLookup()
         let action = self.libraryAction()
@@ -247,6 +267,7 @@ final class GGMusicSession {
         }
         let id = UUID()
         self.serviceLookupId = id
+        let queue = next ? self.activeQueue : nil
         let channelTracks = self.playlists.flatMap(\.tracks).filter(\.canDownload)
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("FlashGram-Playback", isDirectory: true)
         let search = self.matchRecording(track, channelTracks: channelTracks, directory: temporary)
@@ -267,12 +288,20 @@ final class GGMusicSession {
         self.serviceLookup.set(request)
         self.changed(rows: true)
         guard self.serviceLookupId == id else { return }
-        request.set((lookup |> then(.single(nil)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self] result in
+        request.set((lookup |> then(.single(nil)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self, weak queue] result in
             guard let self, self.serviceLookupId == id else { return }
             self.serviceLookupId = nil
             defer { self.changed(rows: true) }
             guard mayStart(), self.isCurrent(action), let result else { completion(false); return }
             let audio = result.audio
+            if let queue, self.activeQueue === queue {
+                if queue.selectedTrack?.id == audio.track.id { completion(true); return }
+                let context = self.context
+                completion(queue.playNext(audio.track, resolve: {
+                    GGMusicLibrary.playbackReference(audio.track, context: context, localDirectory: audio.prepared?.directory)
+                }))
+                return
+            }
             completion(self.startPlayback(audio.track, tracks: result.playlist?.tracks ?? [audio.track],
                                           playlistId: result.playlist?.id, initialReference: result.reference,
                                           temporaryAudio: audio.prepared))

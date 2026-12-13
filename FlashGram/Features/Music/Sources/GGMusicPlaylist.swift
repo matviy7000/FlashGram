@@ -41,6 +41,9 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     private let identity: GGMusicPlaylistIdentity
     private var tracks: [GGMusicTrack]
     private let resolver: (GGMusicTrack) -> Signal<FileMediaReference?, NoError>
+    private var addedTracks: [GGMusicTrack] = []
+    private var addedResolvers: [String: () -> Signal<FileMediaReference?, NoError>] = [:]
+    private var playNextIDs: [String] = []
     private let resolution = MetaDisposable()
     private var generation = UUID()
     private var current: GGMusicPlaybackItem?
@@ -83,6 +86,36 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         return self.tracks[self.indices[position]]
     }
 
+    @discardableResult
+    func playNext(_ track: GGMusicTrack, resolve: (() -> Signal<FileMediaReference?, NoError>)? = nil) -> Bool {
+        guard !self.invalidated, !self.ended, track.externalURL == nil,
+              let current = self.selectedTrack, current.id != track.id else { return false }
+        if !self.tracks.contains(where: { $0.id == track.id }) {
+            self.indices.append(self.tracks.count)
+            self.tracks.append(track)
+            self.addedTracks.append(track)
+            self.addedResolvers[track.id] = resolve
+        }
+        self.playNextIDs.removeAll { $0 == track.id }
+        self.playNextIDs.insert(track.id, at: 0)
+        self.prioritizeNextTracks(after: current.id)
+        if self.looping == .item { self.looping = .none }
+        self.publish()
+        return true
+    }
+
+    private func prioritizeNextTracks(after currentID: String) {
+        guard !self.playNextIDs.isEmpty else { return }
+        let byID = Dictionary(uniqueKeysWithValues: self.indices.map { (self.tracks[$0].id, $0) })
+        self.playNextIDs.removeAll { byID[$0] == nil || $0 == currentID }
+        let pending = Set(self.playNextIDs)
+        let remaining = self.indices.filter { !pending.contains(self.tracks[$0].id) }
+        guard let position = remaining.firstIndex(where: { self.tracks[$0].id == currentID }) else { return }
+        self.indices = remaining
+        self.position = position
+        self.indices.insert(contentsOf: self.playNextIDs.compactMap { byID[$0] }, at: self.position + 1)
+    }
+
     private func publish() {
         // Neighbours are display-only until selected. Each selection resolves a fresh reference;
         // otherwise a prefetched, edited channel message could be played from the saved snapshot.
@@ -106,11 +139,12 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         }
         self.loading = true
         self.ended = false
+        self.playNextIDs.removeAll { $0 == track.id }
         self.publish()
         // Promise and main-queue delivery can call back synchronously. A subscriber
         // may select another track or invalidate this playlist during publication/resolution.
         guard self.generation == token, !self.invalidated else { return }
-        let signal = self.resolver(track)
+        let signal = self.addedResolvers[track.id]?() ?? self.resolver(track)
         guard self.generation == token, !self.invalidated else { return }
         request.set((signal |> then(.single(nil)) |> take(1)
         |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
@@ -151,6 +185,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         self.indices = Array(self.tracks.indices)
         switch order { case .regular: break; case .reversed: self.indices.reverse(); case .random: self.indices.shuffle() }
         self.position = self.indices.firstIndex(where: { self.tracks[$0].id == current }) ?? 0
+        if let current { self.prioritizeNextTracks(after: current) }
         self.publish()
     }
 
@@ -163,7 +198,9 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
 
     func updateTracks(_ tracks: [GGMusicTrack]) {
         guard !self.invalidated else { return }
-        let tracks = tracks.filter { $0.externalURL == nil }
+        let libraryTracks = tracks.filter { $0.externalURL == nil }
+        let ids = Set(libraryTracks.map(\.id))
+        let tracks = libraryTracks + self.addedTracks.filter { !ids.contains($0.id) }
         guard self.tracks != tracks else { return }
         let selected = self.track(at: self.position)
         let previousOrder = self.indices.map { self.tracks[$0].id }
@@ -184,6 +221,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
             return
         }
         self.position = position
+        self.prioritizeNextTracks(after: selected.id)
         self.publish()
     }
 
@@ -195,6 +233,9 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         self.generation = UUID()
         self.promise.invalidate()
         self.tracks = []
+        self.addedTracks = []
+        self.addedResolvers = [:]
+        self.playNextIDs = []
         self.indices = []
         self.position = 0
         self.current = nil

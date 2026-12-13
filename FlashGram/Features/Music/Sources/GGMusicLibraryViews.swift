@@ -351,6 +351,8 @@ final class GGMusicTrackCell: UITableViewCell {
         row.spacing = 12
         self.contentView.addSubview(row)
         row.translatesAutoresizingMaskIntoConstraints = false
+        let moreWidth = self.more.widthAnchor.constraint(equalToConstant: 38)
+        moreWidth.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
             row.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -10),
@@ -358,7 +360,7 @@ final class GGMusicTrackCell: UITableViewCell {
             row.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -7),
             self.cover.widthAnchor.constraint(equalToConstant: 48),
             self.cover.heightAnchor.constraint(equalToConstant: 48),
-            self.more.widthAnchor.constraint(equalToConstant: 38),
+            moreWidth,
             self.more.heightAnchor.constraint(equalToConstant: 44)
         ])
         self.separatorInset.left = 76
