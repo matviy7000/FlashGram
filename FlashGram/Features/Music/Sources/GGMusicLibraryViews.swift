@@ -1,4 +1,5 @@
 import UIKit
+import MediaPlayer
 import AccountContext
 import GGCore
 import SwiftSignalKit
@@ -8,6 +9,18 @@ final class GGMusicSeekSlider: UISlider {
     override func trackRect(forBounds bounds: CGRect) -> CGRect {
         let track = super.trackRect(forBounds: bounds)
         return CGRect(x: track.minX, y: track.midY - 2.5, width: track.width, height: 5)
+    }
+}
+
+final class GGMusicVolumeView: MPVolumeView {
+    override func volumeSliderRect(forBounds bounds: CGRect) -> CGRect {
+        let rect = super.volumeSliderRect(forBounds: bounds)
+        return CGRect(x: bounds.minX, y: bounds.midY - rect.height / 2.0, width: bounds.width, height: rect.height)
+    }
+
+    override func routeButtonRect(forBounds bounds: CGRect) -> CGRect {
+        // The separate AVRoutePickerView owns routing on the player screen.
+        return .zero
     }
 }
 

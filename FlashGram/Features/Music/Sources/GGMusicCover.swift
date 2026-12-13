@@ -11,7 +11,17 @@ func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail:
     let edge: CGFloat = thumbnail ? 128 : 320
     let size = CGSize(width: edge, height: edge)
     let channelAvatar = GGMusicArtwork.channelAvatar(item.track, context: context, size: size, thumbnail: thumbnail)
-    guard let reference = item.reference else { return channelAvatar }
+    let fallback: Signal<UIImage?, NoError>
+    if let url = item.track.artworkURL.flatMap(GGMusicArtwork.allowedURL) {
+        fallback = GGMusicArtwork.serviceImage(url)
+        |> mapToSignal { image in
+            if let image { return .single(image) }
+            return channelAvatar
+        }
+    } else {
+        fallback = channelAvatar
+    }
+    guard let reference = item.reference else { return fallback }
     return playerAlbumArt(engine: context.engine, fileReference: reference, albumArt: nil, thumbnail: thumbnail, drawPlaceholderWhenEmpty: false)
     |> map { generator in
         let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: size, boundingSize: size, intrinsicInsets: .zero)
@@ -20,7 +30,7 @@ func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail:
     |> distinctUntilChanged
     |> mapToSignal { image -> Signal<UIImage?, NoError> in
         if let image { return .single(image) }
-        return channelAvatar
+        return fallback
     }
 }
 
@@ -50,21 +60,25 @@ enum GGMusicArtwork {
 
     static func image(_ track: GGMusicTrack, context: AccountContext) -> Signal<UIImage?, NoError> {
         if let url = track.artworkURL.flatMap(Self.allowedURL) {
-            if let cached = self.cache.object(forKey: url as NSURL) { return .single(cached) }
-            return GGNetwork.shared.fetch(GGNetworkRequest(url: url, maxBytes: 512 * 1024, allowedHosts: self.hosts))
-            |> map { response -> UIImage? in
-                guard let data = response.data,
-                      let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 420, height: 420)) else { return nil }
-                let result = UIImage(cgImage: image)
-                self.cache.setObject(result, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
-                return result
-            }
-            |> `catch` { _ -> Signal<UIImage?, NoError> in .single(nil) }
+            return self.serviceImage(url)
         }
         return GGMusicLibrary.artworkReference(track, context: context)
         |> mapToSignal { reference in
             let item = GGMusicPlaybackItem(track: track, reference: reference)
             return ggMusicCover(context: context, item: item, thumbnail: true)
         }
+    }
+
+    fileprivate static func serviceImage(_ url: URL) -> Signal<UIImage?, NoError> {
+        if let cached = self.cache.object(forKey: url as NSURL) { return .single(cached) }
+        return GGNetwork.shared.fetch(GGNetworkRequest(url: url, maxBytes: 512 * 1024, allowedHosts: self.hosts))
+        |> map { response -> UIImage? in
+            guard let data = response.data,
+                  let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 420, height: 420)) else { return nil }
+            let result = UIImage(cgImage: image)
+            self.cache.setObject(result, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
+            return result
+        }
+        |> `catch` { _ -> Signal<UIImage?, NoError> in .single(nil) }
     }
 }

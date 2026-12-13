@@ -1,6 +1,6 @@
 import Foundation
 import UIKit
-import MediaPlayer
+import AVKit
 import AsyncDisplayKit
 import Display
 import AccountContext
@@ -53,10 +53,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let table: UITableView
     private let storm = GGFlashStormView(style: .settings)
     private let headerGlow = CAGradientLayer()
+    private let playerSurface = CAGradientLayer()
+    private let playerHeaderShade = CAGradientLayer()
+    private var coverColor: UIColor?
     private lazy var artworkFade: CAGradientLayer = {
         let gradient = CAGradientLayer()
-        gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-        gradient.locations = [0, 0.69, 1]
+        gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.11).cgColor, UIColor.clear.cgColor]
         return gradient
     }()
     private var isVisible = false
@@ -65,8 +67,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     fileprivate let search = UISearchBar()
     private let panel = UIView()
     private lazy var nowPlayingScroll = UIScrollView()
-    private lazy var volumeView = MPVolumeView(frame: .zero)
-    private lazy var volumeIcon = UIImageView(image: UIImage(systemName: "speaker.wave.2"))
+    private lazy var volumeView = GGMusicVolumeView(frame: .zero)
+    private lazy var volumeLow = UIImageView(image: UIImage(systemName: "speaker.fill"))
+    private lazy var volumeHigh = UIImageView(image: UIImage(systemName: "speaker.wave.3.fill"))
+    private lazy var routePicker = AVRoutePickerView(frame: .zero)
     private lazy var playerMenu = GGMusicControlButton(frame: .zero)
     private lazy var queueButton = GGMusicControlButton(frame: .zero)
     private let playerTitle = UILabel()
@@ -83,7 +87,6 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let remaining = UILabel()
     private let controls = UIStackView()
     private let playbackTools = UIStackView()
-    private let playDisc = UIView()
     private var buttons: [UIButton] = []
     private var appliedPlayIcon: (playing: Bool, size: CGFloat)?
     private var sections: [GGMusicSection] = []
@@ -97,7 +100,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let subscriptions = DisposableSet()
     fileprivate var musicAccent: UIColor {
         let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
-        return GGMusicAppearance.current.accent(dark: dark)
+        return GGMusicAppearance.current.accent(dark: self.isFullPlayer || dark)
     }
     private var currentTrack: GGMusicTrack? {
         return (self.session.playerState?.item as? GGMusicPlaybackItem)?.track
@@ -156,7 +159,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.search.delegate = self
         self.search.searchBarStyle = .minimal
         self.playerTitle.font = self.isFullPlayer
-            ? UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 23, weight: .semibold))
+            ? UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 24, weight: .semibold))
             : .preferredFont(forTextStyle: .footnote)
         self.playerTitle.adjustsFontForContentSizeCategory = true
         self.playerTitle.lineBreakMode = .byTruncatingTail
@@ -207,24 +210,28 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             let scroll = self.nowPlayingScroll
             scroll.contentInsetAdjustmentBehavior = .never
             scroll.showsVerticalScrollIndicator = false
+            self.displayNode.view.layer.insertSublayer(self.playerSurface, above: self.storm.layer)
             self.displayNode.view.addSubview(scroll)
             scroll.addSubview(artwork)
             scroll.addSubview(self.panel)
+            self.playerHeaderShade.colors = [UIColor.black.withAlphaComponent(0.62).cgColor,
+                                             UIColor.black.withAlphaComponent(0.25).cgColor, UIColor.clear.cgColor]
+            self.playerHeaderShade.locations = [0, 0.56, 1]
+            self.displayNode.view.layer.addSublayer(self.playerHeaderShade)
             self.table.isHidden = true
             self.queueButton.setImage(UIImage(systemName: "list.bullet", withConfiguration: toolSize), for: .normal)
             self.queueButton.addTarget(self, action: #selector(self.openQueue), for: .touchUpInside)
-            for button in [self.lyricsButton, self.equalizerButton, self.queueButton] {
+            for button in [self.lyricsButton, self.equalizerButton, self.routePicker, self.queueButton] as [UIView] {
                 self.playbackTools.addArrangedSubview(button)
             }
-            self.playbackTools.layer.cornerRadius = 21
-            self.playbackTools.layer.cornerCurve = .continuous
             self.playerMenu.setImage(UIImage(systemName: "ellipsis", withConfiguration: toolSize), for: .normal)
-            self.playerMenu.layer.cornerRadius = 22
             self.playerMenu.addTarget(self, action: #selector(self.openPlayerMenu), for: .touchUpInside)
-            self.volumeIcon.contentMode = .scaleAspectFit
-            self.volumeIcon.isAccessibilityElement = false
+            for icon in [self.volumeLow, self.volumeHigh] {
+                icon.contentMode = .scaleAspectFit
+                icon.isAccessibilityElement = false
+                self.panel.addSubview(icon)
+            }
             self.panel.addSubview(self.volumeView)
-            self.panel.addSubview(self.volumeIcon)
             self.panel.addSubview(self.playerMenu)
         } else {
             self.displayNode.view.addSubview(self.panel)
@@ -241,9 +248,6 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.seek.isHidden = !self.isFullPlayer
         self.rhythm.isHidden = !self.isFullPlayer
         self.buttons[0].isHidden = !self.isFullPlayer
-        self.playDisc.isUserInteractionEnabled = false
-        self.playDisc.isHidden = !self.isFullPlayer
-        self.panel.addSubview(self.playDisc)
         self.panel.addSubview(self.controls)
         self.refresh()
     }
@@ -289,7 +293,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private func updateStorm(dark: Bool, style: GGMusicThemeStyle) -> GGFlashThemeVariant {
         let appearance = GGAppearanceSnapshot.current
         let variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
-        self.storm.configure(active: dark, animate: self.isVisible && appearance.flashAnimations,
+        self.storm.configure(active: dark && !self.isFullPlayer, animate: self.isVisible && appearance.flashAnimations,
                              variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
                              showsCity: appearance.showsStormCity)
         return dark ? variant : .off
@@ -319,7 +323,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         let variant = self.updateStorm(dark: dark, style: style)
         self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant)
             ?? ((self.usesLibraryLayout || self.isFullPlayer) && dark ? .black : data.theme.list.blocksBackgroundColor)
-        self.storm.alpha = self.isFullPlayer ? 0.36 : self.hasPlayerHeaderGlow ? 0.49 : 0.80
+        self.storm.alpha = self.hasPlayerHeaderGlow ? 0.49 : 0.80
         let accent = self.musicAccent
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -341,13 +345,13 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             field.clipsToBounds = true
         }
         let playerSurface = style.playerBackground(dark: dark)
-        self.panel.backgroundColor = dark ? playerSurface.withAlphaComponent(self.isFullPlayer ? 0.81 : 0.93) : playerSurface
-        self.panel.layer.cornerRadius = self.isFullPlayer ? 28 : style.playerCornerRadius
+        self.panel.backgroundColor = self.isFullPlayer ? .clear : dark ? playerSurface.withAlphaComponent(0.93) : playerSurface
+        self.panel.layer.cornerRadius = self.isFullPlayer ? 0 : style.playerCornerRadius
         self.panel.layer.cornerCurve = .continuous
-        self.panel.layer.borderWidth = UIScreenPixel
-        self.panel.layer.borderColor = accent.withAlphaComponent(self.isFullPlayer ? 0.40 : 0.17).cgColor
+        self.panel.layer.borderWidth = self.isFullPlayer ? 0 : UIScreenPixel
+        self.panel.layer.borderColor = accent.withAlphaComponent(0.17).cgColor
         self.panel.tintColor = accent
-        let foreground = data.theme.list.itemPrimaryTextColor
+        let foreground = self.isFullPlayer ? UIColor.white : data.theme.list.itemPrimaryTextColor
         let secondary = self.isFullPlayer ? foreground.withAlphaComponent(0.73) : data.theme.list.itemSecondaryTextColor
         self.playerTitle.textColor = foreground
         self.playerArtist.textColor = secondary
@@ -356,20 +360,21 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.miniArtwork.backgroundColor = data.theme.list.itemBlocksBackgroundColor
         self.miniArtwork.layer.cornerRadius = style.artworkRadius / 3
         if self.isFullPlayer {
-            self.nowPlayingScroll.overrideUserInterfaceStyle = dark ? .dark : .light
+            self.nowPlayingScroll.overrideUserInterfaceStyle = .dark
+            self.updateNowPlayingSurface(style: style, animated: false)
             self.panel.tintColor = foreground
-            self.playDisc.backgroundColor = accent.withAlphaComponent(dark ? 0.22 : 0.12)
-            self.playDisc.layer.borderWidth = 1
-            self.playDisc.layer.borderColor = accent.withAlphaComponent(0.70).cgColor
-            self.playbackTools.backgroundColor = foreground.withAlphaComponent(0.08)
-            self.playerMenu.backgroundColor = foreground.withAlphaComponent(0.08)
-            self.seek.minimumTrackTintColor = accent
-            self.seek.maximumTrackTintColor = foreground.withAlphaComponent(0.23)
-            let thumb = Self.sliderThumb(color: foreground)
-            self.seek.setThumbImage(thumb, for: .normal)
-            self.volumeView.setVolumeThumbImage(thumb, for: .normal)
+            self.playbackTools.tintColor = secondary
+            self.playerMenu.tintColor = secondary
+            self.seek.minimumTrackTintColor = foreground.mixedWith(accent, alpha: 0.52)
+            self.seek.maximumTrackTintColor = foreground.withAlphaComponent(0.22)
+            self.seek.setThumbImage(Self.sliderThumb(color: .clear, diameter: 12), for: .normal)
+            self.seek.setThumbImage(Self.sliderThumb(color: foreground, diameter: 12), for: .highlighted)
+            self.volumeView.setVolumeThumbImage(Self.sliderThumb(color: foreground, diameter: 8), for: .normal)
             self.volumeView.tintColor = foreground
-            self.volumeIcon.tintColor = secondary
+            self.volumeLow.tintColor = secondary
+            self.volumeHigh.tintColor = secondary
+            self.routePicker.tintColor = secondary
+            self.routePicker.activeTintColor = accent
             self.seek.accessibilityLabel = GGStrings.Music.seek
             self.lyricsButton.accessibilityLabel = GGStrings.Music.lyrics
             self.equalizerButton.accessibilityLabel = GGStrings.Voice.Eq.header
@@ -395,10 +400,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     private func updateNavigationAppearance(_ data: PresentationData) {
-        self.setStatusBarStyle(data.theme.overallDarkAppearance ? .White : data.theme.rootController.statusBarStyle.style, animated: false)
+        self.setStatusBarStyle(self.isFullPlayer || data.theme.overallDarkAppearance ? .White : data.theme.rootController.statusBarStyle.style, animated: false)
         let base = NavigationBarPresentationData(presentationData: data, hideBackground: true, hideBadge: true)
         let style = GGMusicAppearance.current
-        guard base.theme.overallDarkAppearance else {
+        guard self.isFullPlayer || base.theme.overallDarkAppearance else {
             self.setNavigationBarPresentationData(base, animated: false)
             return
         }
@@ -444,7 +449,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         return self.allowsPlayer && (self.isFullPlayer || self.session.playerState != nil || self.session.queueState?.loading == true || self.session.queueState?.playedToEnd == true)
     }
 
-    fileprivate var hasPlayerHeaderGlow: Bool { return self.isFullPlayer }
+    fileprivate var hasPlayerHeaderGlow: Bool { return false }
 
     private func updatePlayer() {
         guard self.allowsPlayer else { return }
@@ -499,19 +504,20 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         for (index, button) in self.buttons.enumerated() {
             button.accessibilityLabel = labels[index]
             button.isEnabled = state != nil
-            button.tintColor = self.isFullPlayer ? self.panel.tintColor : accent
+            button.tintColor = self.isFullPlayer
+                ? (index == 1 ? UIColor.white.mixedWith(accent, alpha: 0.20) : .white)
+                : accent
         }
         if self.buttons.count == 3 {
             self.buttons[0].isEnabled = state?.previousItem != nil
             self.buttons[2].isEnabled = state?.nextItem != nil
             let play = self.buttons[1]
-            let symbolSize: CGFloat = self.isFullPlayer ? 34 : 20
+            let symbolSize: CGFloat = self.isFullPlayer ? 38 : 20
             if self.appliedPlayIcon?.playing != playing || self.appliedPlayIcon?.size != symbolSize {
                 self.appliedPlayIcon = (playing, symbolSize)
                 play.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill",
                                       withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold)), for: .normal)
             }
-            if self.isFullPlayer { self.playDisc.alpha = play.isEnabled ? 1 : 0.35 }
         }
         self.updatePlaybackArtwork()
     }
@@ -532,10 +538,39 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
-    private static func sliderThumb(color: UIColor) -> UIImage {
-        return UIGraphicsImageRenderer(size: CGSize(width: 12, height: 12)).image { _ in
+    private static func sliderThumb(color: UIColor, diameter: CGFloat) -> UIImage {
+        return UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { _ in
             color.setFill()
-            UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 12, height: 12)).fill()
+            UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: diameter, height: diameter)).fill()
+        }
+    }
+
+    fileprivate func setNowPlayingCoverColor(_ color: UIColor?, animated: Bool) {
+        guard self.coverColor != color else { return }
+        self.coverColor = color
+        self.updateNowPlayingSurface(style: GGMusicAppearance.current, animated: animated)
+    }
+
+    private func updateNowPlayingSurface(style: GGMusicThemeStyle, animated: Bool) {
+        let base = style.playerBackground(dark: true)
+        let shade = (self.coverColor ?? base).mixedWith(.black, alpha: 0.58)
+        let middle = shade.mixedWith(base, alpha: 0.22)
+        let bottom = shade.mixedWith(base, alpha: 0.42).mixedWith(.black, alpha: 0.35)
+        let colors = [shade.cgColor, middle.cgColor, bottom.cgColor]
+        let previous = self.playerSurface.presentation()?.colors ?? self.playerSurface.colors
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.playerSurface.colors = colors
+        self.playerSurface.locations = [0, 0.61, 1]
+        CATransaction.commit()
+        if animated, let previous {
+            let animation = CABasicAnimation(keyPath: "colors")
+            animation.fromValue = previous
+            animation.toValue = colors
+            animation.duration = 0.35
+            self.playerSurface.add(animation, forKey: "coverColors")
+        } else {
+            self.playerSurface.removeAnimation(forKey: "coverColors")
         }
     }
 
@@ -644,9 +679,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         let width = max(0, layout.size.width - left - right)
         let bottom = max(layout.insets(options: [.input]).bottom, layout.intrinsicInsets.bottom)
         if let artwork = self.playerArtwork {
-            let artworkTop = max(0, top - 48)
-            self.layoutNowPlaying(artwork, frame: CGRect(x: left, y: artworkTop, width: width,
-                                                        height: max(0, layout.size.height - bottom - artworkTop)))
+            self.layoutNowPlaying(artwork, size: layout.size, navigationBottom: top, left: left, right: right,
+                                  bottom: max(bottom, layout.safeInsets.bottom))
             return
         }
         let panelHeight: CGFloat = self.showsPlayer ? 58 : 0
@@ -665,15 +699,20 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.controls.frame = CGRect(x: max(0, panelWidth - 92), y: 6, width: 88, height: 46)
     }
 
-    private func layoutNowPlaying(_ artwork: UIView, frame: CGRect) {
-        let layout = GGMusicNowPlayingLayout(width: frame.width, height: frame.height,
+    private func layoutNowPlaying(_ artwork: UIView, size: CGSize, navigationBottom: CGFloat, left: CGFloat, right: CGFloat, bottom: CGFloat) {
+        let height = max(0, size.height - bottom)
+        let layout = GGMusicNowPlayingLayout(width: size.width, height: height,
+                                             navigationBottom: navigationBottom, safeLeft: left, safeRight: right,
                                              titleLine: self.playerTitle.font.lineHeight, artistLine: self.playerArtist.font.lineHeight)
-        self.nowPlayingScroll.frame = frame
-        self.nowPlayingScroll.contentSize = CGSize(width: frame.width, height: layout.contentHeight)
+        self.nowPlayingScroll.frame = CGRect(x: 0, y: 0, width: size.width, height: height)
+        self.nowPlayingScroll.contentSize = CGSize(width: size.width, height: layout.contentHeight)
         artwork.frame = layout.artwork
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        self.playerSurface.frame = CGRect(origin: .zero, size: size)
+        self.playerHeaderShade.frame = CGRect(x: 0, y: 0, width: size.width, height: min(size.height, navigationBottom + 44))
         self.artworkFade.frame = artwork.bounds
+        self.artworkFade.locations = [0, NSNumber(value: layout.fadeStart), NSNumber(value: layout.fadeAtTitle), 1]
         artwork.layer.mask = self.artworkFade
         CATransaction.commit()
         self.panel.frame = layout.panel
@@ -685,11 +724,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.elapsed.frame = layout.elapsed
         self.remaining.frame = layout.remaining
         self.controls.frame = layout.transport
-        self.playDisc.frame = layout.playBackground
-        self.playDisc.layer.cornerRadius = 21
-        self.playDisc.layer.cornerCurve = .continuous
         self.volumeView.frame = layout.volume
-        self.volumeIcon.frame = layout.volumeIcon
+        self.volumeLow.frame = layout.volumeLow
+        self.volumeHigh.frame = layout.volumeHigh
         self.playbackTools.frame = layout.tools
     }
 
@@ -1025,10 +1062,9 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
     override func loadDisplayNode() {
         super.loadDisplayNode()
         self.artwork.isUserInteractionEnabled = true
+        self.artwork.image = self.placeholder
         self.artwork.contentMode = .center
         self.artwork.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 64, weight: .medium)
-        self.artwork.layer.cornerRadius = 24
-        self.artwork.layer.cornerCurve = .continuous
         self.artwork.clipsToBounds = true
         self.artwork.isAccessibilityElement = true
         self.artwork.accessibilityLabel = GGStrings.Music.nowPlaying
@@ -1044,9 +1080,6 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
     override func refresh() {
         super.refresh()
         guard self.isNodeLoaded else { return }
-        let theme = self.session.context.sharedContext.currentPresentationData.with { $0 }.theme
-        self.artwork.backgroundColor = GGMusicAppearance.current.playerBackground(dark: theme.overallDarkAppearance)
-        self.artwork.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
         self.artwork.tintColor = self.musicAccent
     }
 
@@ -1054,24 +1087,37 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         let item = self.session.playerState?.item as? GGMusicPlaybackItem
         guard self.artworkItem !== item else { return }
         self.artworkItem = item
-        self.artwork.image = self.placeholder
-        self.artwork.contentMode = .center
+        self.displayArtwork(nil)
         guard let item else { self.artworkRequest.set(nil); return }
         self.artworkRequest.set((ggMusicCover(context: self.session.context, item: item) |> deliverOnMainQueue).start(next: { [weak self, weak item] image in
             guard let self, let item, self.artworkItem === item else { return }
-            let artwork = self.artwork
-            let update = {
-                artwork.image = image ?? self.placeholder
-                artwork.contentMode = image == nil ? .center : .scaleAspectFill
-            }
-            if image != nil && artwork.window != nil && !UIAccessibility.isReduceMotionEnabled {
-                UIView.transition(with: artwork, duration: 0.35,
-                                  options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction],
-                                  animations: update, completion: nil)
-            } else {
-                update()
-            }
+            self.displayArtwork(image)
         }))
+    }
+
+    private func displayArtwork(_ image: UIImage?) {
+        let artwork = self.artwork
+        let nextImage = image ?? self.placeholder
+        guard artwork.image !== nextImage else { return }
+        let animate = artwork.window != nil && !UIAccessibility.isReduceMotionEnabled
+        let color: UIColor? = image.flatMap { image in
+            guard let pixels = image.cgImage, pixels.height > 4 else { return nil }
+            let strip = pixels.height / 4
+            guard let lowerEdge = pixels.cropping(to: CGRect(x: 0, y: pixels.height - strip, width: pixels.width, height: strip)) else { return nil }
+            return averageColor(from: UIImage(cgImage: lowerEdge))
+        }
+        self.setNowPlayingCoverColor(color, animated: animate)
+        let update = {
+            artwork.image = nextImage
+            artwork.contentMode = image == nil ? .center : .scaleAspectFill
+        }
+        if animate {
+            UIView.transition(with: artwork, duration: 0.35,
+                              options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction],
+                              animations: update, completion: nil)
+        } else {
+            update()
+        }
     }
 
     @objc private func toggleOnArtwork(_ gesture: UITapGestureRecognizer) {
