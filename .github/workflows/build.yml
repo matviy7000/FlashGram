@@ -71,6 +71,10 @@ jobs:
           restore-keys: |
             flashgram-bazel-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner }}-${{ inputs.configuration }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('versions.json') }}-
 
+      - name: Reserve disk space for compilation
+        shell: bash
+        run: python3 build-system/Make/FlashGramBuildCache.py "$RUNNER_TEMP/flashgram-bazel-cache"
+
       - name: Build FlashGram for iPhone
         id: compile
         shell: bash
@@ -86,15 +90,27 @@ jobs:
           fi
           python3 -u build-system/Make/FlashGramCloudBuild.py "${args[@]}" \
             --cache-dir "$RUNNER_TEMP/flashgram-bazel-cache" \
-            --ipa-output "$RUNNER_TEMP/flashgram-fixture/FlashGram.ipa"
+            --verify-only
+
+      - name: Reserve disk space for the cache archive
+        id: cache-budget
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        shell: bash
+        continue-on-error: true
+        run: python3 build-system/Make/FlashGramBuildCache.py "$RUNNER_TEMP/flashgram-bazel-cache" --save
 
       - name: Save Bazel compilation cache
-        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        if: ${{ !cancelled() && steps.cache-budget.outputs.save == 'true' }}
         uses: actions/cache/save@v6.1.0
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/flashgram-bazel-cache
           key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
+
+      - name: Release disk cache before packaging
+        shell: bash
+        # Bazel's local action cache and outputs stay in the output base for the next build.
+        run: rm -rf -- "${RUNNER_TEMP:?}/flashgram-bazel-cache"
 
       - name: Package FlashGram with configured Telegram API
         shell: bash
@@ -105,7 +121,6 @@ jobs:
           build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
           python3 -u build-system/Make/FlashGramCloudBuild.py \
             --configuration "$BUILD_CONFIGURATION" --build-number "$build_number" \
-            --cache-dir "$RUNNER_TEMP/flashgram-bazel-cache" \
             --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
 
       - name: Upload FlashGram.ipa

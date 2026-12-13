@@ -127,25 +127,31 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cach
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--ipa-output', type=Path, help='Copy the build to this IPA path instead of staging an Xcode product.')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--ipa-output', type=Path, help='Copy the build to this IPA path instead of staging an Xcode product.')
+    output.add_argument('--verify-only', action='store_true', help='Build and verify the IPA in Bazel output without copying it.')
     parser.add_argument('--build-number', default='1')
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
     parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
-    if arguments.keep_going and arguments.ipa_output is None:
-        parser.error('--keep-going requires --ipa-output.')
-    if arguments.cache_dir is not None and arguments.ipa_output is None:
-        parser.error('--cache-dir requires --ipa-output.')
+    device_build = arguments.verify_only or arguments.ipa_output is not None
+    if not device_build:
+        if arguments.keep_going:
+            parser.error('--keep-going requires --ipa-output or --verify-only.')
+        if arguments.cache_dir is not None:
+            parser.error('--cache-dir requires --ipa-output or --verify-only.')
     try:
-        if arguments.ipa_output is None:
+        if not device_build:
             build(os.environ)
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,
                                          keep_going=arguments.keep_going, cache_dir=arguments.cache_dir)
             verify_ipa(ipa, bundle_id)
-            arguments.ipa_output.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ipa, arguments.ipa_output)
-            print('Built {}'.format(arguments.ipa_output))
+            destination = arguments.ipa_output
+            if destination is not None:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ipa, destination)
+            print('Built {}'.format(destination or ipa))
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         sys.exit('FlashGram Compile: {}'.format(error))

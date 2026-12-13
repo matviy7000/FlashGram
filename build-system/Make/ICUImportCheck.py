@@ -16,11 +16,11 @@ Make.py runs it after `build`, on bazel-bin/Telegram/Telegram.ipa. To run it alo
 import glob
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import closing
 
 # The prefix of a Mach-O binary of the bundle: the app's, a framework's, an extension's.
 BINARY_PATTERNS = (
@@ -69,37 +69,40 @@ def binary_imports(path):
 
 
 def bundle_binaries(ipa_path, directory):
-    """Extracts the bundle's Mach-O binaries into `directory`: (name in the bundle, extracted path)."""
-    out = []
+    """Extract one binary at a time, keeping it on disk only while the caller inspects it."""
     with zipfile.ZipFile(ipa_path) as archive:
         for name in archive.namelist():
             if any(pattern.match(name) for pattern in BINARY_PATTERNS):
-                out.append((name, archive.extract(name, directory)))
-    return out
+                binary = archive.extract(name, directory)
+                try:
+                    yield name, binary
+                finally:
+                    os.unlink(binary)
+
+
+def binary_candidates(paths, work):
+    for path in paths:
+        if path.endswith('.ipa'):
+            yield from bundle_binaries(path, work)
+        elif os.path.isdir(path):
+            for root, _, files in os.walk(path):
+                for name in files:
+                    if not os.path.splitext(name)[1]:
+                        binary = os.path.join(root, name)
+                        yield binary, binary
+        else:
+            yield path, path
 
 
 def each_binary(paths):
-    """(name in the bundle, path) for each Mach-O binary of `paths` (.ipa files, directories, binaries); an .ipa's are
-    extracted into a directory that lasts until the iteration ends."""
-    work = tempfile.mkdtemp(prefix='import-check-')
-    try:
-        binaries = []
-        for path in paths:
-            if path.endswith('.ipa'):
-                binaries.extend(bundle_binaries(path, work))
-            elif os.path.isdir(path):
-                for root, _, files in os.walk(path):
-                    binaries.extend((os.path.join(root, f), os.path.join(root, f)) for f in files if not os.path.splitext(f)[1])
-            else:
-                binaries.append((path, path))
-        for name, binary in binaries:
+    """Yield the name and path of each Mach-O binary while its file is available."""
+    with tempfile.TemporaryDirectory(prefix='import-check-') as work, closing(binary_candidates(paths, work)) as candidates:
+        for name, binary in candidates:
             with open(binary, 'rb') as file:
                 magic = file.read(4)
             if magic not in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca'):
                 continue
             yield name, binary
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 def private_imports(paths):

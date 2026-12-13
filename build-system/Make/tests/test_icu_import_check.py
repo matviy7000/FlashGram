@@ -5,7 +5,11 @@ Run: python3 -m unittest discover -s build-system/Make/tests -v
 
 import os
 import sys
+import tempfile
 import unittest
+import zipfile
+from contextlib import closing
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
@@ -63,6 +67,27 @@ class ImportsTests(unittest.TestCase):
         ]
         matched = [name for name in names if any(pattern.match(name) for pattern in ICUImportCheck.BINARY_PATTERNS)]
         self.assertEqual(matched, [names[0]])
+
+    def test_ipa_scan_extracts_and_cleans_up_one_binary_at_a_time(self):
+        names = [
+            'Payload/Telegram.app/Telegram',
+            'Payload/Telegram.app/Frameworks/TelegramUIFramework.framework/TelegramUIFramework',
+        ]
+        with tempfile.TemporaryDirectory() as work:
+            ipa = Path(work) / 'Telegram.ipa'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                for name in names:
+                    archive.writestr(name, b'\xcf\xfa\xed\xfetest binary')
+            with closing(ICUImportCheck.each_binary([str(ipa)])) as binaries:
+                first_name, first = next(binaries)
+                self.assertEqual(first_name, names[0])
+                self.assertTrue(os.path.isfile(first))
+                self.assertEqual(len([path for path in Path(first).parent.rglob('*') if path.is_file()]), 1)
+                second_name, second = next(binaries)
+                self.assertEqual(second_name, names[1])
+                self.assertFalse(os.path.exists(first))
+                self.assertTrue(os.path.isfile(second))
+            self.assertFalse(os.path.exists(second))
 
 
 if __name__ == '__main__':
