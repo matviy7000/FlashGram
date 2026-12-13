@@ -127,4 +127,35 @@ final class GGMusicLibraryTests: GGMusicTestCase {
             XCTAssertEqual(spotify?.embed.absoluteString, "https://open.spotify.com/embed/track/0123456789ABCDEFGHIJKL")
         }
     }
+
+    func testEmbeddedPlaybackPreservesProviderParameters() throws {
+        let youtube = try XCTUnwrap(GGMusicServiceLink("https://music.youtube.com/playlist?list=PLabcdefghijk"))
+        let video = youtube.playbackRequest(bundleIdentifier: "org.example.FlashGram", autoplay: true)
+        XCTAssertEqual(video.url?.absoluteString, "https://www.youtube.com/embed/videoseries?list=PLabcdefghijk&playsinline=1&autoplay=1")
+        XCTAssertEqual(video.value(forHTTPHeaderField: "Referer"), "https://org.example.flashgram")
+        XCTAssertTrue(youtube.playbackRequest(bundleIdentifier: nil, autoplay: false).url?.absoluteString.hasSuffix("autoplay=0") == true)
+
+        let soundCloud = try XCTUnwrap(GGMusicServiceLink("https://soundcloud.com/artist/title"))
+        let audio = soundCloud.playbackRequest(bundleIdentifier: "org.example.FlashGram", autoplay: true)
+        let query = try XCTUnwrap(audio.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems })
+        XCTAssertEqual(query.first(where: { $0.name == "url" })?.value, "https://soundcloud.com/artist/title")
+        XCTAssertEqual(query.first(where: { $0.name == "auto_play" })?.value, "true")
+        XCTAssertNil(audio.value(forHTTPHeaderField: "Referer"))
+
+        let apple = try XCTUnwrap(GGMusicServiceLink("https://music.apple.com/ua/album/album/123?i=456"))
+        XCTAssertEqual(apple.playbackRequest(bundleIdentifier: nil, autoplay: true).url?.absoluteString,
+                       "https://embed.music.apple.com/ua/album/album/123?i=456")
+    }
+
+    func testServiceQueueAcceptsPastedLinksWithoutAudioMetadata() throws {
+        let pasted = GGMusicTrack(url: "https://music.youtube.com/watch?v=abcdefghijk")
+        let next = GGMusicTrack(url: "https://www.youtube.com/watch?v=lmnopqrstuv", title: "Next", performer: "Artist")
+        let link = try XCTUnwrap(pasted.externalURL.flatMap(GGMusicServiceLink.init))
+        var queue = GGMusicServiceQueue(selected: pasted, link: link, playlist: [pasted, next])
+        XCTAssertFalse(queue.current.track.hasServiceAudioMetadata)
+        XCTAssertTrue(queue.move(by: 1))
+        XCTAssertEqual(queue.current.track, next)
+        XCTAssertTrue(queue.current.track.hasServiceAudioMetadata)
+        XCTAssertFalse(queue.move(by: 1))
+    }
 }

@@ -967,12 +967,16 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         (self.navigationController as? NavigationController)?.pushViewController(picker)
     }
 
-    func playServiceTrack(_ track: GGMusicTrack) {
-        guard track.externalURL != nil else { return }
-        self.session.playServiceAudio(track) { [weak self] in
-            guard let self, self.view.window != nil else { return }
-            self.error(GGStrings.Music.nativeAudioUnavailable)
+    func playServiceTrack(_ track: GGMusicTrack, playlist: [GGMusicTrack] = []) {
+        guard let navigation = self.navigationController as? NavigationController,
+              navigation.topViewController === self else { return }
+        guard let url = track.externalURL, let link = GGMusicServiceLink(url) else {
+            self.error(GGStrings.Music.invalidLink)
+            return
         }
+        if self.session.playSavedServiceMatch(for: track, downloadedOnly: true) { return }
+        let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
+        navigation.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
     }
 
     func importServicePlaylist(_ link: GGMusicServiceLink, target: String?, title: String? = nil) {
@@ -1179,7 +1183,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.findSongs
         var emptyAction = UIButton.Configuration.plain()
         var title = AttributedString(GGStrings.Music.create)
-        title.font = UIFont.preferredFont(forTextStyle: .title2)
+        title.font = UIFont.preferredFont(forTextStyle: .headline)
         emptyAction.attributedTitle = title
         emptyAction.image = UIImage(systemName: "plus")
         emptyAction.imagePlacement = .trailing
@@ -1199,7 +1203,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         self.emptyCreateButton.layer.insertSublayer(self.emptyCreateGradient, at: 0)
         self.emptyCreateButton.layer.shadowColor = UIColor(rgb: 0xf97618).cgColor
         self.emptyCreateButton.layer.shadowOpacity = 0.50
-        self.emptyCreateButton.layer.shadowRadius = 18
+        self.emptyCreateButton.layer.shadowRadius = 12
         self.emptyCreateButton.layer.shadowOffset = .zero
         self.emptyCreateButton.addTarget(self, action: #selector(self.createPressed), for: .touchUpInside)
         self.displayNode.view.addSubview(self.emptyCreateButton)
@@ -1230,8 +1234,8 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
     }
 
     fileprivate override func layoutEmptyState(in frame: CGRect) {
-        let width = min(288, max(0, frame.width - 32))
-        let height = min(92, frame.height)
+        let width = min(192, max(0, frame.width - 32))
+        let height = min(92 / 1.5, frame.height)
         self.emptyCreateButton.frame = CGRect(x: frame.midX - width / 2, y: frame.midY - height / 2, width: width, height: height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1401,7 +1405,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         } else {
             let track = action == "shuffle" ? playlist.tracks.randomElement() : playlist.tracks.first
             guard let track else { return }
-            if track.externalURL != nil { self.playServiceTrack(track) }
+            if track.externalURL != nil { self.playServiceTrack(track, playlist: playlist.tracks) }
             else { self.session.play(track, in: self.id, shuffled: action == "shuffle") }
         }
     }
@@ -1431,7 +1435,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         switch row {
         case let .track(track, _, _):
             if self.selecting { if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }; self.refresh() }
-            else if track.externalURL != nil { self.playServiceTrack(track) }
+            else if track.externalURL != nil { self.playServiceTrack(track, playlist: playlist.tracks) }
             else { self.session.play(track, in: self.id) }
         case let .action(id, _, _):
             switch id {
@@ -1617,8 +1621,8 @@ private final class GGMusicSongSearchController: GGMusicScreen {
             self.view.endEditing(true)
             if track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil {
                 self.openSongOptions(track)
-            } else {
-                self.playServiceTrack(track)
+            } else if case let .results(songs, _) = self.state {
+                self.playServiceTrack(track, playlist: songs)
             }
         case .action("retry", _, _):
             self.startSearch(self.query, delay: 0)

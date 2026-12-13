@@ -24,6 +24,29 @@ struct GGMusicServiceLink {
         return URLComponents(url: self.embed, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "list" })?.value
     }
 
+    func playbackRequest(bundleIdentifier: String?, autoplay: Bool) -> URLRequest {
+        var components = URLComponents(url: self.embed, resolvingAgainstBaseURL: false)!
+        switch self.service {
+        case .youtube:
+            components.queryItems = (components.queryItems ?? []) + [
+                URLQueryItem(name: "playsinline", value: "1"),
+                URLQueryItem(name: "autoplay", value: autoplay ? "1" : "0")
+            ]
+        case .soundCloud:
+            components.queryItems = components.queryItems?.map {
+                $0.name == "auto_play" ? URLQueryItem(name: "auto_play", value: autoplay ? "true" : "false") : $0
+            }
+        case .spotify, .apple, .deezer:
+            break
+        }
+        var request = URLRequest(url: components.url ?? self.embed)
+        if self.service == .youtube, let bundleIdentifier, !bundleIdentifier.isEmpty {
+            // YouTube uses the real iOS bundle ID as the embedded player's client identity.
+            request.setValue("https://\(bundleIdentifier.lowercased())", forHTTPHeaderField: "Referer")
+        }
+        return request
+    }
+
     init?(_ input: String) {
         guard input.utf8.count <= 4096, let url = URL(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme?.lowercased() == "https", url.user == nil, url.password == nil, url.port == nil,
@@ -77,8 +100,7 @@ struct GGMusicServiceLink {
 
 struct GGMusicServiceQueue {
     struct Entry {
-        let id: String
-        let title: String
+        let track: GGMusicTrack
         let link: GGMusicServiceLink
     }
 
@@ -91,13 +113,13 @@ struct GGMusicServiceQueue {
     init(selected: GGMusicTrack, link: GGMusicServiceLink, playlist: [GGMusicTrack]) {
         let entries = playlist.compactMap { track -> Entry? in
             guard let url = track.externalURL, let item = GGMusicServiceLink(url), item.service == link.service else { return nil }
-            return Entry(id: track.id, title: track.title, link: item)
+            return Entry(track: track, link: item)
         }
-        if let position = entries.firstIndex(where: { $0.id == selected.id }) {
+        if let position = entries.firstIndex(where: { $0.track.id == selected.id }) {
             self.entries = entries
             self.position = position
         } else {
-            self.entries = [Entry(id: selected.id, title: selected.title, link: link)]
+            self.entries = [Entry(track: selected, link: link)]
             self.position = 0
         }
     }
@@ -117,7 +139,7 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     private var link: GGMusicServiceLink { return self.queue.current.link }
     private var webView: WKWebView?
     private let notice = UILabel()
-    private let serviceButton = UIButton(type: .system)
+    private let findAudioButton = UIButton(type: .system)
     private let previousButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
     private let retryButton = UIButton(type: .system)
@@ -127,6 +149,9 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     private var isActive = false
     private var navigation: WKNavigation?
     private var loaded = false
+    private var autoplay = true
+    private var searchingChannels = false
+    private var layout: ContainerViewLayout?
 
     init(session: GGMusicSession, queue: GGMusicServiceQueue) {
         self.session = session
@@ -139,7 +164,12 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         self.background = (context.sharedContext.applicationBindings.applicationIsActive |> deliverOnMainQueue).start(next: { [weak self] active in
             guard let self else { return }
             self.isActive = active
-            if active { self.loadPlayer() } else { self.unload() }
+            if active {
+                self.loadPlayer()
+            } else {
+                self.cancelChannelSearch()
+                self.unload()
+            }
         })
     }
 
@@ -149,53 +179,77 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         self.displayNode = ASDisplayNode()
         self.displayNodeDidLoad()
         let data = self.context.sharedContext.currentPresentationData.with { $0 }
-        self.displayNode.backgroundColor = data.theme.list.plainBackgroundColor
-        switch self.link.service {
-        case .spotify:
-            self.notice.text = GGStrings.Music.spotifyPlaybackNotice
-            self.serviceButton.setTitle(GGStrings.Music.openSpotify, for: .normal)
-        case .apple, .deezer:
-            self.notice.text = GGStrings.Music.servicePreview
-        case .soundCloud:
-            self.notice.text = GGStrings.Music.serviceOnline
-        case .youtube:
-            self.notice.text = GGStrings.Music.serviceOnline
-            self.serviceButton.setTitle(GGStrings.Music.openYouTubeMusic, for: .normal)
-        }
-        if self.serviceButton.currentTitle == nil {
-            self.serviceButton.setTitle(GGStrings.Music.openService(service: self.link.service.rawValue), for: .normal)
-        }
-        self.serviceButton.addTarget(self, action: #selector(self.openOriginalLink), for: .touchUpInside)
+        let dark = data.theme.overallDarkAppearance
+        let style = GGMusicAppearance.current
+        self.displayNode.backgroundColor = style.playerBackground(dark: dark)
+        self.displayNode.view.tintColor = style.accent(dark: dark)
+        self.findAudioButton.setTitle(GGStrings.Music.findAudioInTelegram, for: .normal)
+        self.findAudioButton.titleLabel?.adjustsFontSizeToFitWidth = true
+        self.findAudioButton.addTarget(self, action: #selector(self.findChannelAudio), for: .touchUpInside)
         self.previousButton.setImage(UIImage(systemName: "backward.end.fill"), for: .normal)
         self.previousButton.accessibilityLabel = GGStrings.Music.previous
         self.previousButton.addTarget(self, action: #selector(self.previousPressed), for: .touchUpInside)
         self.nextButton.setImage(UIImage(systemName: "forward.end.fill"), for: .normal)
         self.nextButton.accessibilityLabel = GGStrings.Music.next
         self.nextButton.addTarget(self, action: #selector(self.nextPressed), for: .touchUpInside)
-        for button in [self.previousButton, self.serviceButton, self.nextButton] { self.displayNode.view.addSubview(button) }
+        for button in [self.previousButton, self.findAudioButton, self.nextButton] { self.displayNode.view.addSubview(button) }
         self.updateSelection()
         self.notice.textColor = data.theme.list.itemSecondaryTextColor
         self.notice.font = UIFont.preferredFont(forTextStyle: .footnote)
-        self.notice.numberOfLines = 0
+        self.notice.numberOfLines = 2
         self.displayNode.view.addSubview(self.notice)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.allowsPictureInPictureMediaPlayback = false
+        configuration.mediaTypesRequiringUserActionForPlayback = self.link.service == .youtube || self.link.service == .soundCloud ? [] : .all
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         self.webView = webView
         self.displayNode.view.addSubview(webView)
         self.retryButton.setTitle(GGStrings.Music.retryPlayback, for: .normal)
-        self.retryButton.addTarget(self, action: #selector(self.loadPlayer), for: .touchUpInside)
+        self.retryButton.addTarget(self, action: #selector(self.retryPlayback), for: .touchUpInside)
         self.retryButton.isHidden = true
         self.spinner.hidesWhenStopped = true
         self.displayNode.view.addSubview(self.spinner)
         self.displayNode.view.addSubview(self.retryButton)
+        self.resetNotice()
     }
 
-    @objc private func openOriginalLink() {
-        self.context.sharedContext.applicationBindings.openUrl(self.link.original.absoluteString)
+    @objc private func findChannelAudio() {
+        guard self.isVisible, self.isActive, !self.searchingChannels else { return }
+        let track = self.queue.current.track
+        self.unload()
+        self.searchingChannels = true
+        self.webView?.isHidden = true
+        self.spinner.startAnimating()
+        self.retryButton.isHidden = true
+        self.updateSelection()
+        self.session.playServiceAudioFromChannels(track) { [weak self] started in
+            guard let self, self.searchingChannels else { return }
+            self.searchingChannels = false
+            self.spinner.stopAnimating()
+            self.updateSelection()
+            if started {
+                if let navigation = self.navigationController, navigation.topViewController === self {
+                    navigation.popViewController(animated: true)
+                }
+            } else {
+                self.loadPlayer()
+                if self.loaded {
+                    self.notice.text = GGStrings.Music.nativeAudioUnavailable
+                    if let layout = self.layout { self.layoutPlayer(layout) }
+                }
+            }
+        }
+    }
+
+    private func cancelChannelSearch() {
+        guard self.searchingChannels else { return }
+        self.searchingChannels = false
+        self.session.cancelServiceLookup()
+        self.spinner.stopAnimating()
+        self.updateSelection()
     }
 
     @objc private func previousPressed() { self.changeSelection(by: -1) }
@@ -203,19 +257,23 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
 
     private func changeSelection(by offset: Int) {
         guard self.queue.move(by: offset) else { return }
+        self.cancelChannelSearch()
         self.unload()
+        self.autoplay = true
         self.updateSelection()
         self.loadPlayer()
     }
 
     private func updateSelection() {
         let entry = self.queue.current
-        self.title = entry.title.isEmpty || entry.title == entry.link.original.absoluteString ? entry.link.service.rawValue : entry.title
+        self.title = entry.track.title.isEmpty || entry.track.title == entry.link.original.absoluteString ? entry.link.service.rawValue : entry.track.title
         let hasQueue = self.queue.hasPrevious || self.queue.hasNext
         self.previousButton.isHidden = !hasQueue
         self.nextButton.isHidden = !hasQueue
         self.previousButton.isEnabled = self.queue.hasPrevious
         self.nextButton.isEnabled = self.queue.hasNext
+        self.findAudioButton.isHidden = !entry.track.hasServiceAudioMetadata
+        self.findAudioButton.isEnabled = !self.searchingChannels
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -225,9 +283,18 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         self.loadPlayer()
     }
 
-    @objc private func loadPlayer() {
-        guard self.isVisible, self.isActive, !self.loaded, let webView = self.webView else { return }
+    @objc private func retryPlayback() {
+        self.autoplay = true
+        self.loadPlayer()
+    }
+
+    private func loadPlayer() {
+        guard self.isVisible, self.isActive, !self.loaded, !self.searchingChannels, let webView = self.webView else { return }
         self.loaded = true
+        webView.isHidden = false
+        self.resetNotice()
+        let autoplay = self.autoplay && webView.bounds.width >= 200 && webView.bounds.height >= 200
+        self.autoplay = false
         self.retryButton.isHidden = true
         self.spinner.startAnimating()
         if self.link.service == .spotify {
@@ -235,15 +302,11 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
             let html = """
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#121212}</style>
-            <iframe src="\(self.link.embed.absoluteString)" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>
+            <iframe src="\(self.link.embed.absoluteString)" allow="autoplay; clipboard-write; encrypted-media; fullscreen"></iframe>
             """
             self.navigation = webView.loadHTMLString(html, baseURL: nil)
         } else {
-            var request = URLRequest(url: self.link.embed)
-            if self.link.service == .youtube, let bundleId = Bundle.main.bundleIdentifier {
-                request.setValue("https://\(bundleId.lowercased())", forHTTPHeaderField: "Referer")
-            }
-            self.navigation = webView.load(request)
+            self.navigation = webView.load(self.link.playbackRequest(bundleIdentifier: Bundle.main.bundleIdentifier, autoplay: autoplay))
         }
         if self.navigation == nil { self.showLoadFailure() }
     }
@@ -251,6 +314,7 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         self.isVisible = false
+        self.cancelChannelSearch()
         self.unload()
     }
 
@@ -264,28 +328,45 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     }
 
     private func showLoadFailure() {
-        self.navigation = nil
-        self.loaded = false
-        self.spinner.stopAnimating()
+        self.unload()
+        self.webView?.isHidden = true
+        self.notice.text = GGStrings.Music.serviceLoadFailed
+        if let layout = self.layout { self.layoutPlayer(layout) }
         self.retryButton.isHidden = false
+    }
+
+    private func resetNotice() {
+        switch self.link.service {
+        case .spotify: self.notice.text = GGStrings.Music.spotifyPlaybackNotice
+        case .apple, .deezer: self.notice.text = GGStrings.Music.servicePreview
+        case .soundCloud, .youtube: self.notice.text = GGStrings.Music.serviceOnline
+        }
+        if let layout = self.layout { self.layoutPlayer(layout) }
     }
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
+        self.layout = layout
+        self.layoutPlayer(layout)
+    }
+
+    private func layoutPlayer(_ layout: ContainerViewLayout) {
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         let width = max(0.0, layout.size.width - layout.intrinsicInsets.left - layout.intrinsicInsets.right)
-        let height = self.notice.sizeThatFits(CGSize(width: max(1.0, width - 32.0), height: .greatestFiniteMagnitude)).height
-        self.notice.frame = CGRect(x: layout.intrinsicInsets.left + 16.0, y: top + 12.0, width: max(0.0, width - 32.0), height: height)
+        let noticeWidth = max(0, width - 60)
+        let height = max(20, self.notice.sizeThatFits(CGSize(width: max(1, noticeWidth), height: .greatestFiniteMagnitude)).height)
+        self.notice.frame = CGRect(x: layout.intrinsicInsets.left + 16, y: top + 8, width: noticeWidth, height: height)
         let buttonInset: CGFloat = self.previousButton.isHidden ? 16.0 : 54.0
         let buttonsTop = self.notice.frame.maxY
         self.previousButton.frame = CGRect(x: layout.intrinsicInsets.left + 6, y: buttonsTop, width: 44, height: 44)
         self.nextButton.frame = CGRect(x: layout.intrinsicInsets.left + width - 50, y: buttonsTop, width: 44, height: 44)
-        self.serviceButton.frame = CGRect(x: layout.intrinsicInsets.left + buttonInset, y: buttonsTop, width: max(0.0, width - 2 * buttonInset), height: 44.0)
-        let playerTop = self.serviceButton.frame.maxY + 4.0
+        self.findAudioButton.frame = CGRect(x: layout.intrinsicInsets.left + buttonInset, y: buttonsTop, width: max(0.0, width - 2 * buttonInset), height: 44.0)
+        let hasControls = !self.findAudioButton.isHidden || !self.previousButton.isHidden
+        let playerTop = (hasControls ? self.findAudioButton.frame.maxY : buttonsTop) + 4
         let frame = CGRect(x: layout.intrinsicInsets.left, y: playerTop, width: width,
                            height: max(0.0, layout.size.height - playerTop - layout.intrinsicInsets.bottom))
         self.webView?.frame = frame
-        self.spinner.center = CGPoint(x: frame.midX, y: frame.midY)
+        self.spinner.center = CGPoint(x: frame.maxX - 20, y: self.notice.frame.midY)
         self.retryButton.frame = CGRect(x: frame.minX, y: frame.midY - 24, width: frame.width, height: 48)
     }
 
@@ -308,13 +389,25 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         if self.loaded { self.showLoadFailure() }
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if self.loaded, navigationResponse.isForMainFrame,
+           let response = navigationResponse.response as? HTTPURLResponse, response.statusCode >= 400 {
+            decisionHandler(.cancel)
+            self.showLoadFailure()
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        // Provider subframes load normally. Never automatically open apps, unknown schemes or an
-        // external top-level destination from the embed; the user can use the original service link.
-        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        // Keep playback inside the provider's embedded page and allow its media subframes.
+        guard let url = navigationAction.request.url, let targetFrame = navigationAction.targetFrame else {
+            decisionHandler(.cancel)
+            return
+        }
         if url.scheme == "about" { decisionHandler(.allow); return }
         guard url.scheme == "https" else { decisionHandler(.cancel); return }
-        if navigationAction.targetFrame?.isMainFrame == true {
+        if targetFrame.isMainFrame {
             guard url.host == self.link.embed.host else { decisionHandler(.cancel); return }
         }
         decisionHandler(.allow)

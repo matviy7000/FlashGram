@@ -72,6 +72,11 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.localAudio = nil
     }
 
+    var hasServiceAudioMetadata: Bool {
+        guard let externalURL else { return false }
+        return self.title != externalURL && !self.performer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil) {
         let link = GGMusicServiceLink(url)
         let original = link?.original.absoluteString ?? url

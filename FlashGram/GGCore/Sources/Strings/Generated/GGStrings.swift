@@ -10016,6 +10016,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.eqNight")
         }
 
+        /// Find audio in Telegram
+        public static var findAudioInTelegram: Swift.String {
+            return GGLocalization.shared.string("music.findAudioInTelegram")
+        }
+
         /// Find songs
         public static var findSongs: Swift.String {
             return GGLocalization.shared.string("music.findSongs")
@@ -10081,7 +10086,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.lyricsUnavailable")
         }
 
-        /// This song has no matching audio in your FlashGram library or Telegram channels. Add the audio file to play it here.
+        /// No matching audio in Telegram.
         public static var nativeAudioUnavailable: Swift.String {
             return GGLocalization.shared.string("music.nativeAudioUnavailable")
         }
@@ -10129,21 +10134,6 @@ public enum GGStrings {
         /// On
         public static var on: Swift.String {
             return GGLocalization.shared.string("music.on")
-        }
-
-        /// Open in {service}
-        public static func openService(service: Swift.String) -> Swift.String {
-            return GGLocalization.shared.format("music.openService", [("service", service)])
-        }
-
-        /// Open in Spotify
-        public static var openSpotify: Swift.String {
-            return GGLocalization.shared.string("music.openSpotify")
-        }
-
-        /// Open in YouTube Music
-        public static var openYouTubeMusic: Swift.String {
-            return GGLocalization.shared.string("music.openYouTubeMusic")
         }
 
         /// Pause
@@ -10296,12 +10286,17 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.serviceImportLimit")
         }
 
-        /// Official online player. Availability and playback limits are set by the service; some tracks may not play in an embed. Offline downloading is unavailable. Pl...
+        /// The service player could not load.
+        public static var serviceLoadFailed: Swift.String {
+            return GGLocalization.shared.string("music.serviceLoadFailed")
+        }
+
+        /// Tap Play if the track has not started.
         public static var serviceOnline: Swift.String {
             return GGLocalization.shared.string("music.serviceOnline")
         }
 
-        /// This official player may play previews only. Full Spotify or Apple Music catalogue playback is not implemented here. Offline downloading is unavailable.
+        /// The service may only offer a preview.
         public static var servicePreview: Swift.String {
             return GGLocalization.shared.string("music.servicePreview")
         }
@@ -10351,7 +10346,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.spotifyImportConsent")
         }
 
-        /// Official Spotify player. For full playback or offline listening, open the item in Spotify.
+        /// Spotify may only offer a preview.
         public static var spotifyPlaybackNotice: Swift.String {
             return GGLocalization.shared.string("music.spotifyPlaybackNotice")
         }
