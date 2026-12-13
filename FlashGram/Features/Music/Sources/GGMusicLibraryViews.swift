@@ -94,7 +94,7 @@ final class GGMusicCoverGrid: UIView {
     deinit { self.requests.dispose() }
 }
 
-final class GGMusicPlaylistCard: UIControl, UIContextMenuInteractionDelegate {
+final class GGMusicPlaylistCard: UIControl {
     private let cover = GGMusicCoverGrid(frame: .zero)
     private let name = UILabel()
     private let subtitle = UILabel()
@@ -139,7 +139,7 @@ final class GGMusicPlaylistCard: UIControl, UIContextMenuInteractionDelegate {
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
         self.addTarget(self, action: #selector(self.openPressed), for: .touchUpInside)
-        self.addInteraction(UIContextMenuInteraction(delegate: self))
+        self.isContextMenuInteractionEnabled = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -154,7 +154,7 @@ final class GGMusicPlaylistCard: UIControl, UIContextMenuInteractionDelegate {
         return true
     }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard self.isEnabled, let menu = self.makeMenu?() else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
