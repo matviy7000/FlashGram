@@ -20,7 +20,7 @@ enum GGMusicInternetAudio {
     /// this object. Cancellation and rejected library writes release it.
     final class Prepared {
         let track: GGMusicTrack
-        private let directory: URL
+        let directory: URL
         private var adopted = false
 
         init(track: GGMusicTrack, directory: URL) {
@@ -32,7 +32,7 @@ enum GGMusicInternetAudio {
 
         deinit {
             if !self.adopted {
-                try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(GGMusicLibrary.offlineFileName(self.track)))
+                GGMusicDownloads.discardAudioFile(self.directory.appendingPathComponent(GGMusicLibrary.offlineFileName(self.track)))
             }
         }
     }

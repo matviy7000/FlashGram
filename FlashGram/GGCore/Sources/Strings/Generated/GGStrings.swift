@@ -10036,16 +10036,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.eqNight")
         }
 
-        /// Find audio in Telegram
-        public static var findAudioInTelegram: Swift.String {
-            return GGLocalization.shared.string("music.findAudioInTelegram")
-        }
-
-        /// YouTube Music online
-        public static var findRecordingOnYouTube: Swift.String {
-            return GGLocalization.shared.string("music.findRecordingOnYouTube")
-        }
-
         /// Find songs
         public static var findSongs: Swift.String {
             return GGLocalization.shared.string("music.findSongs")
@@ -10121,11 +10111,6 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.matchAudioFilesResult", [("matched", matched), ("skipped", skipped)])
         }
 
-        /// No matching audio in Telegram.
-        public static var nativeAudioUnavailable: Swift.String {
-            return GGLocalization.shared.string("music.nativeAudioUnavailable")
-        }
-
         /// Could not load a full recording. You can attach an audio file or use a direct audio link.
         public static var networkAudioUnavailable: Swift.String {
             return GGLocalization.shared.string("music.networkAudioUnavailable")
@@ -10139,11 +10124,6 @@ public enum GGStrings {
         /// Next track
         public static var next: Swift.String {
             return GGLocalization.shared.string("music.next")
-        }
-
-        /// A matching recording was not found on YouTube Music.
-        public static var noRecordingOnYouTube: Swift.String {
-            return GGLocalization.shared.string("music.noRecordingOnYouTube")
         }
 
         /// No songs found.
@@ -10286,11 +10266,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.repeatOne")
         }
 
-        /// Retry playback
-        public static var retryPlayback: Swift.String {
-            return GGLocalization.shared.string("music.retryPlayback")
-        }
-
         /// Scan again
         public static var retryScan: Swift.String {
             return GGLocalization.shared.string("music.retryScan")
@@ -10346,21 +10321,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.serviceImportLimit")
         }
 
-        /// The service player could not load.
-        public static var serviceLoadFailed: Swift.String {
-            return GGLocalization.shared.string("music.serviceLoadFailed")
-        }
-
-        /// Tap Play if the track has not started.
-        public static var serviceOnline: Swift.String {
-            return GGLocalization.shared.string("music.serviceOnline")
-        }
-
-        /// The service may only offer a preview.
-        public static var servicePreview: Swift.String {
-            return GGLocalization.shared.string("music.servicePreview")
-        }
-
         /// Shuffle
         public static var shuffle: Swift.String {
             return GGLocalization.shared.string("music.shuffle")
@@ -10404,11 +10364,6 @@ public enum GGStrings {
         /// Read the public Spotify playlist to show tracks you can select. Spotify receives your IP address and browser information. Import saves links and does not dow...
         public static var spotifyImportConsent: Swift.String {
             return GGLocalization.shared.string("music.spotifyImportConsent")
-        }
-
-        /// Spotify may only offer a preview. Tap Play in the player if it does not start.
-        public static var spotifyPlaybackNotice: Swift.String {
-            return GGLocalization.shared.string("music.spotifyPlaybackNotice")
         }
 
         /// Appearance style

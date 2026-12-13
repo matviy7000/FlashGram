@@ -306,11 +306,12 @@ enum GGMusicLibrary {
 
     /// Search returns locally-rendered messages, not stored history. Resolve an online item through
     /// the engine instead of assuming transaction.getMessage() can find an imported old post.
-    static func playbackReference(_ track: GGMusicTrack, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
+    static func playbackReference(_ track: GGMusicTrack, context: AccountContext, localDirectory: URL? = nil) -> Signal<FileMediaReference?, NoError> {
         if let audio = track.localAudio {
-            guard isOffline(track, context: context) else { return .single(nil) }
+            let directory = localDirectory ?? Self.directory(context)
+            guard isOffline(track, directory: directory) else { return .single(nil) }
             let size = Int64(audio.bytes)
-            let resource = LocalFileReferenceMediaResource(localFilePath: offlineURL(track, context: context).path,
+            let resource = LocalFileReferenceMediaResource(localFilePath: directory.appendingPathComponent(offlineFileName(track)).path,
                 randomId: audio.resourceId, isUniquelyReferencedTemporaryFile: false, size: size)
             let file = TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: audio.resourceId),
                 partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil,

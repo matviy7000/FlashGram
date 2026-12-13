@@ -93,11 +93,7 @@ final class GGMusicDownloads {
             GGMusicDownloads.io.async {
                 for track in tracks where UUID(uuidString: track.id) != nil && track.externalURL == nil {
                     let url = GGMusicLibrary.offlineURL(track, context: context)
-                    // stop() crosses the player and renderer queues. Wait for the old
-                    // player's actual shutdown on this IO worker before unlinking.
-                    try? MediaPlayerResourceFile.remove(path: url.path) {
-                        try FileManager.default.removeItem(at: url)
-                    }
+                    GGMusicDownloads.removeAudioFile(url)
                 }
                 if let completion { Queue.mainQueue().async(completion) }
             }
@@ -318,6 +314,18 @@ final class GGMusicDownloads {
             self.next(admission: admission)
         }
         let _ = self.authorizeStart(token, admission: admission)
+    }
+
+    static func discardAudioFile(_ url: URL) {
+        self.io.async { self.removeAudioFile(url) }
+    }
+
+    private static func removeAudioFile(_ url: URL) {
+        // Player shutdown crosses renderer queues. Unlink on the file worker
+        // only after every player using the resource has released it.
+        try? MediaPlayerResourceFile.remove(path: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     static func copy(path: String, track: GGMusicTrack, directory: URL, lease: GGMusicFileLease) -> Bool {

@@ -139,7 +139,7 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertNil(original.recordingMatch(unknownDuration))
     }
 
-    func testYouTubeRecordingResultsKeepAudioTracksAndSkipVideoUploads() throws {
+    func testYouTubeSearchRetainsRecordingMetadataForNativeMatching() throws {
         func row(id: String, type: String?, details: String) -> [String: Any] {
             var watch: [String: Any] = ["videoId": id]
             if let type {
@@ -165,10 +165,12 @@ final class GGMusicLibraryTests: GGMusicTestCase {
             row(id: "12345678904", type: "MUSIC_VIDEO_TYPE_UGC", details: "Song • Artist"),
         ]
         let data = try JSONSerialization.data(withJSONObject: ["contents": rows])
-        let audio = try XCTUnwrap(GGMusicSongSearch.musicResults(data, recordingsOnly: true))
-        XCTAssertEqual(audio.map(\.sourceKey), ["https://music.youtube.com/watch?v=12345678902"])
-        XCTAssertEqual(audio.first?.duration, 200)
-        XCTAssertEqual(GGMusicSongSearch.musicResults(data)?.count, 4)
+        let results = try XCTUnwrap(GGMusicSongSearch.musicResults(data))
+        let recording = try XCTUnwrap(results.first { $0.sourceKey == "https://music.youtube.com/watch?v=12345678902" })
+        XCTAssertEqual(results.count, 4)
+        XCTAssertEqual(recording.title, "Song")
+        XCTAssertEqual(recording.performer, "Artist")
+        XCTAssertEqual(recording.duration, 200)
     }
 
     func testInternetAudioCanBeRemovedWithoutLosingCatalogEntry() throws {
@@ -304,45 +306,17 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         }
     }
 
-    func testEmbeddedPlaybackPreservesProviderParameters() throws {
-        let youtube = try XCTUnwrap(GGMusicServiceLink("https://music.youtube.com/playlist?list=PLabcdefghijk"))
-        let video = youtube.playbackRequest(bundleIdentifier: "org.example.FlashGram", autoplay: true)
-        XCTAssertEqual(video.url?.absoluteString, "https://www.youtube.com/embed/videoseries?list=PLabcdefghijk&playsinline=1&autoplay=1")
-        XCTAssertEqual(video.value(forHTTPHeaderField: "Referer"), "https://org.example.flashgram")
-        XCTAssertTrue(youtube.playbackRequest(bundleIdentifier: nil, autoplay: false).url?.absoluteString.hasSuffix("autoplay=0") == true)
-
-        let soundCloud = try XCTUnwrap(GGMusicServiceLink("https://soundcloud.com/artist/title"))
-        let audio = soundCloud.playbackRequest(bundleIdentifier: "org.example.FlashGram", autoplay: true)
-        let query = try XCTUnwrap(audio.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems })
-        XCTAssertEqual(query.first(where: { $0.name == "url" })?.value, "https://soundcloud.com/artist/title")
-        XCTAssertEqual(query.first(where: { $0.name == "auto_play" })?.value, "true")
-        XCTAssertNil(audio.value(forHTTPHeaderField: "Referer"))
-
-        let apple = try XCTUnwrap(GGMusicServiceLink("https://music.apple.com/ua/album/album/123?i=456"))
-        XCTAssertEqual(apple.playbackRequest(bundleIdentifier: nil, autoplay: true).url?.absoluteString,
-                       "https://embed.music.apple.com/ua/album/album/123?i=456")
-    }
-
     func testYouTubeWatchLinkCanAlsoImportItsPlaylist() throws {
         let link = try XCTUnwrap(GGMusicServiceLink("https://music.youtube.com/watch?v=abcdefghijk&list=PLabcdefghijk"))
         XCTAssertEqual(link.youtubePlaylistID, "PLabcdefghijk")
         XCTAssertEqual(link.embed.path, "/embed/abcdefghijk")
     }
 
-    func testPlayerRejectsExternalAppAndNonEmbedNavigation() throws {
-        let link = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/track/0123456789ABCDEFGHIJKL"))
-        XCTAssertTrue(link.allowsPlayerFrame(link.embed, isMainFrame: true))
-        XCTAssertTrue(link.allowsPlayerFrame(URL(string: "about:blank")!, isMainFrame: true))
-        XCTAssertFalse(link.allowsPlayerFrame(link.original, isMainFrame: true))
-        XCTAssertFalse(link.allowsPlayerFrame(URL(string: "https://example.com")!, isMainFrame: true))
-        XCTAssertFalse(link.allowsPlayerFrame(URL(string: "spotify:track:0123456789ABCDEFGHIJKL")!, isMainFrame: false))
-    }
-
     func testSpotifyPagesKeepUnindexedRowsAndReconcileLaterPositions() {
         let first = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
         let second = "https://open.spotify.com/track/ZYXWVUTSRQPONMLKJIHGFE"
         func row(_ url: String, _ position: Int?) -> GGSpotifyPlaylistPage.Row {
-            return .init(position: position, url: url, title: "Test", artist: "Artist", image: "", duration: "3:17")
+            return .init(position: position, url: url, title: "Test", artist: "Artist", image: "", duration: "3:17", isrc: nil)
         }
         let initial = GGSpotifyPlaylistPage.Page(total: 0, rows: [row(first, nil), row(second + "?si=tracking", nil)], title: nil)
             .merging(nil, limit: 6)
@@ -353,17 +327,5 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(page.rows.map(\.url), [first, second, first])
         XCTAssertEqual(page.rows.compactMap(\.position), [0, 1, 2])
         XCTAssertTrue(page.isComplete)
-    }
-
-    func testServiceQueueAcceptsPastedLinksWithoutAudioMetadata() throws {
-        let pasted = GGMusicTrack(url: "https://music.youtube.com/watch?v=abcdefghijk")
-        let next = GGMusicTrack(url: "https://www.youtube.com/watch?v=lmnopqrstuv", title: "Next", performer: "Artist")
-        let link = try XCTUnwrap(pasted.externalURL.flatMap(GGMusicServiceLink.init))
-        var queue = GGMusicServiceQueue(selected: pasted, link: link, playlist: [pasted, next])
-        XCTAssertFalse(queue.current.track.hasServiceAudioMetadata)
-        XCTAssertTrue(queue.move(by: 1))
-        XCTAssertEqual(queue.current.track, next)
-        XCTAssertTrue(queue.current.track.hasServiceAudioMetadata)
-        XCTAssertFalse(queue.move(by: 1))
     }
 }

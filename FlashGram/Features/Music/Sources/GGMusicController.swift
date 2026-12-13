@@ -1022,21 +1022,16 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         (self.navigationController as? NavigationController)?.pushViewController(picker)
     }
 
-    func playServiceTrack(_ track: GGMusicTrack, playlist: [GGMusicTrack] = []) {
+    func playSearchResult(_ track: GGMusicTrack) {
         guard let navigation = self.navigationController as? NavigationController,
               navigation.topViewController === self else { return }
-        guard let url = track.externalURL, let link = GGMusicServiceLink(url) else {
-            self.error(GGStrings.Music.invalidLink)
-            return
-        }
-        self.session.playServiceAudioFromChannels(track, timeoutSeconds: 2.5, mayStart: { [weak self, weak navigation] in
+        self.session.playRecording(track, mayStart: { [weak self, weak navigation] in
             guard let self, let navigation else { return false }
             return UIApplication.shared.applicationState == .active && self.isVisible && navigation.topViewController === self
         }) { [weak self, weak navigation] started in
             guard !started, UIApplication.shared.applicationState == .active, let self, let navigation,
                   self.isVisible, navigation.topViewController === self else { return }
-            let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
-            navigation.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
+            self.error(GGStrings.Music.networkAudioUnavailable)
         }
     }
 
@@ -1547,12 +1542,6 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 self?.attachAudioLink(to: track)
             })
         }
-        if track.canFindFullAudio {
-            options.append(GGMusicOption(title: GGStrings.Music.findRecordingOnYouTube, icon: "play.rectangle") { [weak self] in
-                guard let self, let navigation = self.navigationController as? NavigationController else { return }
-                navigation.pushViewController(GGMusicSongSearchController(session: self.session, target: nil, recording: track))
-            })
-        }
         self.presentOptions(title: track.title, options: options + [remove])
     }
 
@@ -1729,17 +1718,15 @@ private final class GGMusicSongSearchController: GGMusicScreen {
     }
 
     private let target: String?
-    private let recording: GGMusicTrack?
     private let request = MetaDisposable()
     private var generation = UUID()
     private var state: State = .idle
     private var didStart = false
-    override var screenTitle: String { return self.recording == nil ? GGStrings.Music.findSongs : GGStrings.Music.findRecordingOnYouTube }
+    override var screenTitle: String { return GGStrings.Music.findSongs }
     fileprivate override var searchPlaceholder: String { return GGStrings.Music.songSearchPlaceholder }
 
-    init(session: GGMusicSession, target: String?, recording: GGMusicTrack? = nil) {
+    init(session: GGMusicSession, target: String?) {
         self.target = target
-        self.recording = recording
         super.init(session: session)
     }
 
@@ -1749,13 +1736,7 @@ private final class GGMusicSongSearchController: GGMusicScreen {
         super.viewDidAppear(animated)
         guard !self.didStart else { return }
         self.didStart = true
-        if let recording = self.recording {
-            let query = String((recording.title + " " + recording.performer).prefix(160))
-            self.search.text = query
-            self.startSearch(query, delay: 0)
-        } else {
-            self.search.becomeFirstResponder()
-        }
+        self.search.becomeFirstResponder()
     }
 
     override func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
@@ -1778,27 +1759,10 @@ private final class GGMusicSongSearchController: GGMusicScreen {
         self.state = query.isEmpty ? .idle : .loading
         self.refresh()
         guard !query.isEmpty else { return }
-        let recording = self.recording
         let result = Signal<String, NoError>.single(query)
         |> delay(seconds, queue: .mainQueue())
         |> mapToSignal { query in
-            if let recording {
-                let titleQuery = String(recording.title.prefix(160))
-                let alternate: Signal<[GGMusicTrack]?, NoError> = titleQuery == query
-                    ? .single(nil)
-                    : GGMusicSongSearch.search(titleQuery, recordingsOnly: true)
-                return combineLatest(GGMusicSongSearch.search(query, recordingsOnly: true), alternate)
-                |> map { first, second -> ([GGMusicTrack]?, [GGMusicTrack]?) in
-                    guard first != nil || second != nil else { return (nil, nil) }
-                    var seen = Set<String>()
-                    let matches = ((first ?? []) + (second ?? [])).compactMap { track -> (track: GGMusicTrack, score: GGMusicRecordingMatch)? in
-                        guard let score = recording.recordingMatch(track), seen.insert(track.sourceKey).inserted else { return nil }
-                        return (track, score)
-                    }
-                    return (matches.sorted { $0.score < $1.score }.map(\.track), [])
-                }
-            }
-            return combineLatest(GGMusicSongSearch.search(query), GGMusicSongSearch.searchPlaylists(query))
+            combineLatest(GGMusicSongSearch.search(query), GGMusicSongSearch.searchPlaylists(query))
         }
         |> deliverOnMainQueue
         self.request.set(result.start(next: { [weak self] tracks, playlists in
@@ -1817,10 +1781,9 @@ private final class GGMusicSongSearchController: GGMusicScreen {
         case .idle: return []
         case .loading: return [GGMusicSection(title: "", footer: GGStrings.Music.loading, rows: [])]
         case let .results(songs, playlists):
-            let empty = self.recording == nil ? GGStrings.Music.noSongsFound : GGStrings.Music.noRecordingOnYouTube
-            var sections = [GGMusicSection(title: "", footer: songs.isEmpty ? empty : "",
+            let status = self.session.isFindingAudio ? GGStrings.Music.loading : (songs.isEmpty ? GGStrings.Music.noSongsFound : "")
+            var sections = [GGMusicSection(title: "", footer: status,
                                            rows: songs.map { .track($0, nil, false) })]
-            if self.recording != nil { return sections }
             let saved = self.session.playlists.filter { self.matches($0.title) }.map { GGMusicRow.playlist($0) }
             let online = playlists.map { GGMusicRow.track($0, nil, false) }
             if !saved.isEmpty || !online.isEmpty {
@@ -1839,14 +1802,10 @@ private final class GGMusicSongSearchController: GGMusicScreen {
             (self.navigationController as? NavigationController)?.pushViewController(GGMusicPlaylistController(session: self.session, id: playlist.id))
         case let .track(track, _, _):
             self.view.endEditing(true)
-            let link = track.externalURL.flatMap(GGMusicServiceLink.init)
-            if self.recording != nil, let link, case let .results(songs, _) = self.state {
-                let queue = GGMusicServiceQueue(selected: track, link: link, playlist: songs)
-                (self.navigationController as? NavigationController)?.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
-            } else if link?.youtubePlaylistID != nil {
+            if track.externalURL.flatMap(GGMusicServiceLink.init)?.youtubePlaylistID != nil {
                 self.openSongOptions(track)
-            } else if case let .results(songs, _) = self.state {
-                self.playServiceTrack(track, playlist: songs)
+            } else {
+                self.playSearchResult(track)
             }
         case .action("retry", _, _):
             self.startSearch(self.query, delay: 0)
@@ -1855,7 +1814,6 @@ private final class GGMusicSongSearchController: GGMusicScreen {
     }
 
     fileprivate override func songMenu(_ track: GGMusicTrack) -> UIMenu? {
-        guard self.recording == nil else { return nil }
         let action = UIAction(title: GGStrings.Music.addToPlaylist, image: UIImage(systemName: "plus")) { [weak self] _ in
             self?.openSongOptions(track)
         }
@@ -1900,7 +1858,7 @@ private final class GGMusicSongResultController: GGMusicScreen {
             actions.append(.action("lyrics", GGStrings.Music.lyrics, true))
         }
         return [
-            GGMusicSection(title: "", footer: self.track.performer, rows: actions),
+            GGMusicSection(title: "", footer: self.session.isFindingAudio ? GGStrings.Music.loading : self.track.performer, rows: actions),
             GGMusicSection(title: GGStrings.Music.addToPlaylist, footer: "",
                            rows: [.action("new", GGStrings.Music.newPlaylist, true)] + playlistRows)
         ]
@@ -1908,9 +1866,10 @@ private final class GGMusicSongResultController: GGMusicScreen {
 
     fileprivate override func select(_ row: GGMusicRow) {
         guard case let .action(id, _, _) = row, let url = self.track.externalURL else { return }
-        let track = GGMusicTrack(url: url, title: self.track.title, performer: self.track.performer, duration: self.track.duration, artworkURL: self.track.artworkURL)
+        let track = GGMusicTrack(url: url, title: self.track.title, performer: self.track.performer, duration: self.track.duration,
+                                 artworkURL: self.track.artworkURL, isrc: self.track.isrc)
         switch id {
-        case "play": self.playServiceTrack(self.track)
+        case "play": self.playSearchResult(self.track)
         case "lyrics": self.openLyrics(self.track)
         case "import", "importNew":
             guard let link = GGMusicServiceLink(url), link.youtubePlaylistID != nil else { return }
