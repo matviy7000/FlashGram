@@ -11,7 +11,8 @@ enum GGMusicLocalImport {
 
     static func prepare(_ url: URL, directory: URL, lease: GGMusicFileLease, catalogTrack: GGMusicTrack? = nil,
                         expectedDuration: Int? = nil, internetFilename: String? = nil,
-                        matchCatalog: ((GGMusicTrack.Recording, Double) -> GGMusicTrack?)? = nil) async throws -> GGMusicTrack {
+                        expectedISRC: String? = nil,
+                        matchCatalog: ((GGMusicTrack.Recording?, Double, String?) -> GGMusicTrack?)? = nil) async throws -> GGMusicTrack {
         guard url.isFileURL, lease.isActive else { throw Failure.invalidAudio }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -29,18 +30,33 @@ enum GGMusicLocalImport {
         let (playable, protected) = try await asset.load(.isPlayable, .hasProtectedContent)
         guard playable, !protected, !audioTracks.isEmpty,
               videoTracks.isEmpty, duration.isFinite, duration > 0, duration <= 604_800 else { throw Failure.invalidAudio }
-        if let expectedDuration, abs(duration - Double(expectedDuration)) > min(8.0, Double(expectedDuration) * 0.1) {
+        if let expectedDuration, abs(duration - Double(expectedDuration)) > GGMusicRecordingMatch.durationTolerance(Double(expectedDuration)) {
             throw Failure.invalidAudio
         }
+        let tags = (try? await asset.load(.metadata)) ?? []
+        let identifier = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .id3MetadataInternationalStandardRecordingCode).first
+        let isrc = GGMusicRecordingMatch.normalizeISRC(try? await identifier?.load(.stringValue))
+        if let advertised = expectedISRC ?? catalogTrack?.isrc, let isrc, advertised != isrc {
+            throw Failure.noCatalogMatch
+        }
+        let verifyDownloadedTags = internetFilename != nil && expectedDuration != nil
         let target: GGMusicTrack?
-        if let matchCatalog {
+        if matchCatalog != nil || verifyDownloadedTags {
             let metadata = try await asset.load(.commonMetadata)
             let title = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierTitle).first
             let artist = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtist).first
-            guard let title = try await title?.load(.stringValue), let artist = try await artist?.load(.stringValue),
-                  let recording = GGMusicTrack.Recording(title: title, performer: artist),
-                  let matching = matchCatalog(recording, duration) else { throw Failure.noCatalogMatch }
-            target = matching
+            let recording = GGMusicTrack.Recording(title: try await title?.load(.stringValue) ?? "",
+                                                   performer: try await artist?.load(.stringValue) ?? "")
+            if let matchCatalog {
+                guard let matching = matchCatalog(recording, duration, isrc) else { throw Failure.noCatalogMatch }
+                target = matching
+            } else {
+                if let catalogTrack, let recording, GGMusicRecordingMatch.score(reference: catalogTrack, recording: recording,
+                                                                                 duration: duration, isrc: isrc) == nil {
+                    throw Failure.noCatalogMatch
+                }
+                target = catalogTrack
+            }
         } else {
             target = catalogTrack
         }
@@ -50,22 +66,19 @@ enum GGMusicLocalImport {
         let audio = GGMusicTrack.LocalAudio(bytes: size, name: name, mimeType: mime,
                                             resourceId: Int64.random(in: 1 ... Int64.max),
                                             downloadedFromInternet: internetFilename == nil ? nil : true)
-        let track = GGMusicTrack(localAudio: audio, duration: max(1, Int(duration.rounded())), catalogTrack: target)
+        let track = GGMusicTrack(localAudio: audio, duration: max(1, Int(duration.rounded())), catalogTrack: target,
+                                 isrc: isrc ?? expectedISRC)
         guard GGMusicDownloads.copy(path: url.path, track: track, directory: directory, lease: lease) else { throw Failure.copyFailed }
         return track
     }
 
-    static func matchedCatalogTrack(_ candidates: [GGMusicTrack], duration: Double) -> GGMusicTrack? {
-        let matches = candidates.compactMap { candidate -> (track: GGMusicTrack, distance: Double)? in
-            guard candidate.canFindFullAudio else { return nil }
-            let length = Double(candidate.duration)
-            let distance = abs(length - duration)
-            return distance <= min(8.0, length * 0.1) ? (candidate, distance) : nil
+    static func matchedCatalogTrack(_ candidates: [GGMusicTrack], duration: Double, isrc: String? = nil) -> GGMusicTrack? {
+        let matches = candidates.compactMap { candidate -> (value: GGMusicTrack, key: String, score: GGMusicRecordingMatch)? in
+            guard candidate.canFindFullAudio,
+                  let score = GGMusicRecordingMatch.score(reference: candidate, recording: candidate.recording,
+                                                          duration: duration, isrc: isrc) else { return nil }
+            return (candidate, candidate.sourceKey, score)
         }
-        guard let best = matches.min(by: { $0.distance < $1.distance }) else { return nil }
-        // Catalog durations are integer seconds. A sub-second difference is not
-        // enough to distinguish two versions with the same title and artist.
-        let tied = matches.contains { $0.track.sourceKey != best.track.sourceKey && $0.distance - best.distance < 1 }
-        return tied ? nil : best.track
+        return GGMusicRecordingMatch.best(matches)
     }
 }

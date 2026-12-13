@@ -10041,6 +10041,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.findAudioInTelegram")
         }
 
+        /// YouTube Music online
+        public static var findRecordingOnYouTube: Swift.String {
+            return GGLocalization.shared.string("music.findRecordingOnYouTube")
+        }
+
         /// Find songs
         public static var findSongs: Swift.String {
             return GGLocalization.shared.string("music.findSongs")
@@ -10136,6 +10141,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.next")
         }
 
+        /// A matching recording was not found on YouTube Music.
+        public static var noRecordingOnYouTube: Swift.String {
+            return GGLocalization.shared.string("music.noRecordingOnYouTube")
+        }
+
         /// No songs found.
         public static var noSongsFound: Swift.String {
             return GGLocalization.shared.string("music.noSongsFound")
@@ -10166,7 +10176,7 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.offlineSourceSearch", [("done", done), ("total", total)])
         }
 
-        /// Full audio unavailable for {count} tracks. Open a track’s menu to attach an audio file or download from an audio link.
+        /// A full recording could not be confirmed for {count} tracks. Open a track’s menu to attach an audio file or download from an audio link.
         public static func offlineSourcesUnavailable(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.format("music.offlineSourcesUnavailable", [("count", Swift.String(count))])
         }

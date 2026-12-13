@@ -11,6 +11,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         let artist: String
         let image: String
         let duration: String
+        let isrc: String?
     }
 
     struct Page: Decodable, Equatable {
@@ -29,8 +30,11 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             var unpositioned: [Row] = []
             for row in (previous?.rows ?? []) + self.rows {
                 guard let path = GGMusicServiceLink(row.url)?.spotifyTrackPath else { continue }
-                let normalized = Row(position: row.position, url: "https://open.spotify.com" + path,
-                                     title: row.title, artist: row.artist, image: row.image, duration: row.duration)
+                let url = "https://open.spotify.com" + path
+                let prior = row.position.flatMap { positioned[$0] }.flatMap { $0.url == url ? $0.isrc : nil }
+                let normalized = Row(position: row.position, url: url,
+                                     title: row.title, artist: row.artist, image: row.image, duration: row.duration,
+                                     isrc: GGMusicRecordingMatch.normalizeISRC(row.isrc) ?? prior)
                 if let position = row.position, (0 ..< count).contains(position) {
                     positioned[position] = normalized
                 } else if row.position == nil {
@@ -222,6 +226,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                         title: String(track.title ?? '').slice(0, 512),
                         artist: String(track.subtitle ?? '').slice(0, 512),
                         image: '',
+                        isrc: String(track.externalIds?.isrc ?? track.external_ids?.isrc ?? track.isrc ?? '').slice(0, 32),
                         duration: Math.floor(seconds / 3600) + ':' + Math.floor(seconds / 60) % 60 + ':' + seconds % 60
                     };
                 });
@@ -233,9 +238,11 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             document.querySelector('[data-testid="playlist-tracklist"], [data-testid="tracklist"], main [role="grid"][aria-rowcount]');
         if (!list) return empty;
         let total = 0;
+        let items = {};
         try {
             const state = JSON.parse(atob(document.getElementById('initialState').textContent));
-            const count = state.entities.items['spotify:playlist:' + id].content.totalCount;
+            items = state.entities?.items ?? {};
+            const count = items['spotify:playlist:' + id]?.content?.totalCount;
             if (Number.isSafeInteger(count) && count > 0) total = count;
         } catch (_) {}
         if (total === 0) {
@@ -248,6 +255,8 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             if (row.parentElement?.closest(selector)) return [];
             const link = row.querySelector('a[href*="/track/"], a[href*="/episode/"]');
             if (!link) return [];
+            const trackId = /\/track\/([A-Za-z0-9]{22})\/?$/.exec(link.pathname)?.[1];
+            const audioTrack = trackId ? items['spotify:track:' + trackId]?.content : null;
             const image = row.querySelector('img');
             const index = row.closest('[data-item-index]')?.getAttribute('data-item-index');
             const aria = row.closest('[aria-rowindex]')?.getAttribute('aria-rowindex');
@@ -259,6 +268,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                 title: (link.textContent || '').trim().slice(0, 512),
                 artist: Array.from(row.querySelectorAll('a[href*="/artist/"], a[href*="/show/"]'), artist => artist.textContent.trim()).join(', ').slice(0, 512),
                 image: (image?.currentSrc || image?.src || '').slice(0, 512),
+                isrc: String(audioTrack?.externalIds?.isrc ?? audioTrack?.external_ids?.isrc ?? audioTrack?.isrc ?? '').slice(0, 32),
                 duration: (row.querySelector('[data-testid="track-duration"]')?.textContent || '').trim()
             }];
         });

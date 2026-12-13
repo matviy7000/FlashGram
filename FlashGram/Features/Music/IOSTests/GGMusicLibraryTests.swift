@@ -95,6 +95,82 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://unrelated.example/tracks/cidstream/fixture"))))
     }
 
+    func testAudiusScoresEveryDownloadableCandidateAndRejectsAnUnresolvedTie() throws {
+        let url = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
+        let catalog = GGMusicTrack(url: url, title: "Song", performer: "Artist", duration: 200)
+        func candidate(_ id: String, _ duration: Int, title: String = "Song", isrc: String? = nil) -> [String: Any] {
+            var value: [String: Any] = [
+                "id": id, "title": title, "user": ["name": "Artist"], "duration": duration,
+                "is_downloadable": true, "access": ["download": true],
+                "download": ["url": "https://audio.example/tracks/cidstream/\(id)"],
+            ]
+            if let isrc { value["isrc"] = isrc }
+            return value
+        }
+        func find(_ rows: [[String: Any]], reference: GGMusicTrack) throws -> String? {
+            let data = try JSONSerialization.data(withJSONObject: ["data": rows])
+            return GGMusicInternetAudio.source(from: data, matching: reference)?.url.deletingLastPathComponent().lastPathComponent
+        }
+        let laterExact = candidate("TrackB", 200, title: "Song (Official Audio)")
+        let first = candidate("TrackA", 202)
+        let instrumental = candidate("TrackC", 200, title: "Song - Instrumental")
+        XCTAssertEqual(try find([first, instrumental, laterExact], reference: catalog), "TrackB")
+        XCTAssertEqual(try find([laterExact, first, instrumental], reference: catalog), "TrackB")
+        XCTAssertNil(try find([laterExact, candidate("TrackD", 200)], reference: catalog))
+
+        let identified = GGMusicTrack(url: url, title: "Song", performer: "Artist", duration: 200, isrc: "us-rc1-76-07839")
+        let different = candidate("TrackE", 200, isrc: "USRC17607838")
+        let same = candidate("TrackF", 202, isrc: "USRC17607839")
+        XCTAssertEqual(try find([different, laterExact, same], reference: identified), "TrackF")
+        XCTAssertNil(try find([different], reference: identified))
+    }
+
+    func testRecordingMatchKeepsLiveAcousticCoverAndTempoQualifiers() {
+        let url = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
+        let original = GGMusicTrack(url: url, title: "Song", performer: "Artist", duration: 200)
+        for variant in ["Live", "Instrumental", "Acoustic", "Cover", "Remix", "Sped Up", "Slowed", "Karaoke", "Radio Edit"] {
+            let track = GGMusicTrack(url: url, title: "Song (\(variant))", performer: "Artist", duration: 200)
+            XCTAssertNil(original.recordingMatch(track), variant)
+            XCTAssertNotNil(track.recordingMatch(track), variant)
+        }
+        let alternateArtist = GGMusicTrack(url: url, title: "Song", performer: "Other Artist", duration: 200)
+        XCTAssertNil(original.recordingMatch(alternateArtist))
+        let unknownDuration = GGMusicTrack(url: url, title: "Song", performer: "Artist")
+        XCTAssertNil(original.recordingMatch(unknownDuration))
+    }
+
+    func testYouTubeRecordingResultsKeepAudioTracksAndSkipVideoUploads() throws {
+        func row(id: String, type: String?, details: String) -> [String: Any] {
+            var watch: [String: Any] = ["videoId": id]
+            if let type {
+                watch["watchEndpointMusicSupportedConfigs"] = ["watchEndpointMusicConfig": ["musicVideoType": type]]
+            }
+            return ["musicResponsiveListItemRenderer": [
+                "overlay": ["musicItemThumbnailOverlayRenderer": ["content": ["musicPlayButtonRenderer": [
+                    "playNavigationEndpoint": ["watchEndpoint": watch],
+                ]]]],
+                "flexColumns": [
+                    ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Song"]]]]],
+                    ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": details]]]]],
+                ],
+                "fixedColumns": [
+                    ["musicResponsiveListItemFixedColumnRenderer": ["text": ["runs": [["text": "3:20"]]]]],
+                ],
+            ]]
+        }
+        let rows = [
+            row(id: "12345678901", type: "MUSIC_VIDEO_TYPE_OMV", details: "Video • Artist"),
+            row(id: "12345678902", type: "MUSIC_VIDEO_TYPE_ATV", details: "Song • Artist • Album"),
+            row(id: "12345678903", type: nil, details: "Video • Artist"),
+            row(id: "12345678904", type: "MUSIC_VIDEO_TYPE_UGC", details: "Song • Artist"),
+        ]
+        let data = try JSONSerialization.data(withJSONObject: ["contents": rows])
+        let audio = try XCTUnwrap(GGMusicSongSearch.musicResults(data, recordingsOnly: true))
+        XCTAssertEqual(audio.map(\.sourceKey), ["https://music.youtube.com/watch?v=12345678902"])
+        XCTAssertEqual(audio.first?.duration, 200)
+        XCTAssertEqual(GGMusicSongSearch.musicResults(data)?.count, 4)
+    }
+
     func testInternetAudioCanBeRemovedWithoutLosingCatalogEntry() throws {
         let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
                                    title: "Song", performer: "Artist", duration: 60)

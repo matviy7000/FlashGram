@@ -12,7 +12,7 @@ enum GGMusicSongSearch {
 
     private static let browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-    static func search(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
+    static func search(_ query: String, recordingsOnly: Bool = false) -> Signal<[GGMusicTrack]?, NoError> {
         let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         guard !query.isEmpty else { return .single([]) }
         let payload: [String: Any] = [
@@ -25,10 +25,11 @@ enum GGMusicSongSearch {
             let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
                                            allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
             primary = self.fetch(request)
-            |> map { $0.flatMap(Self.musicResults) }
+            |> map { $0.flatMap { Self.musicResults($0, recordingsOnly: recordingsOnly) } }
         } else {
             primary = .single(nil)
         }
+        if recordingsOnly { return primary }
         return primary
         |> mapToSignal { music -> Signal<[GGMusicTrack]?, NoError> in
             if let music, !music.isEmpty { return .single(music) }
@@ -70,10 +71,10 @@ enum GGMusicSongSearch {
         |> timeout(7.0, queue: .mainQueue(), alternate: .single(nil))
     }
 
-    static func musicResults(_ data: Data) -> [GGMusicTrack]? {
+    static func musicResults(_ data: Data, recordingsOnly: Bool = false) -> [GGMusicTrack]? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let contents = root["contents"] else { return nil }
-        return self.tracks(in: contents) { dictionary in
+        return self.tracks(in: contents, limit: recordingsOnly ? 50 : 24) { dictionary in
             guard let row = dictionary["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
             let thumbnail = (row["overlay"] as? [String: Any])?["musicItemThumbnailOverlayRenderer"] as? [String: Any]
             let content = thumbnail?["content"] as? [String: Any]
@@ -85,8 +86,19 @@ enum GGMusicSongSearch {
                 ($0["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
             }
             let details = columns.dropFirst().first.flatMap(Self.label) ?? ""
-            let performer = details.components(separatedBy: " • ").first { $0 != "Song" && $0 != "Video" } ?? ""
-            let duration = details.components(separatedBy: " • ").reversed().lazy.compactMap(Self.duration).first ?? 0
+            let parts = details.components(separatedBy: " • ")
+            if recordingsOnly {
+                let configs = watch?["watchEndpointMusicSupportedConfigs"] as? [String: Any]
+                let music = configs?["watchEndpointMusicConfig"] as? [String: Any]
+                let type = music?["musicVideoType"] as? String
+                guard type == "MUSIC_VIDEO_TYPE_ATV" || (type == nil && parts.first == "Song") else { return nil }
+            }
+            let performer = parts.first { !$0.isEmpty && $0 != "Song" && $0 != "Video" } ?? ""
+            let fixedColumns = (row["fixedColumns"] as? [[String: Any]] ?? []).compactMap {
+                let column = $0["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any]
+                return Self.label(column?["text"])
+            }
+            let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? fixedColumns.lazy.compactMap(Self.duration).first ?? 0
             return Self.track(id: (watch?["videoId"] as? String) ?? (item?["videoId"] as? String),
                               title: columns.first.flatMap(Self.label), performer: performer, duration: duration)
         }
@@ -203,11 +215,11 @@ enum GGMusicSongSearch {
         return (try? JSONSerialization.jsonObject(with: Data(html[assignment.upperBound ... jsonEnd].utf8))) as? [String: Any]
     }
 
-    private static func tracks(in contents: Any, parse: ([String: Any]) -> GGMusicTrack?) -> [GGMusicTrack] {
+    private static func tracks(in contents: Any, limit: Int = 24, parse: ([String: Any]) -> GGMusicTrack?) -> [GGMusicTrack] {
         var results: [GGMusicTrack] = []
         var seen = Set<String>()
         func visit(_ node: Any, depth: Int) {
-            guard depth < 48, results.count < 24 else { return }
+            guard depth < 48, results.count < limit else { return }
             if let dictionary = node as? [String: Any] {
                 if let track = parse(dictionary), seen.insert(track.sourceKey).inserted {
                     results.append(track)

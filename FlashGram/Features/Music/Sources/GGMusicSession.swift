@@ -10,10 +10,10 @@ import GGCore
 /// owner, while Telegram's MediaManager owns the actual audio session and lock-screen controls.
 final class GGMusicSession {
     private typealias LibrarySnapshot = GGAccountSettingSnapshot<[GGMusicPlaylist]>
+    private typealias ChannelRecording = (track: GGMusicTrack, score: GGMusicRecordingMatch)
 
     enum OfflineMode {
         case channelOrInternet
-        case internet
         case direct(GGMusicInternetAudio.Source)
     }
 
@@ -201,27 +201,34 @@ final class GGMusicSession {
         self.serviceLookup.set(nil)
     }
 
-    private func savedServiceMatch(_ matches: (GGMusicTrack) -> Bool) -> (track: GGMusicTrack, playlist: GGMusicPlaylist)? {
-        var online: (GGMusicTrack, GGMusicPlaylist)?
+    private func savedServiceMatch(_ reference: GGMusicTrack) -> (track: GGMusicTrack, playlist: GGMusicPlaylist)? {
+        typealias Entry = (value: (track: GGMusicTrack, playlist: GGMusicPlaylist), key: String, score: GGMusicRecordingMatch)
+        var matches: [Entry] = []
         for playlist in self.playlists {
-            for track in playlist.tracks where matches(track) {
-                if GGMusicLibrary.isOffline(track, context: self.context) { return (track, playlist) }
-                if online == nil { online = (track, playlist) }
+            for track in playlist.tracks where track.externalURL == nil {
+                if let score = reference.recordingMatch(track) {
+                    if track.catalogURL == reference.externalURL, GGMusicLibrary.isOffline(track, context: self.context) {
+                        return (track, playlist)
+                    }
+                    matches.append(((track, playlist), track.sourceKey, score))
+                }
             }
         }
-        return online
+        return GGMusicRecordingMatch.best(matches)
     }
 
-    private func searchChannelAudio(_ serviceTrack: GGMusicTrack, matches: @escaping (GGMusicTrack) -> Bool) -> Signal<ServiceAudio?, NoError> {
+    private func searchChannelAudio(_ serviceTrack: GGMusicTrack) -> Signal<ServiceAudio?, NoError> {
         let location: SearchMessagesLocation = .general(scope: .channels, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil)
         return self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
         |> map { result, _ -> ServiceAudio? in
-            return result.messages.lazy.compactMap { message -> ServiceAudio? in
+            let candidates = result.messages.compactMap { message -> (value: ServiceAudio, key: String, score: GGMusicRecordingMatch)? in
                 guard let file = GGMusicLibrary.musicFile(message) else { return nil }
                 let track = GGMusicTrack(message: message, file: file)
-                guard matches(track) else { return nil }
-                return ServiceAudio(track: track, playlist: nil, reference: .message(message: MessageReference(message), media: file))
-            }.first
+                guard let score = serviceTrack.recordingMatch(track) else { return nil }
+                let audio = ServiceAudio(track: track, playlist: nil, reference: .message(message: MessageReference(message), media: file))
+                return (audio, String(file.fileId.id), score)
+            }
+            return GGMusicRecordingMatch.best(candidates)
         }
         |> filter { $0 != nil }
         |> then(.single(nil))
@@ -230,12 +237,12 @@ final class GGMusicSession {
     func playServiceAudioFromChannels(_ serviceTrack: GGMusicTrack, timeoutSeconds: Double = 8,
                                       mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
         self.cancelServiceLookup()
-        guard mayStart(), let matches = serviceTrack.serviceMatch(requiringDuration: false) else { completion(false); return }
+        guard mayStart(), serviceTrack.canFindFullAudio else { completion(false); return }
         let id = UUID()
         self.serviceLookupId = id
-        let search = self.searchChannelAudio(serviceTrack, matches: matches)
+        let search = self.searchChannelAudio(serviceTrack)
         let lookup: Signal<ServiceAudio?, NoError>
-        if let saved = self.savedServiceMatch(matches) {
+        if let saved = self.savedServiceMatch(serviceTrack) {
             lookup = GGMusicLibrary.playbackReference(saved.track, context: self.context)
             |> then(.single(nil))
             |> take(1)
@@ -372,10 +379,14 @@ final class GGMusicSession {
         self.resolveOfflineBatch(search)
     }
 
-    private func channelOfflineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<GGMusicTrack?, NoError> {
-        guard let matches = track.serviceMatch(requiringDuration: true), let recording = track.recording else { return .single(nil) }
-        let saved = batch.channelTracks[recording]?.first(where: matches)
-        let search = self.searchChannelAudio(track, matches: matches)
+    private func channelOfflineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<ChannelRecording?, NoError> {
+        guard track.canFindFullAudio, let recording = track.recording else { return .single(nil) }
+        let candidates = (batch.channelTracks[recording] ?? []).compactMap { candidate -> (value: GGMusicTrack, key: String, score: GGMusicRecordingMatch)? in
+            guard let score = track.recordingMatch(candidate) else { return nil }
+            return (candidate, candidate.sourceKey, score)
+        }
+        let saved = GGMusicRecordingMatch.best(candidates)
+        let search = self.searchChannelAudio(track)
         let lookup: Signal<ServiceAudio?, NoError>
         if let saved {
             // Confirm the channel and its current copy-protection settings before binding.
@@ -391,20 +402,24 @@ final class GGMusicSession {
         let context = self.context
         return lookup
         |> take(1)
-        |> mapToSignal { audio -> Signal<GGMusicTrack?, NoError> in
+        |> mapToSignal { audio -> Signal<ChannelRecording?, NoError> in
             guard let audio, let bound = track.withChannelAudio(audio.track),
+                  let score = track.recordingMatch(audio.track),
                   case let .message(message, _) = audio.reference, let peer = message.peer else { return .single(nil) }
+            let result: ChannelRecording = (bound, score)
 
             // Global message search renders temporary peers. The downloader and the offline
             // player both need the channel in Postbox after the search window has gone away.
             return context.account.postbox.transaction { $0.getPeer(peer.id) as? TelegramChannel }
-            |> mapToSignal { cached -> Signal<GGMusicTrack?, NoError> in
+            |> mapToSignal { cached -> Signal<ChannelRecording?, NoError> in
                 if let cached, PeerReference(cached) == peer {
-                    return .single(GGMusicLibrary.peerIsProtected(cached) ? nil : bound)
+                    return .single(GGMusicLibrary.peerIsProtected(cached) ? nil : result)
                 }
                 return context.engine.peers.updatedRemotePeer(peer: peer)
-                |> map { peer -> GGMusicTrack? in GGMusicLibrary.peerIsProtected(peer._asPeer()) ? nil : bound }
-                |> `catch` { _ -> Signal<GGMusicTrack?, NoError> in .single(nil) }
+                |> map { peer -> ChannelRecording? in
+                    return GGMusicLibrary.peerIsProtected(peer._asPeer()) ? nil : result
+                }
+                |> `catch` { _ -> Signal<ChannelRecording?, NoError> in .single(nil) }
             }
         }
         |> timeout(8.0, queue: .mainQueue(), alternate: .single(nil))
@@ -415,23 +430,26 @@ final class GGMusicSession {
     private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<OfflineAudio?, NoError> {
         let directory = GGMusicLibrary.directory(self.context)
         let internetLookup = GGMusicInternetAudio.lookup(track)
-        let internet = internetLookup
-        |> mapToSignal { source -> Signal<GGMusicInternetAudio.Prepared?, NoError> in
+        func download(_ source: GGMusicInternetAudio.Source?) -> Signal<OfflineAudio?, NoError> {
             guard let source else { return .single(nil) }
             return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: track.duration)
+            |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         }
-        |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         switch batch.mode {
         case .channelOrInternet:
-            return self.channelOfflineSource(track, in: batch)
-            |> mapToSignal { channel in
-                if let channel { return .single(OfflineAudio(track: channel, prepared: nil)) }
-                return internet
+            return combineLatest(self.channelOfflineSource(track, in: batch), internetLookup)
+            |> mapToSignal { channel, internet -> Signal<OfflineAudio?, NoError> in
+                guard let channel else { return download(internet) }
+                guard let internet, let score = internet.match else { return .single(OfflineAudio(track: channel.track, prepared: nil)) }
+                if !score.sameISRC, !channel.score.sameISRC, abs(score.durationDifference - channel.score.durationDifference) < 1 {
+                    return .single(nil)
+                }
+                if score < channel.score { return download(internet) }
+                return .single(OfflineAudio(track: channel.track, prepared: nil))
             }
-        case .internet:
-            return internet
         case let .direct(source):
-            return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: nil)
+            return GGMusicInternetAudio.download(source, for: track, directory: directory,
+                                                expectedDuration: track.duration > 0 ? track.duration : nil)
             |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         }
     }

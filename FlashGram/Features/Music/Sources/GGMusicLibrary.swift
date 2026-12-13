@@ -16,7 +16,12 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
                 return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
                     .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
             }
-            self.title = searchKey(title)
+            // These labels describe the upload. Musical qualifiers such as
+            // live, instrumental, remix and slowed remain part of the title.
+            let audioLabels = [" (official audio)", " [official audio]", " - official audio"]
+            let bareTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = audioLabels.first { bareTitle.lowercased().hasSuffix($0) }
+            self.title = searchKey(label.map { String(bareTitle.dropLast($0.count)) } ?? bareTitle)
             self.performer = searchKey(performer)
             guard !self.title.isEmpty, !self.performer.isEmpty else { return nil }
         }
@@ -43,6 +48,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     let title: String
     let performer: String
     let duration: Int
+    let isrc: String?
     let peerId: Int64?
     let namespace: Int32?
     let messageId: Int32?
@@ -59,7 +65,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     func removingInternetDownload() -> GGMusicTrack? {
         guard self.localAudio?.downloadedFromInternet == true, let catalogURL else { return nil }
         return GGMusicTrack(url: catalogURL, title: self.title, performer: self.performer,
-                            duration: self.duration, artworkURL: self.artworkURL, id: self.id)
+                            duration: self.duration, artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
     }
 
     var message: MessageId? {
@@ -93,6 +99,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.title = String(title.prefix(512))
         self.performer = String(performer.prefix(512))
         self.duration = duration
+        self.isrc = nil
         self.peerId = message.id.peerId.toInt64()
         self.namespace = message.id.namespace
         self.messageId = message.id.id
@@ -113,20 +120,17 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     var canFindFullAudio: Bool { return self.hasServiceAudioMetadata && self.duration > 0 }
     var recording: Recording? { return Recording(title: self.title, performer: self.performer) }
 
-    func serviceMatch(requiringDuration: Bool) -> ((GGMusicTrack) -> Bool)? {
-        guard self.hasServiceAudioMetadata, !requiringDuration || self.duration > 0,
-              let recording = self.recording else { return nil }
-        let duration = self.duration
-        return { candidate in
-            guard candidate.externalURL == nil, candidate.recording == recording else { return false }
-            if candidate.duration <= 0 || duration <= 0 { return !requiringDuration }
-            return abs(candidate.duration - duration) <= 8
-        }
+    func recordingMatch(_ candidate: GGMusicTrack) -> GGMusicRecordingMatch? {
+        // A linked local copy can inherit the playlist's ISRC. Its inherited
+        // metadata is not independent evidence about the downloaded bytes.
+        let candidateCode = candidate.catalogURL == nil ? candidate.isrc : nil
+        return GGMusicRecordingMatch.score(reference: self, recording: candidate.recording,
+                                           duration: Double(candidate.duration), isrc: candidateCode)
     }
 
     func withChannelAudio(_ source: GGMusicTrack) -> GGMusicTrack? {
         guard let externalURL, source.canDownload, source.message != nil, source.fileData != nil,
-              self.serviceMatch(requiringDuration: true)?(source) == true else { return nil }
+              self.recordingMatch(source) != nil else { return nil }
         return GGMusicTrack(catalogTrack: self, url: externalURL, source: source)
     }
 
@@ -135,6 +139,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.title = catalogTrack.title
         self.performer = catalogTrack.performer
         self.duration = source.duration
+        self.isrc = catalogTrack.isrc ?? source.isrc
         self.peerId = source.peerId
         self.namespace = source.namespace
         self.messageId = source.messageId
@@ -145,13 +150,15 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.localAudio = nil
     }
 
-    init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil, id: String = UUID().uuidString) {
+    init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil,
+         id: String = UUID().uuidString, isrc: String? = nil) {
         let link = GGMusicServiceLink(url)
         let original = link?.original.absoluteString ?? url
         self.id = id
         self.title = title.map { String($0.prefix(512)) } ?? original
         self.performer = performer.map { String($0.prefix(512)) } ?? link?.service.rawValue ?? ""
         self.duration = duration
+        self.isrc = GGMusicRecordingMatch.normalizeISRC(isrc)
         self.peerId = nil
         self.namespace = nil
         self.messageId = nil
@@ -162,12 +169,13 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.localAudio = nil
     }
 
-    init(localAudio: LocalAudio, duration: Int, catalogTrack: GGMusicTrack? = nil) {
+    init(localAudio: LocalAudio, duration: Int, catalogTrack: GGMusicTrack? = nil, isrc: String? = nil) {
         self.id = catalogTrack?.id ?? UUID().uuidString
         self.title = catalogTrack.flatMap { $0.title == $0.externalURL ? nil : $0.title }
             ?? String(URL(fileURLWithPath: localAudio.name).deletingPathExtension().lastPathComponent.prefix(512))
         self.performer = catalogTrack.flatMap { $0.catalogURL != nil || $0.hasServiceAudioMetadata ? $0.performer : nil } ?? ""
         self.duration = duration
+        self.isrc = catalogTrack?.isrc ?? GGMusicRecordingMatch.normalizeISRC(isrc)
         self.peerId = nil
         self.namespace = nil
         self.messageId = nil
@@ -201,9 +209,10 @@ enum GGMusicLibrary {
                 guard UUID(uuidString: track.id) != nil, trackIds.insert(track.id).inserted,
                       track.title.count <= 4096, track.performer.count <= 512,
                       track.duration >= 0, track.duration <= 604800,
+                      track.isrc == GGMusicRecordingMatch.normalizeISRC(track.isrc),
                       (track.fileData?.count ?? 0) <= 256 * 1024 else { return false }
                 bytes += (track.fileData?.count ?? 0) + track.title.utf8.count + track.performer.utf8.count
-                bytes += track.catalogURL?.utf8.count ?? 0
+                bytes += (track.catalogURL?.utf8.count ?? 0) + (track.isrc?.utf8.count ?? 0)
                 guard bytes <= maximumMetadataBytes, trackIds.count <= maximumTracks else { return false }
                 if let url = track.catalogURL {
                     guard track.externalURL == nil, GGMusicServiceLink(url) != nil else { return false }

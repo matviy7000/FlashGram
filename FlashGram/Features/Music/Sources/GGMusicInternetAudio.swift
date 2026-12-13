@@ -11,6 +11,9 @@ enum GGMusicInternetAudio {
         let fileExtension: String
         let filename: String
         let allowsURL: (URL) -> Bool
+        var duration: Int? = nil
+        var isrc: String? = nil
+        var match: GGMusicRecordingMatch? = nil
     }
 
     /// Until the library accepts the track, the temporary offline copy belongs to
@@ -49,6 +52,7 @@ enum GGMusicInternetAudio {
         let title: String?
         let user: Account?
         let duration: Int?
+        let isrc: String?
         let isDownloadable: Bool?
         let isDownloadGated: Bool?
         let isUnlisted: Bool?
@@ -75,61 +79,81 @@ enum GGMusicInternetAudio {
     }
 
     static func source(from data: Data, matching catalog: GGMusicTrack) -> Source? {
+        return self.bestSource(in: self.tracks(from: data), matching: catalog)
+    }
+
+    private static func tracks(from data: Data) -> [Track] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard catalog.canFindFullAudio, let recording = catalog.recording,
-              let result = try? decoder.decode(SearchResult.self, from: data) else { return nil }
-        for track in result.data {
+        return (try? decoder.decode(SearchResult.self, from: data))?.data ?? []
+    }
+
+    private static func bestSource(in tracks: [Track], matching catalog: GGMusicTrack) -> Source? {
+        guard catalog.canFindFullAudio else { return nil }
+        let matches = tracks.compactMap { track -> (value: Source, key: String, score: GGMusicRecordingMatch)? in
             guard track.isDownloadable == true, track.access?.download == true,
                   track.isDownloadGated != true, track.isUnlisted != true,
                   let id = track.id, !id.isEmpty, id.utf8.count <= 32,
                   id.utf8.allSatisfy({ (48 ... 57).contains($0) || (65 ... 90).contains($0) || (97 ... 122).contains($0) }),
                   let title = track.title, let artist = track.user?.name, let duration = track.duration,
-                  duration > 0, duration <= 604_800,
-                  abs(duration - catalog.duration) <= 8,
-                  GGMusicTrack.Recording(title: title, performer: artist) == recording,
+                  let score = GGMusicRecordingMatch.score(reference: catalog, recording: .init(title: title, performer: artist),
+                                                          duration: Double(duration), isrc: track.isrc),
                   let link = track.download, let media = URL(string: link.url),
                   let node = self.host(media), media.path.hasPrefix("/tracks/cidstream/"),
                   !media.lastPathComponent.isEmpty,
-                  let url = URL(string: "https://\(self.apiHost)/v1/tracks/\(id)/download") else { continue }
+                  let url = URL(string: "https://\(self.apiHost)/v1/tracks/\(id)/download") else { return nil }
             let mirrors = (link.mirrors ?? []).prefix(12).compactMap { URL(string: $0).flatMap(self.host) }
             let nodes = Set(mirrors + [node])
             let path = media.path
             let ext = (track.origFilename as NSString?)?.pathExtension.lowercased() ?? ""
             let fileExtension = track.isOriginalAvailable == true && self.audioExtensions.contains(ext) ? ext : "mp3"
-            return Source(url: url, fileExtension: fileExtension, filename: "\(title).\(fileExtension)", allowsURL: { redirected in
+            let source = Source(url: url, fileExtension: fileExtension, filename: "\(title).\(fileExtension)", allowsURL: { redirected in
                 guard let host = self.host(redirected) else { return false }
                 return (host == self.apiHost && redirected.path == url.path)
                     || (nodes.contains(host) && redirected.path == path)
-            })
+            }, duration: duration, isrc: GGMusicRecordingMatch.normalizeISRC(track.isrc), match: score)
+            return (source, id, score)
         }
-        return nil
+        return GGMusicRecordingMatch.best(matches)
     }
 
     static func lookup(_ track: GGMusicTrack) -> Signal<Source?, NoError> {
         guard track.canFindFullAudio else { return .single(nil) }
-        func search(_ query: String) -> Signal<Source?, GGNetworkError> {
+        func request(path: String, query: [URLQueryItem]) -> Signal<[Track], NoError> {
             var url = URLComponents()
             url.scheme = "https"
             url.host = self.apiHost
-            url.path = "/v1/tracks/search"
-            url.queryItems = [
+            url.path = path
+            url.queryItems = query + [URLQueryItem(name: "app_name", value: "FlashGram")]
+            guard let destination = url.url else { return .single([]) }
+            return GGNetwork.shared.fetch(GGNetworkRequest(url: destination, maxBytes: 512 * 1_024, allowedHosts: [self.apiHost]))
+            |> map { $0.data.map(self.tracks(from:)) ?? [] }
+            |> `catch` { _ -> Signal<[Track], NoError> in .single([]) }
+            |> timeout(6, queue: .mainQueue(), alternate: .single([]))
+            |> then(.single([]))
+            |> take(1)
+        }
+        func search(_ query: String) -> Signal<[Track], NoError> {
+            return request(path: "/v1/tracks/search", query: [
                 URLQueryItem(name: "query", value: String(query.prefix(220))),
                 URLQueryItem(name: "downloadable", value: "true"),
                 URLQueryItem(name: "limit", value: "20"),
-                URLQueryItem(name: "app_name", value: "FlashGram"),
-            ]
-            guard let destination = url.url else { return .fail(.network) }
-            return GGNetwork.shared.fetch(GGNetworkRequest(url: destination, maxBytes: 512 * 1_024, allowedHosts: [self.apiHost]))
-            |> map { $0.data.flatMap { self.source(from: $0, matching: track) } }
+            ])
         }
-        return search(track.title + " " + track.performer)
-        |> mapToSignal { source -> Signal<Source?, GGNetworkError> in
-            if let source { return .single(source) }
-            return search(track.title)
+        let exact: Signal<[Track], NoError>
+        if let isrc = track.isrc {
+            exact = request(path: "/v1/tracks", query: [URLQueryItem(name: "isrc", value: isrc)])
+        } else {
+            exact = .single([])
         }
-        |> `catch` { _ -> Signal<Source?, NoError> in .single(nil) }
-        |> timeout(12, queue: .mainQueue(), alternate: .single(nil))
+        return exact
+        |> mapToSignal { candidates -> Signal<Source?, NoError> in
+            if let code = track.isrc, let source = self.bestSource(in: candidates.filter({ GGMusicRecordingMatch.normalizeISRC($0.isrc) == code }), matching: track) {
+                return .single(source)
+            }
+            return combineLatest(search(track.title + " " + track.performer), search(track.title))
+            |> map { self.bestSource(in: candidates + $0.0 + $0.1, matching: track) }
+        }
         |> then(.single(nil))
         |> take(1)
     }
@@ -152,8 +176,8 @@ enum GGMusicInternetAudio {
                         return
                     }
                     let imported = try? await GGMusicLocalImport.prepare(audioFile, directory: directory, lease: lease,
-                                                                         catalogTrack: track, expectedDuration: expectedDuration,
-                                                                         internetFilename: source.filename)
+                                                                         catalogTrack: track, expectedDuration: expectedDuration ?? source.duration,
+                                                                         internetFilename: source.filename, expectedISRC: source.isrc)
                     let prepared = imported.map { Prepared(track: $0, directory: directory) }
                     if lease.isActive { subscriber.putNext(prepared) }
                     subscriber.putCompletion()
