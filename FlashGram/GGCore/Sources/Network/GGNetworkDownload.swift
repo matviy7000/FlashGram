@@ -5,7 +5,7 @@ import SwiftSignalKit
 
 public enum GGNetworkDownloadEvent {
     case progress(Int64)
-    /// Owned staging whose EXACT byte count and SHA-256 have both been verified.
+    /// Owned staging verified against its byte count and digest before handoff.
     case complete(GGVerifiedDownloadFile)
 }
 
@@ -14,15 +14,26 @@ extension GGNetwork {
     /// Retain the completed file for asynchronous install. Disposal deletes incomplete files;
     /// a completed file not consumed by its caller is discarded automatically.
     public func download(url: URL, to path: URL, expectedBytes: Int64, sha256: String) -> Signal<GGNetworkDownloadEvent, GGNetworkError> {
+        guard GGFileIntegrity.isSHA256(sha256) else { return .fail(.network) }
+        return self.download(url: url, to: path, maxBytes: expectedBytes, sha256: sha256.lowercased(), allowsURL: { _ in true })
+    }
+
+    /// Streams an HTTPS file whose publisher does not supply a checksum. The caller
+    /// must validate the content before using it. The URL policy applies to redirects too.
+    public func downloadFile(url: URL, to path: URL, maxBytes: Int64, allowsURL: @escaping (URL) -> Bool) -> Signal<GGNetworkDownloadEvent, GGNetworkError> {
+        return self.download(url: url, to: path, maxBytes: maxBytes, sha256: nil, allowsURL: allowsURL)
+    }
+
+    private func download(url: URL, to path: URL, maxBytes: Int64, sha256: String?, allowsURL: @escaping (URL) -> Bool) -> Signal<GGNetworkDownloadEvent, GGNetworkError> {
         return Signal { [self] subscriber in
             let proxy = self.proxyProvider?()
-            guard url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil,
-                path.isFileURL, expectedBytes > 0, GGFileIntegrity.isSHA256(sha256),
+            guard GGNetworkDownloadOperation.isHTTPS(url), allowsURL(url), path.isFileURL, maxBytes > 0,
                 proxy != nil || (self.isDirectConnectionAllowedProvider?() ?? true) else {
                 subscriber.putError(.network)
                 return EmptyDisposable
             }
-            let operation = GGNetworkDownloadOperation(url: url, path: path, expectedBytes: expectedBytes, sha256: sha256.lowercased(), proxy: proxy, policyAllows: { [weak self] in
+            let operation = GGNetworkDownloadOperation(url: url, path: path, expectedBytes: maxBytes, sha256: sha256,
+                proxy: proxy, allowsURL: allowsURL, policyAllows: { [weak self] in
                 guard let self else { return false }
                 // Do not follow a redirect over a connection policy that has since changed.
                 return self.proxyProvider?() == proxy && (proxy != nil || (self.isDirectConnectionAllowedProvider?() ?? true))
@@ -42,9 +53,10 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
     private let completionGate = GGDownloadCompletionGate()
     private let url: URL
     private let path: URL
-    private let expectedBytes: Int64
-    private let sha256: String
+    private let maximumBytes: Int64
+    private let sha256: String?
     private let proxy: GGProxy?
+    private let allowsURL: (URL) -> Bool
     private let policyAllows: () -> Bool
     private let event: (GGNetworkDownloadEvent) -> Void
     private let completion: (GGNetworkError?) -> Void
@@ -55,20 +67,26 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
     private var fileIdentity: GGFileIdentity?
     private var finished = false
     private var acceptedResponse = false
+    private var responseLength: Int64 = -1
     private var received: Int64 = 0
     private var lastReported: Int64 = -1
     private var hasher = SHA256()
 
-    init(url: URL, path: URL, expectedBytes: Int64, sha256: String, proxy: GGProxy?, configuration: URLSessionConfiguration? = nil, policyAllows: @escaping () -> Bool, event: @escaping (GGNetworkDownloadEvent) -> Void, completion: @escaping (GGNetworkError?) -> Void) {
+    init(url: URL, path: URL, expectedBytes: Int64, sha256: String?, proxy: GGProxy?, configuration: URLSessionConfiguration? = nil, allowsURL: @escaping (URL) -> Bool = { _ in true }, policyAllows: @escaping () -> Bool, event: @escaping (GGNetworkDownloadEvent) -> Void, completion: @escaping (GGNetworkError?) -> Void) {
         self.url = url
         self.path = path
-        self.expectedBytes = expectedBytes
+        self.maximumBytes = expectedBytes
         self.sha256 = sha256
         self.proxy = proxy
+        self.allowsURL = allowsURL
         self.policyAllows = policyAllows
         self.event = event
         self.completion = completion
         self.configuration = configuration
+    }
+
+    static func isHTTPS(_ url: URL) -> Bool {
+        return url.scheme?.lowercased() == "https" && url.host != nil && url.user == nil && url.password == nil
     }
 
     func start() {
@@ -145,11 +163,14 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
             self.finish(.http(response.statusCode))
             return
         }
-        guard response.expectedContentLength < 0 || response.expectedContentLength == self.expectedBytes else {
+        let length = response.expectedContentLength
+        guard length <= self.maximumBytes,
+              length < 0 || self.sha256 == nil || length == self.maximumBytes else {
             completionHandler(.cancel)
-            self.finish(response.expectedContentLength > self.expectedBytes ? .tooLarge : .badSignature)
+            self.finish(length > self.maximumBytes ? .tooLarge : .badSignature)
             return
         }
+        self.responseLength = length
         self.acceptedResponse = true
         completionHandler(.allow)
     }
@@ -158,12 +179,13 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
         guard !self.finished, self.acceptedResponse, let handle = self.handle else { return }
         guard !self.completionGate.isCancelled else { self.finish(.cancelled, notify: false); return }
         guard self.policyAllows() else { self.finish(.network); return }
-        guard Int64(data.count) <= self.expectedBytes - self.received else { self.finish(.tooLarge); return }
+        guard Int64(data.count) <= self.maximumBytes - self.received else { self.finish(.tooLarge); return }
         do {
             try handle.write(contentsOf: data)
             self.hasher.update(data: data)
             self.received += Int64(data.count)
-            if self.lastReported < 0 || self.received - self.lastReported >= 1024 * 1024 || self.received == self.expectedBytes {
+            if self.lastReported < 0 || self.received - self.lastReported >= 1024 * 1024
+                || self.received == self.responseLength || self.received == self.maximumBytes {
                 self.lastReported = self.received
                 if !self.completionGate.isCancelled { self.event(.progress(self.received)) }
             }
@@ -173,7 +195,8 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard !self.finished, !self.completionGate.isCancelled, self.policyAllows(), let url = request.url, url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil else {
+        guard !self.finished, !self.completionGate.isCancelled, self.policyAllows(), let url = request.url,
+              Self.isHTTPS(url), self.allowsURL(url) else {
             completionHandler(nil)
             self.finish(.network)
             return
@@ -192,7 +215,9 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
             return
         }
         let digest = self.hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        guard self.acceptedResponse, self.received == self.expectedBytes, digest == self.sha256 else {
+        guard self.acceptedResponse, self.received > 0,
+              self.responseLength < 0 || self.received == self.responseLength,
+              self.sha256.map({ digest == $0 && self.received == self.maximumBytes }) ?? true else {
             self.finish(.badSignature)
             return
         }
@@ -200,7 +225,7 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
         do {
             guard let handle = self.handle else { self.finish(.network); return }
             try handle.synchronize()
-            guard GGFileIntegrity.verify(self.path, handle: handle, expectedBytes: self.expectedBytes, sha256: self.sha256, isCancelled: { self.completionGate.isCancelled || !self.policyAllows() }) else {
+            guard GGFileIntegrity.verify(self.path, handle: handle, expectedBytes: self.received, sha256: digest, isCancelled: { self.completionGate.isCancelled || !self.policyAllows() }) else {
                 self.finish(.badSignature)
                 return
             }
@@ -208,7 +233,7 @@ final class GGNetworkDownloadOperation: NSObject, URLSessionDataDelegate, @unche
             guard let identity = self.fileIdentity else { self.finish(.network); return }
             let retainedFd = dup(handle.fileDescriptor)
             guard retainedFd >= 0 else { self.finish(.network); return }
-            completedFile = GGVerifiedDownloadFile(path: self.path, handle: FileHandle(fileDescriptor: retainedFd, closeOnDealloc: true), identity: identity, expectedBytes: self.expectedBytes, sha256: self.sha256, policyAllows: self.policyAllows)
+            completedFile = GGVerifiedDownloadFile(path: self.path, handle: FileHandle(fileDescriptor: retainedFd, closeOnDealloc: true), identity: identity, expectedBytes: self.received, sha256: digest, policyAllows: self.policyAllows)
             try handle.close()
             self.handle = nil
         } catch {

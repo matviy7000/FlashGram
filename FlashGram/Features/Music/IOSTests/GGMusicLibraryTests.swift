@@ -70,6 +70,46 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         }
     }
 
+    func testAudiusMatchRequiresFullRecordingAndPublicDownloadPermission() throws {
+        let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                   title: "Fíxture Song", performer: "Fixture Artist", duration: 200)
+        let matching: [String: Any] = [
+            "id": "D7KyD", "title": "Fixture song", "user": ["name": "FIXTURE ARTIST"], "duration": 202,
+            "is_downloadable": true, "is_download_gated": false, "access": ["download": true],
+            "is_original_available": true, "orig_filename": "song.flac",
+            "download": ["url": "https://audio.example/tracks/cidstream/fixture", "mirrors": ["https://mirror.example"]],
+        ]
+        func find(_ rows: [[String: Any]]) throws -> GGMusicInternetAudio.Source? {
+            let data = try JSONSerialization.data(withJSONObject: ["data": rows])
+            return GGMusicInternetAudio.source(from: data, matching: catalog)
+        }
+        let preview = matching.merging(["duration": 30], uniquingKeysWith: { _, chosen in chosen })
+        let gated = matching.merging(["is_download_gated": true], uniquingKeysWith: { _, chosen in chosen })
+        let denied = matching.merging(["access": ["download": false]], uniquingKeysWith: { _, chosen in chosen })
+        XCTAssertNil(try find([preview, gated, denied]))
+        let source = try XCTUnwrap(find([preview, gated, denied, matching]))
+        XCTAssertEqual(source.url.absoluteString, "https://api.audius.co/v1/tracks/D7KyD/download")
+        XCTAssertEqual(source.fileExtension, "flac")
+        XCTAssertTrue(source.allowsURL(try XCTUnwrap(URL(string: "https://mirror.example/tracks/cidstream/fixture?filename=song"))))
+        XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://mirror.example/tracks/cidstream/different"))))
+        XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://unrelated.example/tracks/cidstream/fixture"))))
+    }
+
+    func testInternetAudioCanBeRemovedWithoutLosingCatalogEntry() throws {
+        let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                   title: "Song", performer: "Artist", duration: 60)
+        let source = try XCTUnwrap(GGMusicInternetAudio.directSource("https://files.example/song.MP3?download=1"))
+        XCTAssertEqual(source.fileExtension, "mp3")
+        XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://other.example/song.mp3"))))
+        XCTAssertNil(GGMusicInternetAudio.directSource("https://files.example/song.m3u8"))
+        XCTAssertNil(GGMusicInternetAudio.directSource("http://files.example/song.mp3"))
+        let audio = GGMusicTrack.LocalAudio(bytes: 10, name: "song.mp3", mimeType: "audio/mpeg",
+                                           resourceId: 10, downloadedFromInternet: true)
+        let downloaded = GGMusicTrack(localAudio: audio, duration: 60, catalogTrack: catalog)
+        XCTAssertTrue(GGMusicLibrary.validate([GGMusicFixtures.playlist([downloaded])]))
+        XCTAssertEqual(downloaded.removingInternetDownload(), catalog)
+    }
+
     func testLibraryStoresMetadataWithoutPrivateMessageText() throws {
         try ggMusicOnMain {
             let file = GGMusicFixtures.file()

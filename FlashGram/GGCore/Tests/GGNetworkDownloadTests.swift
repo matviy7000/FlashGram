@@ -30,7 +30,8 @@ final class GGNetworkDownloadTests: XCTestCase {
         let task: URLSessionDataTask
         let url = URL(string: "https://download.invalid/model")!
 
-        init(expected: Data, hash: String? = nil, preexisting: Data? = nil, start: Bool = true) throws {
+        init(expected: Data, hash: String? = nil, preexisting: Data? = nil, start: Bool = true,
+             requireChecksum: Bool = true, allowsURL: @escaping (URL) -> Bool = { _ in true }) throws {
             self.directory = FileManager.default.temporaryDirectory.appendingPathComponent("GGNetworkDownloadTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
             self.path = self.directory.appendingPathComponent("download.partial")
@@ -41,7 +42,8 @@ final class GGNetworkDownloadTests: XCTestCase {
             self.task = self.session.dataTask(with: self.url) // Never resumed; only a delegate handle.
             let observations = self.observations
             let digest = hash ?? SHA256.hash(data: expected).map { String(format: "%02x", $0) }.joined()
-            self.operation = GGNetworkDownloadOperation(url: self.url, path: self.path, expectedBytes: Int64(expected.count), sha256: digest, proxy: nil, configuration: configuration, policyAllows: {
+            self.operation = GGNetworkDownloadOperation(url: self.url, path: self.path, expectedBytes: Int64(expected.count),
+                sha256: requireChecksum ? digest : nil, proxy: nil, configuration: configuration, allowsURL: allowsURL, policyAllows: {
                 observations.onPolicyCheck?()
                 return observations.policyAllows
             }, event: { event in
@@ -272,6 +274,43 @@ final class GGNetworkDownloadTests: XCTestCase {
             fixture.complete()
             fixture.assertFailure(error)
         }
+    }
+
+    func testBoundedDownloadCanInstallShorterBodyButRejectsTruncationAndOversize() throws {
+        let data = Data([1, 2, 3])
+        let limit = Data(repeating: 0, count: 8)
+        let complete = try Fixture(expected: limit, requireChecksum: false)
+        XCTAssertEqual(complete.response(), .allow)
+        complete.append(data)
+        complete.complete()
+        guard case let .complete(file)? = complete.observations.events.last else {
+            return XCTFail("Expected an owned staging file")
+        }
+        let installed = complete.directory.appendingPathComponent("audio.mp3")
+        XCTAssertTrue(file.install(to: installed))
+        XCTAssertEqual(try Data(contentsOf: installed), data)
+
+        let truncated = try Fixture(expected: limit, requireChecksum: false)
+        XCTAssertEqual(truncated.response(length: 5), .allow)
+        truncated.append(data)
+        truncated.complete()
+        truncated.assertFailure(.badSignature)
+
+        let oversized = try Fixture(expected: limit, requireChecksum: false)
+        XCTAssertEqual(oversized.response(), .allow)
+        oversized.append(Data(repeating: 0, count: 9))
+        oversized.assertFailure(.tooLarge)
+    }
+
+    func testBoundedDownloadRejectsRedirectOutsideMediaPolicy() throws {
+        let fixture = try Fixture(expected: Data([1, 2, 3]), requireChecksum: false, allowsURL: { $0.host == "download.invalid" })
+        let response = try XCTUnwrap(HTTPURLResponse(url: fixture.url, statusCode: 302, httpVersion: nil, headerFields: nil))
+        let request = URLRequest(url: try XCTUnwrap(URL(string: "https://unrelated.invalid/audio.mp3")))
+        fixture.operation.queue.sync {
+            fixture.operation.urlSession(fixture.session, task: fixture.task, willPerformHTTPRedirection: response,
+                                         newRequest: request, completionHandler: { XCTAssertNil($0) })
+        }
+        fixture.assertFailure(.network)
     }
 
     func testPolicyChangeDuringStreamingOrBeforeFinalizationRejectsFile() throws {

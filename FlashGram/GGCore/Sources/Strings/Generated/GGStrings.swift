@@ -9991,12 +9991,17 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.done")
         }
 
+        /// Download from audio link
+        public static var downloadAudioLink: Swift.String {
+            return GGLocalization.shared.string("music.downloadAudioLink")
+        }
+
         /// Selected: {count}. Known size: {size}; the actual size may be larger. Download these Telegram tracks for offline listening?
         public static func downloadConfirm(count: Swift.Int, size: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.downloadConfirm", [("count", Swift.String(count)), ("size", size)])
         }
 
-        /// FlashGram will look for full recordings in Telegram channels. Available tracks will download for offline listening. Selected: {count}.
+        /// FlashGram will look for full recordings in Telegram and for downloads enabled by artists on Audius. Audius receives the song title and artist. Selected: {cou...
         public static func downloadFullAudioConfirm(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.format("music.downloadFullAudioConfirm", [("count", Swift.String(count))])
         }
@@ -10056,6 +10061,11 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.importSelected", [("count", Swift.String(count))])
         }
 
+        /// Enter a direct HTTPS link to an audio file, such as MP3, M4A, FLAC or WAV.
+        public static var invalidAudioLink: Swift.String {
+            return GGLocalization.shared.string("music.invalidAudioLink")
+        }
+
         /// Enter an official HTTPS track, album or playlist link from Spotify, Apple Music, SoundCloud, YouTube Music or Deezer. Short redirect links are not supported.
         public static var invalidLink: Swift.String {
             return GGLocalization.shared.string("music.invalidLink")
@@ -10101,6 +10111,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.nativeAudioUnavailable")
         }
 
+        /// Could not load a full recording. You can attach an audio file or use a direct audio link.
+        public static var networkAudioUnavailable: Swift.String {
+            return GGLocalization.shared.string("music.networkAudioUnavailable")
+        }
+
         /// New playlist
         public static var newPlaylist: Swift.String {
             return GGLocalization.shared.string("music.newPlaylist")
@@ -10136,12 +10151,12 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.offlineLabel")
         }
 
-        /// Looking for full recordings · {done}/{total}
+        /// Finding and saving recordings · {done}/{total}
         public static func offlineSourceSearch(done: Swift.String, total: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.offlineSourceSearch", [("done", done), ("total", total)])
         }
 
-        /// Full audio unavailable for {count} tracks. Open a track’s menu to attach an audio file.
+        /// Full audio unavailable for {count} tracks. Open a track’s menu to attach an audio file or download from an audio link.
         public static func offlineSourcesUnavailable(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.format("music.offlineSourcesUnavailable", [("count", Swift.String(count))])
         }

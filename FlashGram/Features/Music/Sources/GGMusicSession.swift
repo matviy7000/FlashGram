@@ -11,21 +11,38 @@ import GGCore
 final class GGMusicSession {
     private typealias LibrarySnapshot = GGAccountSettingSnapshot<[GGMusicPlaylist]>
 
+    enum OfflineMode {
+        case channelOrInternet
+        case internet
+        case direct(GGMusicInternetAudio.Source)
+    }
+
+    private struct OfflineAudio {
+        let track: GGMusicTrack
+        let prepared: GGMusicInternetAudio.Prepared?
+    }
+
     private final class OfflineSearch {
         let tracks: [GGMusicTrack]
         let candidates: [GGMusicTrack]
         let expected: LibrarySnapshot
         let action: GGMusicLibraryAction<LibrarySnapshot>
+        let mode: OfflineMode
+        let completion: ((GGMusicTrack?) -> Void)?
         var channelTracks: [GGMusicTrack.Recording: [GGMusicTrack]] = [:]
         var scanned = 0
-        var resolved: [String: GGMusicTrack] = [:]
+        var resolved: [String: OfflineAudio] = [:]
         let request = MetaDisposable()
 
-        init(tracks: [GGMusicTrack], candidates: [GGMusicTrack], expected: LibrarySnapshot, action: GGMusicLibraryAction<LibrarySnapshot>) {
+        init(tracks: [GGMusicTrack], candidates: [GGMusicTrack], expected: LibrarySnapshot,
+             action: GGMusicLibraryAction<LibrarySnapshot>, mode: OfflineMode, completion: ((GGMusicTrack?) -> Void)?) {
             self.tracks = tracks
             self.candidates = candidates
             self.expected = expected
             self.action = action
+            self.mode = mode
+            self.completion = completion
+            guard case .channelOrInternet = mode else { return }
             for playlist in expected.value {
                 for track in playlist.tracks where track.canDownload && track.duration > 0 {
                     if let recording = track.recording {
@@ -89,7 +106,12 @@ final class GGMusicSession {
             // A synchronous playback observer may have saved another snapshot already.
             guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
             self.downloads.updateTracks(playlists.flatMap(\.tracks))
-            self.changed(rows: true)
+            guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
+            if let search = self.offlineSearch, search.expected != snapshot {
+                self.cancelDownloads()
+            } else {
+                self.changed(rows: true)
+            }
         }))
         self.disposables.add((self.downloads.state |> deliverOnMainQueue).start(next: { [weak self] state in
             guard let self else { return }
@@ -326,27 +348,31 @@ final class GGMusicSession {
         return action.continuationAfterNavigation(if: GGMusicLibrary.playlists.snapshot(for: self.context.account.id.gg))
     }
 
-    func startDownloads(_ tracks: [GGMusicTrack], action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
+    func startDownloads(_ tracks: [GGMusicTrack], action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>,
+                        mode: OfflineMode = .channelOrInternet, completion: ((GGMusicTrack?) -> Void)? = nil) {
         let account = self.context.account.id.gg
         let expected = GGMusicLibrary.playlists.snapshot(for: account)
-        guard !self.isDownloading, action.isCurrent(if: expected) else { return }
+        guard !self.isDownloading, action.isCurrent(if: expected) else { completion?(nil); return }
         let saved = Dictionary(uniqueKeysWithValues: expected.value.flatMap(\.tracks).map { ($0.id, $0) })
         let tracks = tracks.filter { saved[$0.id] == $0 }
-        let candidates = tracks.filter(\.canFindFullAudio)
+        let candidates: [GGMusicTrack]
+        if case .direct = mode { candidates = Array(tracks.filter { $0.serviceURL != nil }.prefix(1)) }
+        else { candidates = tracks.filter(\.canFindFullAudio) }
         self.unavailableOfflineTracks = 0
         self.downloadRequestID = UUID()
         if candidates.isEmpty {
             self.downloads.start(tracks, isAuthorized: { [weak self] in self?.isCurrent(action) == true })
+            completion?(nil)
             return
         }
-        let search = OfflineSearch(tracks: tracks, candidates: candidates, expected: expected, action: action)
+        let search = OfflineSearch(tracks: tracks, candidates: candidates, expected: expected, action: action, mode: mode, completion: completion)
         self.downloadState = GGMusicDownloadState()
         self.offlineSearch = search
         self.changed(rows: true)
         self.resolveOfflineBatch(search)
     }
 
-    private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<GGMusicTrack?, NoError> {
+    private func channelOfflineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<GGMusicTrack?, NoError> {
         guard let matches = track.serviceMatch(requiringDuration: true), let recording = track.recording else { return .single(nil) }
         let saved = batch.channelTracks[recording]?.first(where: matches)
         let search = self.searchChannelAudio(track, matches: matches)
@@ -386,6 +412,30 @@ final class GGMusicSession {
         |> take(1)
     }
 
+    private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<OfflineAudio?, NoError> {
+        let directory = GGMusicLibrary.directory(self.context)
+        let internetLookup = GGMusicInternetAudio.lookup(track)
+        let internet = internetLookup
+        |> mapToSignal { source -> Signal<GGMusicInternetAudio.Prepared?, NoError> in
+            guard let source else { return .single(nil) }
+            return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: track.duration)
+        }
+        |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
+        switch batch.mode {
+        case .channelOrInternet:
+            return self.channelOfflineSource(track, in: batch)
+            |> mapToSignal { channel in
+                if let channel { return .single(OfflineAudio(track: channel, prepared: nil)) }
+                return internet
+            }
+        case .internet:
+            return internet
+        case let .direct(source):
+            return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: nil)
+            |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
+        }
+    }
+
     private func resolveOfflineBatch(_ search: OfflineSearch) {
         guard self.offlineSearch === search else { return }
         guard self.isCurrent(search.action) else { self.cancelDownloads(); return }
@@ -397,7 +447,7 @@ final class GGMusicSession {
         |> take(1)
         |> deliverOnMainQueue).start(next: { [weak self, weak search] results in
             guard let self, let search, self.offlineSearch === search else { return }
-            for case let track? in results { search.resolved[track.id] = track }
+            for case let audio? in results { search.resolved[audio.track.id] = audio }
             search.scanned += results.count
             self.changed(rows: true)
             // A cached result may arrive synchronously, including during disposable installation.
@@ -418,24 +468,32 @@ final class GGMusicSession {
         if !resolved.isEmpty {
             let values = accepted.value.map { playlist -> GGMusicPlaylist in
                 var playlist = playlist
-                playlist.tracks = playlist.tracks.map { resolved[$0.id] ?? $0 }
+                playlist.tracks = playlist.tracks.map { resolved[$0.id]?.track ?? $0 }
                 return playlist
             }
             if let snapshot = setting.set(values, matching: accepted) {
                 accepted = snapshot
+                let current = setting.snapshot(for: account)
+                for track in current.value.flatMap(\.tracks) {
+                    if let audio = resolved[track.id], audio.track == track { audio.prepared?.adopt() }
+                }
             } else {
                 resolved.removeAll()
             }
         }
         guard self.downloadRequestID == id else { return }
-        guard setting.snapshot(for: account) == accepted else { self.changed(rows: true); return }
+        guard setting.snapshot(for: account) == accepted else { self.changed(rows: true); search.completion?(nil); return }
         let authorization = accepted
         self.unavailableOfflineTracks = search.candidates.count - resolved.count
-        let tracks = search.tracks.compactMap { resolved[$0.id] ?? ($0.canDownload ? $0 : nil) }
-        self.downloads.start(tracks, isAuthorized: { [weak self] in
-            self?.downloadRequestID == id && setting.snapshot(for: account) == authorization
-        })
+        let tracks = search.tracks.map { resolved[$0.id]?.track ?? $0 }
+        if case .channelOrInternet = search.mode {
+            self.downloads.start(tracks, isAuthorized: { [weak self] in
+                self?.downloadRequestID == id && setting.snapshot(for: account) == authorization
+            })
+        }
         self.changed(rows: true)
+        guard self.downloadRequestID == id, setting.snapshot(for: account) == authorization else { return }
+        search.completion?(search.candidates.first.flatMap { resolved[$0.id]?.track })
     }
 
     func cancelDownloads() {
@@ -449,8 +507,10 @@ final class GGMusicSession {
     }
 
     func removeOffline(_ tracks: [GGMusicTrack]) {
-        let saved = self.playlists.flatMap(\.tracks)
-        let tracks = tracks.filter { saved.contains($0) && $0.canDownload }
+        let setting = GGMusicLibrary.playlists
+        let expected = setting.snapshot(for: self.context.account.id.gg)
+        let saved = expected.value.flatMap(\.tracks)
+        let tracks = tracks.filter { saved.contains($0) && ($0.canDownload || $0.localAudio?.downloadedFromInternet == true) }
         guard !tracks.isEmpty else { return }
         let action = self.libraryAction()
         guard self.consume(action) else { return }
@@ -459,7 +519,20 @@ final class GGMusicSession {
             guard self.generation == token else { return }
         }
         guard self.isCurrent(action) else { return }
-        self.downloads.removeOffline(tracks, completion: { [weak self] in self?.changed(rows: true) })
+        if tracks.contains(where: \.canDownload) {
+            self.downloads.removeOffline(tracks, completion: { [weak self] in self?.changed(rows: true) })
+        }
+        let restored = Dictionary(uniqueKeysWithValues: tracks.compactMap { track in
+            track.removingInternetDownload().map { (track.id, $0) }
+        })
+        if !restored.isEmpty, self.isCurrent(action) {
+            let values = expected.value.map { playlist -> GGMusicPlaylist in
+                var playlist = playlist
+                playlist.tracks = playlist.tracks.map { restored[$0.id] ?? $0 }
+                return playlist
+            }
+            let _ = setting.set(values, matching: expected)
+        }
         self.changed()
     }
 

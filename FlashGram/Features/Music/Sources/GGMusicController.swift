@@ -45,8 +45,8 @@ private final class GGMusicScreenNode: ASDisplayNode {
     }
 }
 
-/// UIKit is hosted in Telegram's navigation/layout machinery. Lists never start downloads;
-/// every download path ends in a separate confirmation for the explicitly selected tracks.
+/// UIKit is hosted in Telegram's navigation/layout machinery. Only actions on
+/// explicitly selected tracks can start an audio fetch.
 class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private static let searchHeight: CGFloat = 52
     let session: GGMusicSession
@@ -1399,6 +1399,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     private let id: String
     private var pendingFileImport: (action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>, catalogTrack: GGMusicTrack?)?
     private var fileImportLease: GGMusicFileLease?
+    private var playbackRequest = UUID()
     private var selecting = false
     private var selected = Set<String>()
     private var playlist: GGMusicPlaylist? { return self.session.playlists.first(where: { $0.id == self.id }) }
@@ -1438,6 +1439,11 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         self.navigationItem.rightBarButtonItems?.last?.accessibilityLabel = GGStrings.Music.downloadSelected
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.playbackRequest = UUID()
+    }
+
     fileprivate override func makeSections() -> [GGMusicSection] {
         guard let playlist = self.playlist else { return [GGMusicSection(title: "", footer: GGStrings.Music.unavailable, rows: [])] }
         self.selected.formIntersection(Set(playlist.tracks.map(\.id)))
@@ -1445,7 +1451,8 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         var actions: [GGMusicRow] = []
         if self.selecting {
             let hasOfflineSelection = playlist.tracks.contains {
-                self.selected.contains($0.id) && $0.canDownload && GGMusicLibrary.isOffline($0, context: self.session.context)
+                self.selected.contains($0.id) && ($0.canDownload || $0.localAudio?.downloadedFromInternet == true)
+                    && GGMusicLibrary.isOffline($0, context: self.session.context)
             }
             actions += [.action("select", GGStrings.Music.done, true), .action("all", GGStrings.Music.selectAll, !tracks.isEmpty), .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty), .action("download", GGStrings.Music.downloadSelected, self.canDownload(playlist)), .action("offline", GGStrings.Music.removeOffline, hasOfflineSelection), .action("remove", GGStrings.Music.removeSelected, !self.selected.isEmpty)]
         } else if self.query.isEmpty {
@@ -1486,8 +1493,30 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             let tracks = native.isEmpty ? playlist.tracks : native
             let track = action == "shuffle" ? tracks.randomElement() : tracks.first
             guard let track else { return }
-            if track.externalURL != nil { self.playServiceTrack(track, playlist: playlist.tracks) }
+            self.playbackRequest = UUID()
+            if track.externalURL != nil { self.playImported(track, shuffled: action == "shuffle") }
             else { self.session.play(track, in: self.id, shuffled: action == "shuffle") }
+        }
+    }
+
+    private func playImported(_ track: GGMusicTrack, shuffled: Bool = false) {
+        let id = self.playbackRequest
+        let mayPlay = { [weak self] in
+            guard let self else { return false }
+            return self.playbackRequest == id && self.navigationController?.topViewController === self
+                && UIApplication.shared.applicationState == .active
+        }
+        let action = self.session.libraryAction()
+        guard self.session.consume(action) else { return }
+        self.session.playServiceAudioFromChannels(track, timeoutSeconds: 2.5, mayStart: { [weak self] in
+            return mayPlay() && self?.session.isCurrent(action) == true
+        }) { [weak self] started in
+            guard let self, !started, mayPlay(), self.session.isCurrent(action) else { return }
+            self.session.startDownloads([track], action: action, mode: .internet) { [weak self] available in
+                guard let self, mayPlay() else { return }
+                if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
+                else { self.error(GGStrings.Music.networkAudioUnavailable) }
+            }
         }
     }
 
@@ -1512,6 +1541,9 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             options.append(GGMusicOption(title: GGStrings.Music.attachAudioFile, icon: "folder", enabled: self.fileImportLease == nil) { [weak self] in
                 self?.pickAudioFile(for: track)
             })
+            options.append(GGMusicOption(title: GGStrings.Music.downloadAudioLink, icon: "link", enabled: !self.session.isDownloading) { [weak self] in
+                self?.attachAudioLink(to: track)
+            })
         }
         self.presentOptions(title: track.title, options: options + [remove])
     }
@@ -1521,9 +1553,14 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         let tracks = playlist.tracks.filter { self.selected.contains($0.id) }
         switch row {
         case let .track(track, _, _):
-            if self.selecting { if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }; self.refresh() }
-            else if track.externalURL != nil { self.playServiceTrack(track, playlist: playlist.tracks) }
-            else { self.session.play(track, in: self.id) }
+            if self.selecting {
+                if !self.selected.insert(track.id).inserted { self.selected.remove(track.id) }
+                self.refresh()
+            } else {
+                self.playbackRequest = UUID()
+                if track.externalURL != nil { self.playImported(track) }
+                else { self.session.play(track, in: self.id) }
+            }
         case let .action(id, _, _):
             switch id {
             case "select": self.selecting.toggle(); self.selected = []; self.refresh()
@@ -1561,6 +1598,21 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             default: break
             }
         default: break
+        }
+    }
+
+    private func attachAudioLink(to track: GGMusicTrack) {
+        let action = self.session.libraryAction()
+        self.prompt(title: GGStrings.Music.downloadAudioLink, url: true) { [weak self] value in
+            guard let self, self.session.consume(action) else { return }
+            guard let source = GGMusicInternetAudio.directSource(value) else {
+                self.error(GGStrings.Music.invalidAudioLink)
+                return
+            }
+            self.session.startDownloads([track], action: action, mode: .direct(source)) { [weak self] available in
+                guard let self, available == nil, self.navigationController?.topViewController === self else { return }
+                self.error(GGStrings.Music.networkAudioUnavailable)
+            }
         }
     }
 

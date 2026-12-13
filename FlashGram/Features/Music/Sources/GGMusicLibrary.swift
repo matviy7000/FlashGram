@@ -28,6 +28,15 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         let name: String
         let mimeType: String
         let resourceId: Int64
+        let downloadedFromInternet: Bool?
+
+        init(bytes: Int, name: String, mimeType: String, resourceId: Int64, downloadedFromInternet: Bool? = nil) {
+            self.bytes = bytes
+            self.name = name
+            self.mimeType = mimeType
+            self.resourceId = resourceId
+            self.downloadedFromInternet = downloadedFromInternet
+        }
     }
 
     let id: String
@@ -46,6 +55,12 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     var canDownload: Bool { return self.externalURL == nil && self.localAudio == nil }
     var offlineBytes: Int64? { return self.localAudio.map { Int64($0.bytes) } ?? self.file?.size }
     var serviceURL: String? { return self.catalogURL ?? self.externalURL }
+
+    func removingInternetDownload() -> GGMusicTrack? {
+        guard self.localAudio?.downloadedFromInternet == true, let catalogURL else { return nil }
+        return GGMusicTrack(url: catalogURL, title: self.title, performer: self.performer,
+                            duration: self.duration, artworkURL: self.artworkURL, id: self.id)
+    }
 
     var message: MessageId? {
         guard let peerId, let namespace, let messageId else { return nil }
@@ -196,7 +211,8 @@ enum GGMusicLibrary {
                 if let image = track.artworkURL, GGMusicArtwork.allowedURL(image) == nil { return false }
                 if let audio = track.localAudio {
                     guard track.externalURL == nil, track.fileData == nil, track.peerId == nil, track.namespace == nil,
-                          track.messageId == nil, track.artworkURL == nil || track.catalogURL != nil, audio.bytes > 0,
+                          track.messageId == nil, track.artworkURL == nil || track.catalogURL != nil,
+                          audio.downloadedFromInternet != true || track.catalogURL != nil, audio.bytes > 0,
                           audio.bytes <= GGMusicTrack.LocalAudio.maximumBytes, !audio.name.isEmpty, audio.name.utf8.count <= 512,
                           !audio.name.contains("/"), audio.resourceId > 0,
                           audio.mimeType.hasPrefix("audio/"), audio.mimeType.utf8.count <= 128 else { return false }
