@@ -286,6 +286,19 @@ public final class GGAccountSetting<Value: GGSettingValue> {
     public func snapshots(for account: GGAccountID) -> Signal<GGAccountSettingSnapshot<Value>, NoError> {
         return self.cell.snapshots(for: account)
     }
+
+    /// Commits against the supplied revision and returns the revision written by this
+    /// call, even if an observer immediately issues another update.
+    public func set(_ value: Value, matching expected: GGAccountSettingSnapshot<Value>) -> GGAccountSettingSnapshot<Value>? {
+        let account = expected.account
+        guard GGSettingsStore.shared.canWrite(key: self.key),
+              GGSettingsStore.shared.isAccountRegistered(account), self.isValid(value),
+              let snapshot = self.cell.updateSnapshot(value, for: account, matching: expected) else { return nil }
+        if snapshot != expected {
+            GGSettingsStore.shared.didChange(self, account: account)
+        }
+        return snapshot
+    }
 }
 
 extension GGAccountSetting: GGAnySettingDescriptor {

@@ -166,7 +166,16 @@ final class GGAccountValueCell<Value: Equatable> {
     /// `nil` removes the stored value (the account reads the default).
     @discardableResult
     func update(_ newValue: Value?, for account: GGAccountID, invalidatingSnapshot: Bool = false) -> Bool {
+        return self.updateSnapshot(newValue, for: account, invalidatingSnapshot: invalidatingSnapshot) != nil
+    }
+
+    func updateSnapshot(_ newValue: Value?, for account: GGAccountID, invalidatingSnapshot: Bool = false,
+                        matching expected: GGAccountSettingSnapshot<Value>? = nil) -> GGAccountSettingSnapshot<Value>? {
         self.lock.lock()
+        if let expected, expected.account != account || expected.identity != self.identity || expected.revision != (self.revisions[account] ?? 0) {
+            self.lock.unlock()
+            return nil
+        }
         let previous = self.values[account] ?? self.defaultValue
         let effective = newValue ?? self.defaultValue
         if let newValue = newValue, newValue != self.defaultValue {
@@ -177,7 +186,7 @@ final class GGAccountValueCell<Value: Equatable> {
         let changed = previous != effective
         if !changed && !invalidatingSnapshot {
             self.lock.unlock()
-            return false
+            return expected
         }
         self.version += 1
         let version = self.version
@@ -188,7 +197,8 @@ final class GGAccountValueCell<Value: Equatable> {
         for subscriber in subscribers {
             subscriber(account, effective, version)
         }
-        return changed
+        if !changed && expected == nil { return nil }
+        return GGAccountSettingSnapshot(value: effective, account: account, identity: self.identity, revision: version)
     }
 
     func signal(for account: GGAccountID) -> Signal<Value, NoError> {

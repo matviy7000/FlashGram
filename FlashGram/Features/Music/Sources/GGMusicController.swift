@@ -985,15 +985,24 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     func confirmDownload(_ tracks: [GGMusicTrack]) {
-        let tracks = tracks.filter { $0.canDownload && !GGMusicLibrary.isOffline($0, context: self.session.context) }
+        let tracks = tracks.filter(self.isOfflineDownloadCandidate)
         guard !tracks.isEmpty else { return }
-        let knownBytes = tracks.reduce(Int64(0)) { total, track in
-            let (sum, overflow) = total.addingReportingOverflow(max(0, track.file?.size ?? 0))
-            return overflow ? Int64.max : sum
+        let text: String
+        if tracks.contains(where: \.canFindFullAudio) {
+            text = GGStrings.Music.downloadFullAudioConfirm(count: tracks.count)
+        } else {
+            let knownBytes = tracks.reduce(Int64(0)) { total, track in
+                let (sum, overflow) = total.addingReportingOverflow(max(0, track.file?.size ?? 0))
+                return overflow ? Int64.max : sum
+            }
+            let size = ByteCountFormatter.string(fromByteCount: knownBytes, countStyle: .file)
+            text = GGStrings.Music.downloadConfirm(count: tracks.count, size: size)
         }
-        let size = ByteCountFormatter.string(fromByteCount: knownBytes, countStyle: .file)
-        let text = GGStrings.Music.downloadConfirm(count: tracks.count, size: size)
         self.confirm(title: GGStrings.Music.downloadSelected, text: text) { [weak self] action in self?.session.startDownloads(tracks, action: action) }
+    }
+
+    fileprivate func isOfflineDownloadCandidate(_ track: GGMusicTrack) -> Bool {
+        return track.canFindFullAudio || (track.canDownload && !GGMusicLibrary.isOffline(track, context: self.session.context))
     }
 
     func pickChannel(target: String? = nil) {
@@ -1060,9 +1069,18 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     var downloadFooter: String {
+        if let progress = self.session.offlineSearchProgress {
+            return GGStrings.Music.offlineSourceSearch(done: String(progress.done), total: String(progress.total))
+        }
         let state = self.session.downloadState
-        guard state.total > 0 else { return GGStrings.Music.libraryInfo }
-        return GGStrings.Music.downloadProgress(done: String(state.finished), total: String(state.total), failed: String(state.failed))
+        var lines: [String] = []
+        if state.total > 0 {
+            lines.append(GGStrings.Music.downloadProgress(done: String(state.finished), total: String(state.total), failed: String(state.failed)))
+        }
+        if self.session.unavailableOfflineTracks > 0 {
+            lines.append(GGStrings.Music.offlineSourcesUnavailable(count: self.session.unavailableOfflineTracks))
+        }
+        return lines.joined(separator: "\n")
     }
 
     deinit { self.subscriptions.dispose(); self.miniArtworkRequest.dispose() }
@@ -1290,9 +1308,10 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
             rows = playlists.map { .playlist($0) }
         }
         var sections = [GGMusicSection(title: "", footer: "", rows: rows)]
-        if self.session.downloadState.total > 0 {
-            let actions: [GGMusicRow] = self.session.downloadState.running ? [.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)] : []
-            sections.append(GGMusicSection(title: "", footer: self.downloadFooter, rows: actions))
+        let footer = self.downloadFooter
+        if !footer.isEmpty {
+            let actions: [GGMusicRow] = self.session.isDownloading ? [.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)] : []
+            sections.append(GGMusicSection(title: "", footer: footer, rows: actions))
         }
         return sections
     }
@@ -1338,7 +1357,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         case let .action(id, _, _):
             if id == "songs" { self.findSongs() }
             else if id == "channel" { self.pickChannel() }
-            else if id == "cancelDownloads" { self.session.downloads.cancel() }
+            else if id == "cancelDownloads" { self.session.cancelDownloads() }
             else if id == "new" {
                 self.prompt(title: GGStrings.Music.newPlaylist) { [weak self] title in
                     guard let self, !title.isEmpty else { return }
@@ -1378,7 +1397,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
 
 final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     private let id: String
-    private var fileImportAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>?
+    private var pendingFileImport: (action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>, catalogTrack: GGMusicTrack?)?
     private var fileImportLease: GGMusicFileLease?
     private var selecting = false
     private var selected = Set<String>()
@@ -1389,12 +1408,11 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     fileprivate override var hasPlayerHeaderGlow: Bool { return true }
 
     private func isDownloadCandidate(_ track: GGMusicTrack) -> Bool {
-        return track.canDownload && (!self.selecting || self.selected.contains(track.id))
-            && !GGMusicLibrary.isOffline(track, context: self.session.context)
+        return (!self.selecting || self.selected.contains(track.id)) && self.isOfflineDownloadCandidate(track)
     }
 
     private func canDownload(_ playlist: GGMusicPlaylist) -> Bool {
-        return !self.session.downloadState.running && playlist.tracks.contains(where: self.isDownloadCandidate)
+        return !self.session.isDownloading && playlist.tracks.contains(where: self.isDownloadCandidate)
     }
 
     init(session: GGMusicSession, id: String) { self.id = id; super.init(session: session, tableStyle: .plain) }
@@ -1433,9 +1451,8 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         } else if self.query.isEmpty {
             actions.append(.playlistHero(playlist, self.canDownload(playlist)))
         }
-        if self.session.downloadState.running { actions.append(.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)) }
-        let footer = self.session.downloadState.total > 0 ? self.downloadFooter : ""
-        return [GGMusicSection(title: "", footer: footer, rows: actions), GGMusicSection(title: "", footer: tracks.isEmpty ? GGStrings.Music.emptyPlaylist : "", rows: tracks.map { .track($0, self.selecting ? self.selected.contains($0.id) : nil, GGMusicLibrary.isOffline($0, context: self.session.context)) })]
+        if self.session.isDownloading { actions.append(.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)) }
+        return [GGMusicSection(title: "", footer: self.downloadFooter, rows: actions), GGMusicSection(title: "", footer: tracks.isEmpty ? GGStrings.Music.emptyPlaylist : "", rows: tracks.map { .track($0, self.selecting ? self.selected.contains($0.id) : nil, GGMusicLibrary.isOffline($0, context: self.session.context)) })]
     }
 
     @objc private func downloadPressed() { self.playlistControl("download") }
@@ -1460,14 +1477,14 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     fileprivate override func playlistControl(_ action: String) {
         guard let playlist = self.playlist else { return }
         if action == "download" {
-            guard !self.session.downloadState.running else { return }
-            if self.selecting {
-                self.confirmDownload(playlist.tracks.filter(self.isDownloadCandidate))
-            } else if self.canDownload(playlist) {
-                self.select(.action("select", GGStrings.Music.selectTracks, true))
-            }
+            guard !self.session.isDownloading else { return }
+            self.confirmDownload(playlist.tracks.filter(self.isDownloadCandidate))
         } else {
-            let track = action == "shuffle" ? playlist.tracks.randomElement() : playlist.tracks.first
+            // Start the playable native queue even when the first row is a service link
+            // whose recording has not been found. Individual service rows remain tappable.
+            let native = playlist.tracks.filter { $0.externalURL == nil }
+            let tracks = native.isEmpty ? playlist.tracks : native
+            let track = action == "shuffle" ? tracks.randomElement() : tracks.first
             guard let track else { return }
             if track.externalURL != nil { self.playServiceTrack(track, playlist: playlist.tracks) }
             else { self.session.play(track, in: self.id, shuffled: action == "shuffle") }
@@ -1481,7 +1498,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         let lyrics = GGMusicOption(title: GGStrings.Music.lyrics, icon: "quote.bubble", enabled: !track.performer.isEmpty) { [weak self] in
             self?.openLyrics(track)
         }
-        let canDownload = !self.session.downloadState.running && track.canDownload && !GGMusicLibrary.isOffline(track, context: self.session.context)
+        let canDownload = !self.session.isDownloading && self.isOfflineDownloadCandidate(track)
         let download = GGMusicOption(title: GGStrings.Music.downloadSelected, icon: "arrow.down.circle", enabled: canDownload) { [weak self] in
             self?.confirmDownload([track])
         }
@@ -1490,7 +1507,13 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 self?.mutate { $0.tracks.removeAll(where: { $0.id == track.id }) }
             }
         }
-        self.presentOptions(title: track.title, options: [play, lyrics, download, remove])
+        var options = [play, lyrics, download]
+        if track.serviceURL != nil {
+            options.append(GGMusicOption(title: GGStrings.Music.attachAudioFile, icon: "folder", enabled: self.fileImportLease == nil) { [weak self] in
+                self?.pickAudioFile(for: track)
+            })
+        }
+        self.presentOptions(title: track.title, options: options + [remove])
     }
 
     fileprivate override func select(_ row: GGMusicRow) {
@@ -1512,7 +1535,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 self.confirm(title: GGStrings.Music.removeSelected, text: GGStrings.Music.removeSelectedInfo, destructive: true) { [weak self] _ in
                     self?.mutate { $0.tracks.removeAll(where: { track in tracks.contains(track) }) }
                 }
-            case "cancelDownloads": self.session.downloads.cancel()
+            case "cancelDownloads": self.session.cancelDownloads()
             case "songs": self.findSongs(in: self.id)
             case "channel": self.pickChannel(target: self.id)
             case "file": self.pickAudioFile()
@@ -1541,29 +1564,34 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         }
     }
 
-    private func pickAudioFile() {
-        guard self.fileImportAction == nil, self.fileImportLease == nil else { return }
-        self.fileImportAction = self.session.libraryAction()
+    private func pickAudioFile(for catalogTrack: GGMusicTrack? = nil) {
+        guard self.pendingFileImport == nil, self.fileImportLease == nil else { return }
+        if let catalogTrack {
+            guard catalogTrack.serviceURL != nil, self.playlist?.tracks.contains(catalogTrack) == true else { return }
+        }
+        self.pendingFileImport = (self.session.libraryAction(), catalogTrack)
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
         picker.delegate = self
         self.native(picker)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        self.fileImportAction = nil
+        self.pendingFileImport = nil
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        let action = self.fileImportAction
-        self.fileImportAction = nil
-        guard let action, let url = urls.first, self.session.consume(action) else { return }
+        let pending = self.pendingFileImport
+        self.pendingFileImport = nil
+        guard let (action, catalogTrack) = pending, let url = urls.first, self.session.consume(action) else { return }
+        let expected = GGMusicLibrary.playlists.snapshot(for: self.session.context.account.id.gg)
+        guard action.isCurrent(if: expected) else { return }
         let directory = GGMusicLibrary.directory(self.session.context)
         let lease = GGMusicFileLease()
         self.fileImportLease = lease
         Task { [weak self] in
             do {
-                let track = try await GGMusicLocalImport.prepare(url, directory: directory, lease: lease)
-                let accepted = self?.commitAudioFile(track, action: action) ?? false
+                let track = try await GGMusicLocalImport.prepare(url, directory: directory, lease: lease, catalogTrack: catalogTrack)
+                let accepted = self?.commitAudioFile(track, replacing: catalogTrack, expected: expected, action: action) ?? false
                 if !accepted {
                     try? FileManager.default.removeItem(at: directory.appendingPathComponent(GGMusicLibrary.offlineFileName(track)))
                 }
@@ -1574,13 +1602,20 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         }
     }
 
-    private func commitAudioFile(_ track: GGMusicTrack, action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
+    private func commitAudioFile(_ track: GGMusicTrack, replacing catalogTrack: GGMusicTrack?,
+                                 expected: GGAccountSettingSnapshot<[GGMusicPlaylist]>,
+                                 action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) -> Bool {
         guard self.session.isCurrent(action) else { return false }
-        var playlists = self.session.playlists
+        var playlists = expected.value
         guard let index = playlists.firstIndex(where: { $0.id == self.id }) else { return false }
-        playlists[index].tracks.append(track)
-        if self.session.save(playlists) { return true }
-        self.error(GGStrings.Music.libraryLimit)
+        if let catalogTrack {
+            guard let trackIndex = playlists[index].tracks.firstIndex(of: catalogTrack) else { return false }
+            playlists[index].tracks[trackIndex] = track
+        } else {
+            playlists[index].tracks.append(track)
+        }
+        if GGMusicLibrary.playlists.set(playlists, matching: expected) != nil { return true }
+        if self.session.isCurrent(action) { self.error(GGStrings.Music.libraryLimit) }
         return false
     }
 

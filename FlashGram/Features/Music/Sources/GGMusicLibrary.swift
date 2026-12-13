@@ -7,6 +7,21 @@ import SwiftSignalKit
 import GGCore
 
 struct GGMusicTrack: Codable, Equatable, GGSettingValue {
+    struct Recording: Hashable {
+        let title: String
+        let performer: String
+
+        init?(title: String, performer: String) {
+            func searchKey(_ text: String) -> String {
+                return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                    .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+            }
+            self.title = searchKey(title)
+            self.performer = searchKey(performer)
+            guard !self.title.isEmpty, !self.performer.isEmpty else { return nil }
+        }
+    }
+
     struct LocalAudio: Codable, Equatable {
         static let maximumBytes = 256 * 1_024 * 1_024
         let bytes: Int
@@ -24,11 +39,13 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     let messageId: Int32?
     let fileData: Data?
     let externalURL: String?
+    let catalogURL: String?
     let artworkURL: String?
     let localAudio: LocalAudio?
 
     var canDownload: Bool { return self.externalURL == nil && self.localAudio == nil }
     var offlineBytes: Int64? { return self.localAudio.map { Int64($0.bytes) } ?? self.file?.size }
+    var serviceURL: String? { return self.catalogURL ?? self.externalURL }
 
     var message: MessageId? {
         guard let peerId, let namespace, let messageId else { return nil }
@@ -41,7 +58,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     }
 
     var sourceKey: String {
-        if let externalURL { return externalURL }
+        if let url = self.serviceURL { return url }
         if self.localAudio != nil { return self.id }
         return "\(peerId ?? 0):\(namespace ?? 0):\(messageId ?? 0)"
     }
@@ -68,6 +85,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         encoder.encodeRootObject(file)
         self.fileData = encoder.makeData()
         self.externalURL = nil
+        self.catalogURL = nil
         self.artworkURL = nil
         self.localAudio = nil
     }
@@ -75,6 +93,41 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     var hasServiceAudioMetadata: Bool {
         guard let externalURL else { return false }
         return self.title != externalURL && !self.performer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canFindFullAudio: Bool { return self.hasServiceAudioMetadata && self.duration > 0 }
+    var recording: Recording? { return Recording(title: self.title, performer: self.performer) }
+
+    func serviceMatch(requiringDuration: Bool) -> ((GGMusicTrack) -> Bool)? {
+        guard self.hasServiceAudioMetadata, !requiringDuration || self.duration > 0,
+              let recording = self.recording else { return nil }
+        let duration = self.duration
+        return { candidate in
+            guard candidate.externalURL == nil, candidate.recording == recording else { return false }
+            if candidate.duration <= 0 || duration <= 0 { return !requiringDuration }
+            return abs(candidate.duration - duration) <= 8
+        }
+    }
+
+    func withChannelAudio(_ source: GGMusicTrack) -> GGMusicTrack? {
+        guard let externalURL, source.canDownload, source.message != nil, source.fileData != nil,
+              self.serviceMatch(requiringDuration: true)?(source) == true else { return nil }
+        return GGMusicTrack(catalogTrack: self, url: externalURL, source: source)
+    }
+
+    private init(catalogTrack: GGMusicTrack, url: String, source: GGMusicTrack) {
+        self.id = catalogTrack.id
+        self.title = catalogTrack.title
+        self.performer = catalogTrack.performer
+        self.duration = source.duration
+        self.peerId = source.peerId
+        self.namespace = source.namespace
+        self.messageId = source.messageId
+        self.fileData = source.fileData
+        self.externalURL = nil
+        self.catalogURL = url
+        self.artworkURL = catalogTrack.artworkURL
+        self.localAudio = nil
     }
 
     init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil, id: String = UUID().uuidString) {
@@ -89,21 +142,24 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         self.messageId = nil
         self.fileData = nil
         self.externalURL = original
+        self.catalogURL = nil
         self.artworkURL = artworkURL.flatMap { GGMusicArtwork.allowedURL($0)?.absoluteString }
         self.localAudio = nil
     }
 
-    init(localAudio: LocalAudio, duration: Int) {
-        self.id = UUID().uuidString
-        self.title = String(URL(fileURLWithPath: localAudio.name).deletingPathExtension().lastPathComponent.prefix(512))
-        self.performer = ""
+    init(localAudio: LocalAudio, duration: Int, catalogTrack: GGMusicTrack? = nil) {
+        self.id = catalogTrack?.id ?? UUID().uuidString
+        self.title = catalogTrack.flatMap { $0.title == $0.externalURL ? nil : $0.title }
+            ?? String(URL(fileURLWithPath: localAudio.name).deletingPathExtension().lastPathComponent.prefix(512))
+        self.performer = catalogTrack.flatMap { $0.catalogURL != nil || $0.hasServiceAudioMetadata ? $0.performer : nil } ?? ""
         self.duration = duration
         self.peerId = nil
         self.namespace = nil
         self.messageId = nil
         self.fileData = nil
         self.externalURL = nil
-        self.artworkURL = nil
+        self.catalogURL = catalogTrack?.serviceURL
+        self.artworkURL = catalogTrack?.artworkURL
         self.localAudio = localAudio
     }
 }
@@ -132,16 +188,20 @@ enum GGMusicLibrary {
                       track.duration >= 0, track.duration <= 604800,
                       (track.fileData?.count ?? 0) <= 256 * 1024 else { return false }
                 bytes += (track.fileData?.count ?? 0) + track.title.utf8.count + track.performer.utf8.count
+                bytes += track.catalogURL?.utf8.count ?? 0
                 guard bytes <= maximumMetadataBytes, trackIds.count <= maximumTracks else { return false }
+                if let url = track.catalogURL {
+                    guard track.externalURL == nil, GGMusicServiceLink(url) != nil else { return false }
+                }
+                if let image = track.artworkURL, GGMusicArtwork.allowedURL(image) == nil { return false }
                 if let audio = track.localAudio {
                     guard track.externalURL == nil, track.fileData == nil, track.peerId == nil, track.namespace == nil,
-                          track.messageId == nil, track.artworkURL == nil, audio.bytes > 0,
+                          track.messageId == nil, track.artworkURL == nil || track.catalogURL != nil, audio.bytes > 0,
                           audio.bytes <= GGMusicTrack.LocalAudio.maximumBytes, !audio.name.isEmpty, audio.name.utf8.count <= 512,
                           !audio.name.contains("/"), audio.resourceId > 0,
                           audio.mimeType.hasPrefix("audio/"), audio.mimeType.utf8.count <= 128 else { return false }
                 } else if let url = track.externalURL {
                     guard GGMusicServiceLink(url) != nil, track.fileData == nil, track.message == nil else { return false }
-                    if let image = track.artworkURL, GGMusicArtwork.allowedURL(image) == nil { return false }
                 } else {
                     guard track.fileData != nil, let message = track.message,
                           message.peerId.namespace == Namespaces.Peer.CloudChannel,
@@ -230,7 +290,8 @@ enum GGMusicLibrary {
             let file = TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: audio.resourceId),
                 partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil,
                 mimeType: audio.mimeType, size: size, attributes: [.FileName(fileName: audio.name),
-                    .Audio(isVoice: false, duration: track.duration, title: track.title, performer: nil, waveform: nil)], alternativeRepresentations: [])
+                    .Audio(isVoice: false, duration: track.duration, title: track.title,
+                           performer: track.performer.isEmpty ? nil : track.performer, waveform: nil)], alternativeRepresentations: [])
             return .single(.standalone(media: file))
         }
         guard let id = track.message else { return .single(nil) }

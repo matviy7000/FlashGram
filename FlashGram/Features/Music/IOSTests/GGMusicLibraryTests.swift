@@ -23,6 +23,53 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         }
     }
 
+    func testCatalogAssociationPreservesImportedRowAndRejectsShortPreviews() throws {
+        try ggMusicOnMain {
+            let source = GGMusicFixtures.track()
+            let song = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                   title: "Fíxture Song", performer: "FIXTURE ARTIST", duration: 61,
+                                   artworkURL: "https://i.scdn.co/image/example")
+            XCTAssertTrue(song.canFindFullAudio)
+            let preview = try GGMusicFixtures.changed(source, ["duration": 30])
+            let unknownLength = try GGMusicFixtures.changed(source, ["duration": 0])
+            XCTAssertNil(song.withChannelAudio(preview))
+            XCTAssertNil(song.withChannelAudio(unknownLength))
+            XCTAssertNil(song.withChannelAudio(try GGMusicFixtures.changed(source, ["performer": "Other"])))
+            let bound = try XCTUnwrap(song.withChannelAudio(source))
+            XCTAssertEqual(bound.id, song.id)
+            XCTAssertEqual(bound.title, song.title)
+            XCTAssertEqual(bound.performer, song.performer)
+            XCTAssertEqual(bound.sourceKey, song.sourceKey)
+            XCTAssertEqual(bound.artworkURL, song.artworkURL)
+            XCTAssertEqual(bound.message, source.message)
+            XCTAssertEqual(bound.fileData, source.fileData)
+            XCTAssertNil(bound.externalURL)
+            XCTAssertTrue(bound.canDownload)
+            XCTAssertTrue(GGMusicLibrary.validate([GGMusicFixtures.playlist([bound])]))
+            let tampered = try GGMusicFixtures.changed(bound, ["catalogURL": "https://evil.example/track"])
+            XCTAssertFalse(GGMusicLibrary.validate([GGMusicFixtures.playlist([tampered])]))
+            XCTAssertEqual(try JSONDecoder().decode(GGMusicTrack.self, from: JSONEncoder().encode(bound)), bound)
+        }
+    }
+
+    func testAttachingFileKeepsCatalogIdentityForReimport() throws {
+        try ggMusicOnMain {
+            let song = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                   title: "Song", performer: "Artist", duration: 60)
+            let audio = GGMusicTrack.LocalAudio(bytes: 128, name: "Fixture.m4a", mimeType: "audio/mp4", resourceId: 10)
+            let attached = GGMusicTrack(localAudio: audio, duration: 60, catalogTrack: song)
+            XCTAssertEqual(attached.id, song.id)
+            XCTAssertEqual(attached.sourceKey, song.sourceKey)
+            XCTAssertEqual(attached.title, song.title)
+            XCTAssertEqual(attached.performer, song.performer)
+            XCTAssertFalse(attached.canDownload)
+            XCTAssertNil(attached.externalURL)
+            XCTAssertEqual(attached.offlineBytes, 128)
+            XCTAssertTrue(GGMusicLibrary.validate([GGMusicFixtures.playlist([attached])]))
+            XCTAssertNotEqual(GGMusicLibrary.offlineFileName(attached), GGMusicLibrary.offlineFileName(song))
+        }
+    }
+
     func testLibraryStoresMetadataWithoutPrivateMessageText() throws {
         try ggMusicOnMain {
             let file = GGMusicFixtures.file()

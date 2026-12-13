@@ -24,6 +24,28 @@ final class GGAccountSettingSnapshotTests: XCTestCase {
         XCTAssertNotEqual(restored, shown)
     }
 
+    func testConditionalWriteReturnsOwnRevisionAcrossReentrantRestoration() {
+        let cell = GGAccountValueCell<[Int]>(defaultValue: [1])
+        let shown = cell.snapshot(for: self.account)
+        var restored = false
+        let reentrantWriter = cell.signal(for: self.account).start(next: { value in
+            if value == [2], !restored {
+                restored = true
+                cell.update([1], for: self.account)
+                cell.update([2], for: self.account)
+            }
+        })
+        defer { reentrantWriter.dispose() }
+
+        let committed = cell.updateSnapshot([2], for: self.account, matching: shown)
+        let current = cell.snapshot(for: self.account)
+        XCTAssertEqual(committed?.value, current.value)
+        XCTAssertNotEqual(committed, current)
+        XCTAssertNil(cell.updateSnapshot([3], for: self.account, matching: shown))
+        XCTAssertEqual(cell.updateSnapshot([2], for: self.account, matching: current), current)
+        XCTAssertEqual(cell.snapshot(for: self.account), current)
+    }
+
     func testNestedRestorationIsVisibleEvenWhenValueSignalSkipsIntermediateChange() {
         let cell = GGAccountValueCell<[Int]>(defaultValue: [1])
         let writer = cell.signal(for: self.account).start(next: { value in

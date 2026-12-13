@@ -9,6 +9,35 @@ import GGCore
 /// Owned by one account's root tab. No global account/player cache. Pushed screens share this
 /// owner, while Telegram's MediaManager owns the actual audio session and lock-screen controls.
 final class GGMusicSession {
+    private typealias LibrarySnapshot = GGAccountSettingSnapshot<[GGMusicPlaylist]>
+
+    private final class OfflineSearch {
+        let tracks: [GGMusicTrack]
+        let candidates: [GGMusicTrack]
+        let expected: LibrarySnapshot
+        let action: GGMusicLibraryAction<LibrarySnapshot>
+        var channelTracks: [GGMusicTrack.Recording: [GGMusicTrack]] = [:]
+        var scanned = 0
+        var resolved: [String: GGMusicTrack] = [:]
+        let request = MetaDisposable()
+
+        init(tracks: [GGMusicTrack], candidates: [GGMusicTrack], expected: LibrarySnapshot, action: GGMusicLibraryAction<LibrarySnapshot>) {
+            self.tracks = tracks
+            self.candidates = candidates
+            self.expected = expected
+            self.action = action
+            for playlist in expected.value {
+                for track in playlist.tracks where track.canDownload && track.duration > 0 {
+                    if let recording = track.recording {
+                        self.channelTracks[recording, default: []].append(track)
+                    }
+                }
+            }
+        }
+
+        deinit { self.request.dispose() }
+    }
+
     private struct ServiceAudio {
         let track: GGMusicTrack
         let playlist: GGMusicPlaylist?
@@ -17,9 +46,16 @@ final class GGMusicSession {
 
     let context: AccountContext
     let downloads: GGMusicDownloads
-    private var librarySnapshot: GGAccountSettingSnapshot<[GGMusicPlaylist]>
+    private var librarySnapshot: LibrarySnapshot
     var playlists: [GGMusicPlaylist] { return self.librarySnapshot.value }
     private(set) var downloadState = GGMusicDownloadState()
+    private var offlineSearch: OfflineSearch?
+    private var downloadRequestID = UUID()
+    private(set) var unavailableOfflineTracks = 0
+    var offlineSearchProgress: (done: Int, total: Int)? {
+        return self.offlineSearch.map { ($0.scanned, $0.candidates.count) }
+    }
+    var isDownloading: Bool { return self.offlineSearch != nil || self.downloadState.running }
     private(set) var playerState: SharedMediaPlayerItemPlaybackState?
     private(set) var queueState: SharedMediaPlaylistState?
     private(set) var requestedTrack: GGMusicTrack?
@@ -143,21 +179,6 @@ final class GGMusicSession {
         self.serviceLookup.set(nil)
     }
 
-    private static func serviceMatch(for serviceTrack: GGMusicTrack) -> ((GGMusicTrack) -> Bool)? {
-        guard serviceTrack.hasServiceAudioMetadata else { return nil }
-        func searchKey(_ text: String) -> String {
-            return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
-        }
-        let title = searchKey(serviceTrack.title)
-        let performer = searchKey(serviceTrack.performer)
-        guard !title.isEmpty, !performer.isEmpty else { return nil }
-        return { candidate in
-            candidate.externalURL == nil && searchKey(candidate.title) == title && searchKey(candidate.performer) == performer
-                && (candidate.duration <= 0 || serviceTrack.duration <= 0 || abs(candidate.duration - serviceTrack.duration) <= 8)
-        }
-    }
-
     private func savedServiceMatch(_ matches: (GGMusicTrack) -> Bool) -> (track: GGMusicTrack, playlist: GGMusicPlaylist)? {
         var online: (GGMusicTrack, GGMusicPlaylist)?
         for playlist in self.playlists {
@@ -169,14 +190,9 @@ final class GGMusicSession {
         return online
     }
 
-    func playServiceAudioFromChannels(_ serviceTrack: GGMusicTrack, timeoutSeconds: Double = 8,
-                                      mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
-        self.cancelServiceLookup()
-        guard mayStart(), let matches = Self.serviceMatch(for: serviceTrack) else { completion(false); return }
-        let id = UUID()
-        self.serviceLookupId = id
+    private func searchChannelAudio(_ serviceTrack: GGMusicTrack, matches: @escaping (GGMusicTrack) -> Bool) -> Signal<ServiceAudio?, NoError> {
         let location: SearchMessagesLocation = .general(scope: .channels, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil)
-        let search = self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
+        return self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
         |> map { result, _ -> ServiceAudio? in
             return result.messages.lazy.compactMap { message -> ServiceAudio? in
                 guard let file = GGMusicLibrary.musicFile(message) else { return nil }
@@ -187,6 +203,15 @@ final class GGMusicSession {
         }
         |> filter { $0 != nil }
         |> then(.single(nil))
+    }
+
+    func playServiceAudioFromChannels(_ serviceTrack: GGMusicTrack, timeoutSeconds: Double = 8,
+                                      mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
+        self.cancelServiceLookup()
+        guard mayStart(), let matches = serviceTrack.serviceMatch(requiringDuration: false) else { completion(false); return }
+        let id = UUID()
+        self.serviceLookupId = id
+        let search = self.searchChannelAudio(serviceTrack, matches: matches)
         let lookup: Signal<ServiceAudio?, NoError>
         if let saved = self.savedServiceMatch(matches) {
             lookup = GGMusicLibrary.playbackReference(saved.track, context: self.context)
@@ -302,9 +327,125 @@ final class GGMusicSession {
     }
 
     func startDownloads(_ tracks: [GGMusicTrack], action: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>) {
-        // The alert already consumed this attempt. Do not create a fresh permission
-        // after disposal/publication restores equal content with another identity.
-        self.downloads.start(tracks, isAuthorized: { [weak self] in self?.isCurrent(action) == true })
+        let account = self.context.account.id.gg
+        let expected = GGMusicLibrary.playlists.snapshot(for: account)
+        guard !self.isDownloading, action.isCurrent(if: expected) else { return }
+        let saved = Dictionary(uniqueKeysWithValues: expected.value.flatMap(\.tracks).map { ($0.id, $0) })
+        let tracks = tracks.filter { saved[$0.id] == $0 }
+        let candidates = tracks.filter(\.canFindFullAudio)
+        self.unavailableOfflineTracks = 0
+        self.downloadRequestID = UUID()
+        if candidates.isEmpty {
+            self.downloads.start(tracks, isAuthorized: { [weak self] in self?.isCurrent(action) == true })
+            return
+        }
+        let search = OfflineSearch(tracks: tracks, candidates: candidates, expected: expected, action: action)
+        self.downloadState = GGMusicDownloadState()
+        self.offlineSearch = search
+        self.changed(rows: true)
+        self.resolveOfflineBatch(search)
+    }
+
+    private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<GGMusicTrack?, NoError> {
+        guard let matches = track.serviceMatch(requiringDuration: true), let recording = track.recording else { return .single(nil) }
+        let saved = batch.channelTracks[recording]?.first(where: matches)
+        let search = self.searchChannelAudio(track, matches: matches)
+        let lookup: Signal<ServiceAudio?, NoError>
+        if let saved {
+            // Confirm the channel and its current copy-protection settings before binding.
+            lookup = GGMusicLibrary.onlineReference(saved, context: self.context)
+            |> timeout(3.0, queue: .mainQueue(), alternate: .single(nil))
+            |> mapToSignal { reference in
+                if let reference { return .single(ServiceAudio(track: saved, playlist: nil, reference: reference)) }
+                return search
+            }
+        } else {
+            lookup = search
+        }
+        let context = self.context
+        return lookup
+        |> take(1)
+        |> mapToSignal { audio -> Signal<GGMusicTrack?, NoError> in
+            guard let audio, let bound = track.withChannelAudio(audio.track),
+                  case let .message(message, _) = audio.reference, let peer = message.peer else { return .single(nil) }
+
+            // Global message search renders temporary peers. The downloader and the offline
+            // player both need the channel in Postbox after the search window has gone away.
+            return context.account.postbox.transaction { $0.getPeer(peer.id) as? TelegramChannel }
+            |> mapToSignal { cached -> Signal<GGMusicTrack?, NoError> in
+                if let cached, PeerReference(cached) == peer {
+                    return .single(GGMusicLibrary.peerIsProtected(cached) ? nil : bound)
+                }
+                return context.engine.peers.updatedRemotePeer(peer: peer)
+                |> map { peer -> GGMusicTrack? in GGMusicLibrary.peerIsProtected(peer._asPeer()) ? nil : bound }
+                |> `catch` { _ -> Signal<GGMusicTrack?, NoError> in .single(nil) }
+            }
+        }
+        |> timeout(8.0, queue: .mainQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    private func resolveOfflineBatch(_ search: OfflineSearch) {
+        guard self.offlineSearch === search else { return }
+        guard self.isCurrent(search.action) else { self.cancelDownloads(); return }
+        let batch = search.candidates.dropFirst(search.scanned).prefix(4)
+        guard !batch.isEmpty else { self.finishOfflineSearch(search); return }
+        let request = MetaDisposable()
+        search.request.set(request)
+        request.set((combineLatest(batch.map { self.offlineSource($0, in: search) })
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self, weak search] results in
+            guard let self, let search, self.offlineSearch === search else { return }
+            for case let track? in results { search.resolved[track.id] = track }
+            search.scanned += results.count
+            self.changed(rows: true)
+            // A cached result may arrive synchronously, including during disposable installation.
+            DispatchQueue.main.async { [weak self, weak search] in
+                guard let search else { return }
+                self?.resolveOfflineBatch(search)
+            }
+        }))
+    }
+
+    private func finishOfflineSearch(_ search: OfflineSearch) {
+        let id = self.downloadRequestID
+        let account = self.context.account.id.gg
+        let setting = GGMusicLibrary.playlists
+        self.offlineSearch = nil
+        var accepted = search.expected
+        var resolved = search.resolved
+        if !resolved.isEmpty {
+            let values = accepted.value.map { playlist -> GGMusicPlaylist in
+                var playlist = playlist
+                playlist.tracks = playlist.tracks.map { resolved[$0.id] ?? $0 }
+                return playlist
+            }
+            if let snapshot = setting.set(values, matching: accepted) {
+                accepted = snapshot
+            } else {
+                resolved.removeAll()
+            }
+        }
+        guard self.downloadRequestID == id else { return }
+        guard setting.snapshot(for: account) == accepted else { self.changed(rows: true); return }
+        let authorization = accepted
+        self.unavailableOfflineTracks = search.candidates.count - resolved.count
+        let tracks = search.tracks.compactMap { resolved[$0.id] ?? ($0.canDownload ? $0 : nil) }
+        self.downloads.start(tracks, isAuthorized: { [weak self] in
+            self?.downloadRequestID == id && setting.snapshot(for: account) == authorization
+        })
+        self.changed(rows: true)
+    }
+
+    func cancelDownloads() {
+        self.downloadRequestID = UUID()
+        let search = self.offlineSearch
+        self.offlineSearch = nil
+        self.unavailableOfflineTracks = 0
+        self.downloads.cancel()
+        search?.request.dispose()
+        self.changed(rows: true)
     }
 
     func removeOffline(_ tracks: [GGMusicTrack]) {

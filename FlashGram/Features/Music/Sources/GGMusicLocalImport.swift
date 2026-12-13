@@ -8,7 +8,7 @@ enum GGMusicLocalImport {
         case copyFailed
     }
 
-    static func prepare(_ url: URL, directory: URL, lease: GGMusicFileLease) async throws -> GGMusicTrack {
+    static func prepare(_ url: URL, directory: URL, lease: GGMusicFileLease, catalogTrack: GGMusicTrack? = nil) async throws -> GGMusicTrack {
         guard url.isFileURL, lease.isActive else { throw Failure.invalidAudio }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -21,12 +21,13 @@ enum GGMusicLocalImport {
         let duration = try await asset.load(.duration).seconds
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
-        guard try await asset.load(.isPlayable), !audioTracks.isEmpty,
+        let (playable, protected) = try await asset.load(.isPlayable, .hasProtectedContent)
+        guard playable, !protected, !audioTracks.isEmpty,
               videoTracks.isEmpty, duration.isFinite, duration > 0, duration <= 604_800 else { throw Failure.invalidAudio }
         let mime = detectedType?.preferredMIMEType.flatMap { $0.hasPrefix("audio/") ? $0 : nil } ?? "audio/x-unknown"
         let audio = GGMusicTrack.LocalAudio(bytes: size, name: url.lastPathComponent, mimeType: mime,
                                             resourceId: Int64.random(in: 1 ... Int64.max))
-        let track = GGMusicTrack(localAudio: audio, duration: max(1, Int(duration.rounded())))
+        let track = GGMusicTrack(localAudio: audio, duration: max(1, Int(duration.rounded())), catalogTrack: catalogTrack)
         guard GGMusicDownloads.copy(path: url.path, track: track, directory: directory, lease: lease) else { throw Failure.copyFailed }
         return track
     }

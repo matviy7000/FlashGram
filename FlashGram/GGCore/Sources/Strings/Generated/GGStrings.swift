@@ -9946,6 +9946,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.appearance")
         }
 
+        /// Attach audio file
+        public static var attachAudioFile: Swift.String {
+            return GGLocalization.shared.string("music.attachAudioFile")
+        }
+
         /// The selected audio could not be imported. Choose a playable audio file up to 256 MB.
         public static var audioImportFailed: Swift.String {
             return GGLocalization.shared.string("music.audioImportFailed")
@@ -9986,9 +9991,14 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.done")
         }
 
-        /// Selected: {count}. Known size: {size}; the actual size may be larger. Download these Telegram tracks for offline listening? This replaces the current downloa...
+        /// Selected: {count}. Known size: {size}; the actual size may be larger. Download these Telegram tracks for offline listening?
         public static func downloadConfirm(count: Swift.Int, size: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.downloadConfirm", [("count", Swift.String(count)), ("size", size)])
+        }
+
+        /// FlashGram will look for full recordings in Telegram channels. Available tracks will download for offline listening. Selected: {count}.
+        public static func downloadFullAudioConfirm(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.format("music.downloadFullAudioConfirm", [("count", Swift.String(count))])
         }
 
         /// Downloads: {done}/{total} · Failed: {failed}
@@ -10061,11 +10071,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.layoutList")
         }
 
-        /// Import only the tracks you choose. Import saves a track list, not audio files. Offline downloads require separate confirmation. Protected and self-destructin...
-        public static var libraryInfo: Swift.String {
-            return GGLocalization.shared.string("music.libraryInfo")
-        }
-
         /// Could not save the library. It may be read-only or exceed its limits: 100 playlists, 10,000 tracks and 32 MB of metadata.
         public static var libraryLimit: Swift.String {
             return GGLocalization.shared.string("music.libraryLimit")
@@ -10129,6 +10134,16 @@ public enum GGStrings {
         /// Offline
         public static var offlineLabel: Swift.String {
             return GGLocalization.shared.string("music.offlineLabel")
+        }
+
+        /// Looking for full recordings · {done}/{total}
+        public static func offlineSourceSearch(done: Swift.String, total: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.offlineSourceSearch", [("done", done), ("total", total)])
+        }
+
+        /// Full audio unavailable for {count} tracks. Open a track’s menu to attach an audio file.
+        public static func offlineSourcesUnavailable(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.format("music.offlineSourcesUnavailable", [("count", Swift.String(count))])
         }
 
         /// OK
