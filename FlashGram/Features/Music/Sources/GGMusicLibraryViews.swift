@@ -4,6 +4,13 @@ import GGCore
 import SwiftSignalKit
 import Display
 
+final class GGMusicSeekSlider: UISlider {
+    override func trackRect(forBounds bounds: CGRect) -> CGRect {
+        let track = super.trackRect(forBounds: bounds)
+        return CGRect(x: track.minX, y: track.midY - 2.5, width: track.width, height: 5)
+    }
+}
+
 final class GGMusicControlButton: UIButton {
     override var isHighlighted: Bool {
         didSet {

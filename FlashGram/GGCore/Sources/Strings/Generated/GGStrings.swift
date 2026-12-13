@@ -10186,6 +10186,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.protectedChannel")
         }
 
+        /// Playback queue
+        public static var queue: Swift.String {
+            return GGLocalization.shared.string("music.queue")
+        }
+
+        /// No more tracks in the queue.
+        public static var queueEmpty: Swift.String {
+            return GGLocalization.shared.string("music.queueEmpty")
+        }
+
         /// Remove downloads
         public static var removeOffline: Swift.String {
             return GGLocalization.shared.string("music.removeOffline")
@@ -10369,6 +10379,11 @@ public enum GGStrings {
         /// Untitled track
         public static var untitled: Swift.String {
             return GGLocalization.shared.string("music.untitled")
+        }
+
+        /// Up next
+        public static var upNext: Swift.String {
+            return GGLocalization.shared.string("music.upNext")
         }
 
         /// Read the public YouTube playlist to show tracks you can select. YouTube receives your IP address and browser information. Import saves track links.

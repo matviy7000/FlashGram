@@ -18,6 +18,7 @@ final class GGMusicSession {
     private(set) var queueState: SharedMediaPlaylistState?
     private(set) var requestedTrack: GGMusicTrack?
     private var playback: GGMusicPlaybackPlaylist?
+    var upcomingTracks: [GGMusicTrack] { return self.playback?.upcomingTracks ?? [] }
     private var startShuffled = false
     private var playlistId: String?
     private var previewTrackId: String?

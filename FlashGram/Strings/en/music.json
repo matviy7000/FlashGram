@@ -1,4 +1,7 @@
 {
+  "music.queue": "Playback queue",
+  "music.queueEmpty": "No more tracks in the queue.",
+  "music.upNext": "Up next",
   "music.nativeAudioUnavailable": "This song has no matching audio in your FlashGram library or Telegram channels. Add the audio file to play it here.",
   "music.actions": "Music actions",
   "music.addAudioFile": "Add audio file",

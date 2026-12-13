@@ -9,7 +9,6 @@ enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
         enum PlayButton { case neutral, filled, outlined }
 
         let playlistCover: CGFloat
-        let playerCover: CGFloat
         let leadingTitles: Bool
         let controlSpacing: CGFloat
         let playButton: PlayButton
@@ -18,17 +17,17 @@ enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
     var playerLayout: PlayerLayout {
         switch self {
         case .flashGram, .reverseFlash:
-            return PlayerLayout(playlistCover: 216, playerCover: 320, leadingTitles: false, controlSpacing: 24, playButton: .neutral)
+            return PlayerLayout(playlistCover: 216, leadingTitles: false, controlSpacing: 24, playButton: .neutral)
         case .appleMusic:
-            return PlayerLayout(playlistCover: 236, playerCover: 340, leadingTitles: false, controlSpacing: 16, playButton: .filled)
+            return PlayerLayout(playlistCover: 236, leadingTitles: false, controlSpacing: 16, playButton: .filled)
         case .spotify:
-            return PlayerLayout(playlistCover: 208, playerCover: 328, leadingTitles: true, controlSpacing: 17, playButton: .filled)
+            return PlayerLayout(playlistCover: 208, leadingTitles: true, controlSpacing: 17, playButton: .filled)
         case .deezer:
-            return PlayerLayout(playlistCover: 220, playerCover: 294, leadingTitles: true, controlSpacing: 13, playButton: .filled)
+            return PlayerLayout(playlistCover: 220, leadingTitles: true, controlSpacing: 13, playButton: .filled)
         case .youtubeMusic:
-            return PlayerLayout(playlistCover: 224, playerCover: 318, leadingTitles: false, controlSpacing: 22, playButton: .outlined)
+            return PlayerLayout(playlistCover: 224, leadingTitles: false, controlSpacing: 22, playButton: .outlined)
         case .soundCloud:
-            return PlayerLayout(playlistCover: 190, playerCover: 280, leadingTitles: true, controlSpacing: 12, playButton: .outlined)
+            return PlayerLayout(playlistCover: 190, leadingTitles: true, controlSpacing: 12, playButton: .outlined)
         }
     }
 

@@ -1,4 +1,7 @@
 {
+  "music.queue": "قائمة انتظار التشغيل",
+  "music.queueEmpty": "لا توجد مقاطع أخرى في قائمة الانتظار.",
+  "music.upNext": "التالي في قائمة الانتظار",
   "music.nativeAudioUnavailable": "لم يُعثر على صوت مطابق في مكتبة FlashGram أو قنوات تيليجرام المتاحة. أضف ملفًا صوتيًا لتشغيل الأغنية.",
   "music.actions": "إجراءات الموسيقى",
   "music.addAudioFile": "إضافة ملف صوتي",

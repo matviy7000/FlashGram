@@ -68,6 +68,12 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     var isValidForPlayback: Bool { return !self.invalidated }
     var state: Signal<SharedMediaPlaylistState, NoError> { return self.promise.signal }
     var selectedTrack: GGMusicTrack? { return self.track(at: self.position) }
+    var upcomingTracks: [GGMusicTrack] {
+        guard !self.ended else { return [] }
+        let remaining = self.indices.dropFirst(self.position + 1)
+        let wrapped = self.looping == .all ? self.indices.prefix(self.position) : self.indices.prefix(0)
+        return (remaining + wrapped).map { self.tracks[$0] }
+    }
 
     private func track(at position: Int) -> GGMusicTrack? {
         guard !self.indices.isEmpty else { return nil }

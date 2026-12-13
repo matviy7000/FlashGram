@@ -1,4 +1,7 @@
 {
+  "music.queue": "Черга відтворення",
+  "music.queueEmpty": "У черзі більше немає треків.",
+  "music.upNext": "Далі в черзі",
   "music.nativeAudioUnavailable": "У бібліотеці FlashGram і доступних Telegram-каналах не знайшлося відповідного аудіо. Додайте аудіофайл, щоб відтворити пісню тут.",
   "music.actions": "Дії з музикою",
   "music.addAudioFile": "Додати аудіофайл",

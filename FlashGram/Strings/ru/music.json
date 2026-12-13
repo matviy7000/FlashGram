@@ -1,4 +1,7 @@
 {
+  "music.queue": "Очередь воспроизведения",
+  "music.queueEmpty": "В очереди больше нет композиций.",
+  "music.upNext": "Далее в очереди",
   "music.nativeAudioUnavailable": "В медиатеке FlashGram и доступных каналах Telegram не найдено соответствующее аудио. Добавьте аудиофайл для воспроизведения.",
   "music.actions": "Действия с музыкой",
   "music.addAudioFile": "Добавить аудиофайл",

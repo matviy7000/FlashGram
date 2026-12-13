@@ -212,12 +212,16 @@ final class GGMusicPlaylistTests: GGMusicTestCase {
             let playlist = GGMusicPlaybackPlaylist(id: "fixture", tracks: tracks, startId: tracks[1].id,
                 resolver: { _ in .single(.standalone(media: GGMusicFixtures.file())) })
             defer { playlist.invalidate() }
+            XCTAssertTrue(playlist.upcomingTracks.isEmpty)
             playlist.setLooping(.all)
+            XCTAssertEqual(playlist.upcomingTracks, [tracks[0]])
             playlist.control(.next)
             XCTAssertEqual(playlist.selectedTrack, tracks[0])
+            XCTAssertEqual(playlist.upcomingTracks, [tracks[1]])
             playlist.setLooping(.item)
             playlist.control(.next)
             XCTAssertEqual(playlist.selectedTrack, tracks[1]) // Player repeats on natural EOF, not a user Next.
+            XCTAssertTrue(playlist.upcomingTracks.isEmpty)
         }
     }
 
