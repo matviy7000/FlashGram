@@ -49,13 +49,24 @@ struct GGSigningManagerView: View {
                     }
                 }
                 Section(header: Text(GGStrings.SigningManager.applications), footer: Text(GGStrings.SigningManager.analysisNotice)) {
-                    if model.applications.isEmpty {
+                    if let current = model.currentApplication {
+                        NavigationLink {
+                            GGSigningSelfApplicationView(model: model, current: current)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(GGStrings.SigningManager.currentApplication, systemImage: "bolt.circle.fill").font(.headline)
+                                Text(GGStrings.SigningManager.versionBuild(version: current.version, build: current.build))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    if model.applications.isEmpty, model.currentApplication == nil {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(GGStrings.SigningManager.emptyLibrary).font(.headline)
                             Text(GGStrings.SigningManager.emptyLibraryInfo).font(.subheadline).foregroundColor(.secondary)
                         }.padding(.vertical, 8)
                     }
-                    ForEach(model.applications) { application in
+                    ForEach(model.listedApplications) { application in
                         NavigationLink {
                             GGSigningApplicationView(model: model, id: application.id)
                         } label: {
@@ -67,6 +78,9 @@ struct GGSigningManagerView: View {
                     }
                 }
                 Section(footer: Text(GGStrings.SigningManager.localSigningNotice)) {
+                    Link(destination: URL(string: "https://developer.apple.com/account/")!) {
+                        Label(GGStrings.SigningManager.appleSignIn, systemImage: "person.crop.circle")
+                    }
                     NavigationLink {
                         GGSigningMaterialsView(model: materials)
                     } label: {
@@ -189,6 +203,69 @@ struct GGSigningManagerView: View {
 }
 
 @MainActor
+private struct GGSigningSelfApplicationView: View {
+    @ObservedObject var model: GGSigningViewModel
+    let current: GGSigningSelfApplication
+    @State private var showDeviceForm = false
+    @State private var confirmInstallation = false
+
+    var body: some View {
+        List {
+            Section {
+                GGSigningField(title: GGStrings.SigningManager.bundleIdentifier, value: current.bundleIdentifier)
+                Text(GGStrings.SigningManager.versionBuild(version: current.version, build: current.build))
+                GGSigningField(title: GGStrings.SigningManager.signatureExpiry,
+                               value: current.expiresAt?.formatted(date: .abbreviated, time: .shortened) ?? GGStrings.SigningManager.unknown)
+            }
+            if let operation = model.operation, operation == .signing || operation == .exporting {
+                Section {
+                    Text(GGSigningUI.operationText(operation))
+                    if operation == .signing { ProgressView(value: model.progress) }
+                    Button(GGStrings.SigningManager.cancel) { model.cancel() }
+                }
+            }
+            Section(footer: Text(GGStrings.SigningManager.currentApplicationNotice)) {
+                if GGSigningOnDeviceInstaller.isAvailable {
+                    Button { confirmInstallation = true } label: {
+                        Label(GGStrings.SigningManager.currentApplicationRenew, systemImage: "arrow.clockwise")
+                    }.disabled(!model.canChooseFile || model.pairingDeviceID == nil)
+                    if model.pairingDeviceID == nil {
+                        Text(GGStrings.SigningManager.currentApplicationPairingRequired).font(.footnote).foregroundColor(.secondary)
+                    }
+                }
+                Button { showDeviceForm = true } label: {
+                    Label(GGStrings.SigningManager.currentApplicationExport, systemImage: "square.and.arrow.up")
+                }.disabled(!model.canChooseFile)
+                Button { model.exportInstalledApplication() } label: {
+                    Label(GGStrings.SigningManager.exportOriginal, systemImage: "doc.badge.arrow.up")
+                }.disabled(!model.canChooseFile)
+                NavigationLink {
+                    GGSigningMaterialsView(model: .shared)
+                } label: {
+                    Label(GGStrings.SigningManager.developerProfile, systemImage: "person.crop.circle.badge.checkmark")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(GGStrings.SigningManager.currentApplication)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showDeviceForm) {
+            GGSigningDeviceForm(title: GGStrings.SigningManager.currentApplicationExport, deviceUDID: model.pairingDeviceID) { device in
+                showDeviceForm = false
+                model.refreshCurrentApplication(install: false, deviceUDID: device)
+            }
+        }
+        .confirmationDialog(GGStrings.SigningManager.currentApplicationConfirm, isPresented: $confirmInstallation, titleVisibility: .visible) {
+            Button(GGStrings.SigningManager.currentApplicationRenew) {
+                guard let device = model.pairingDeviceID else { return }
+                model.refreshCurrentApplication(install: true, deviceUDID: device)
+            }
+            Button(GGStrings.SigningManager.cancel, role: .cancel) {}
+        }
+    }
+}
+
+@MainActor
 private struct GGSigningApplicationCard: View {
     let application: GGSigningApplication
     let icon: UIImage?
@@ -290,6 +367,7 @@ private struct GGSigningApplicationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemoval = false
     @State private var confirmInstallation = false
+    @State private var confirmSigningInstallation = false
     @State private var showDeviceForm = false
 
     private var application: GGSigningApplication? { model.applications.first(where: { $0.id == id }) }
@@ -353,6 +431,11 @@ private struct GGSigningApplicationView: View {
                             Label(GGStrings.SigningManager.installApp, systemImage: "square.and.arrow.down")
                         }.disabled(!model.canChooseFile)
                     }
+                    if GGSigningOnDeviceInstaller.isAvailable, !canUseRevision, model.pairingDeviceID != nil {
+                        Button { confirmSigningInstallation = true } label: {
+                            Label(GGStrings.SigningManager.signAndInstall, systemImage: "checkmark.shield")
+                        }.disabled(!model.canChooseFile)
+                    }
                     Button { model.exportOriginal(id: id) } label: {
                         Label(GGStrings.SigningManager.exportOriginal, systemImage: "square.and.arrow.up")
                     }.disabled(!model.canChooseFile)
@@ -378,6 +461,10 @@ private struct GGSigningApplicationView: View {
         .confirmationDialog(GGStrings.SigningManager.installConfirm, isPresented: $confirmInstallation, titleVisibility: .visible) {
             Button(GGStrings.SigningManager.installApp) { model.install(id: id) }
             Button(GGStrings.SigningManager.cancel, role: .cancel) { }
+        }
+        .confirmationDialog(GGStrings.SigningManager.signAndInstallConfirm, isPresented: $confirmSigningInstallation, titleVisibility: .visible) {
+            Button(GGStrings.SigningManager.signAndInstall) { model.signAndInstall(id: id) }
+            Button(GGStrings.SigningManager.cancel, role: .cancel) {}
         }
         .sheet(isPresented: $showDeviceForm) {
             let title = model.revisions[id] == nil ? GGStrings.SigningManager.localSigningAction : GGStrings.SigningManager.refreshSingleApp

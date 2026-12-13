@@ -131,6 +131,24 @@ final class GGSigningStorage: GGSigningLibraryStore {
         }
     }
 
+    func importInstalledApplication(_ current: GGSigningSelfApplication, cancellation: GGSigningCancellation,
+                                    progress: (Double) -> Void) throws -> GGSigningApplication {
+        try self.regularLibraryDirectory(self.staging)
+        let work = self.staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try Self.directory(work, withIntermediateDirectories: false)
+        defer { try? self.removeStagingItem(work) }
+        let source = work.appendingPathComponent(GGSigningSelfApplication.archiveName)
+        try current.package(to: source, limits: self.limits, cancellation: cancellation) { progress($0 * 0.6) }
+        let pending = try self.analyze(source: source, cancellation: cancellation) { progress(0.6 + $0 * 0.4) }
+        defer { try? self.discard(pending) }
+        guard current.matches(pending.application) else { throw GGSigningError.invalidApplication }
+        if let existing = try self.load().first(where: { $0.archiveSHA256 == pending.application.archiveSHA256 }) {
+            return existing
+        }
+        try self.commit(pending, cancellation: cancellation)
+        return pending.application
+    }
+
     func commit(_ pending: Pending, cancellation: GGSigningCancellation) throws {
         try cancellation.check()
         guard pending.directory == self.staging.appendingPathComponent(pending.application.id.uuidString, isDirectory: true) else {

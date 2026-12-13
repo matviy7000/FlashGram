@@ -11531,7 +11531,12 @@ public enum GGStrings {
             return GGLocalization.shared.format("signingManager.appIDQuotaExceededError", [("used", used), ("limit", limit)])
         }
 
-        /// Sign in with Apple Developer Account
+        /// For a free Personal Team, create the development profiles in Xcode. Import the Apple Development certificate with its private key (.p12) and the profiles bel...
+        public static var appleDeveloperMaterials: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleDeveloperMaterials")
+        }
+
+        /// Sign in on Apple Developer
         public static var appleSignIn: Swift.String {
             return GGLocalization.shared.string("signingManager.appleSignIn")
         }
@@ -11719,6 +11724,36 @@ public enum GGStrings {
         /// The library contains missing or inconsistent files. Existing files were not reset or overwritten.
         public static var corruptLibraryError: Swift.String {
             return GGLocalization.shared.string("signingManager.corruptLibraryError")
+        }
+
+        /// FlashGram on This iPhone
+        public static var currentApplication: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplication")
+        }
+
+        /// Renew and reinstall FlashGram on this iPhone? iOS may close the app during the update.
+        public static var currentApplicationConfirm: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationConfirm")
+        }
+
+        /// Sign and Save FlashGram IPA
+        public static var currentApplicationExport: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationExport")
+        }
+
+        /// Signing Manager uses the installed copy of FlashGram. To update it in place, import newer profiles for the same signing team, bundle ID and extensions.
+        public static var currentApplicationNotice: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationNotice")
+        }
+
+        /// Import this iPhone’s pairing file in Signing Manager to reinstall directly.
+        public static var currentApplicationPairingRequired: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationPairingRequired")
+        }
+
+        /// Renew and Reinstall FlashGram
+        public static var currentApplicationRenew: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationRenew")
         }
 
         /// DER entitlements are present but not decoded or verified in this build.
@@ -12444,6 +12479,16 @@ public enum GGStrings {
         /// SideStore is the reference for the next authentication, provisioning and installation stages. Its signing dependencies have not been linked into this build.
         public static var sideStoreNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.sideStoreNotice")
+        }
+
+        /// Sign and Install
+        public static var signAndInstall: Swift.String {
+            return GGLocalization.shared.string("signingManager.signAndInstall")
+        }
+
+        /// Sign this IPA using your development profiles and install it on the paired iPhone?
+        public static var signAndInstallConfirm: Swift.String {
+            return GGLocalization.shared.string("signingManager.signAndInstallConfirm")
         }
 
         /// Signature expires

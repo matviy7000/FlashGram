@@ -12,6 +12,11 @@ struct GGSigningMaterialsView: View {
 
     var body: some View {
         List {
+            Section(footer: Text(GGStrings.SigningManager.appleDeveloperMaterials)) {
+                Link(destination: URL(string: "https://developer.apple.com/account/")!) {
+                    Label(GGStrings.SigningManager.appleSignIn, systemImage: "person.crop.circle")
+                }
+            }
             Section(footer: Text(GGStrings.SigningManager.materialsNotice)) {
                 Label(GGStrings.SigningManager.localMaterials, systemImage: "key.viewfinder").font(.headline)
                 Text(GGStrings.SigningManager.certificateTrustNotice).font(.footnote).foregroundColor(.secondary)

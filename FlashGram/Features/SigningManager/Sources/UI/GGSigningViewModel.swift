@@ -26,6 +26,7 @@ final class GGSigningViewModel: ObservableObject {
 
     enum Operation { case loading, importing, committing, exporting, removing, pairing, installing, signing }
     static let shared = GGSigningViewModel(storage: Result { GGSigningStorage(root: try GGSigningStorage.defaultRoot()) },
+                                           currentApplication: GGSigningSelfApplication(bundle: .main),
                                            worker: GGSigningLocations.worker)
 
     @Published private(set) var applications: [GGSigningApplication] = []
@@ -41,6 +42,7 @@ final class GGSigningViewModel: ObservableObject {
     @Published private(set) var revisions: [UUID: GGSigningLocalRevision] = [:]
     @Published private(set) var installedInThisSession: Set<UUID> = []
     @Published private(set) var ready = false
+    let currentApplication: GGSigningSelfApplication?
 
     private let worker: DispatchQueue
     private let workerState: WorkerState
@@ -51,14 +53,20 @@ final class GGSigningViewModel: ObservableObject {
     private var reloadAfterOperation = false
 
     init(storage: Result<GGSigningLibraryStore, Error>, reader: GGSigningIPAReader = GGSigningCoordinatedIPAReader(),
+         currentApplication: GGSigningSelfApplication? = nil,
          worker: DispatchQueue = DispatchQueue(label: "com.local.telegram.signing-manager", qos: .userInitiated)) {
         self.workerState = WorkerState(storage: storage, reader: reader)
+        self.currentApplication = currentApplication
         self.worker = worker
     }
 
     var isBusy: Bool { self.operation != nil }
     var isMutating: Bool { self.operation == .committing || self.operation == .removing }
     var canChooseFile: Bool { self.ready && !self.isBusy && self.selectedIPA == nil && self.export == nil && self.fileSelection == nil }
+    var listedApplications: [GGSigningApplication] {
+        guard let current = self.currentApplication else { return self.applications }
+        return self.applications.filter { $0.originalFilename != GGSigningSelfApplication.archiveName || !current.matches($0) }
+    }
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
         return self.applications.compactMap { application in
@@ -299,13 +307,12 @@ final class GGSigningViewModel: ObservableObject {
         let locallySigned = (self.revisions[id]?.expiresAt ?? .distantPast) > Date()
         guard locallySigned || Self.canInstall(application) else { return }
         self.runDeviceOperation(.installing) { storage, cancellation in
-            let url: URL
             if locallySigned {
                 guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                url = try concrete.createSignedExport(id: id, cancellation: cancellation)
-            } else {
-                url = try storage.createExport(id: id, cancellation: cancellation)
+                try Self.installSignedCopy(id: id, storage: concrete, cancellation: cancellation)
+                return
             }
+            let url = try storage.createExport(id: id, cancellation: cancellation)
             defer { try? storage.discardExport(url) }
             try GGSigningOnDeviceInstaller.installSignedArchive(url, cancellation: cancellation)
         } completed: { _ in
@@ -320,6 +327,108 @@ final class GGSigningViewModel: ObservableObject {
         self.signLocally([(id, self.revisions[id]?.expiresAt)], deviceUDID: deviceUDID, batch: false)
     }
 
+    func refreshCurrentApplication(install: Bool, deviceUDID: String) {
+        guard self.canChooseFile, let current = self.currentApplication else { return }
+        let device = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.validDeviceIdentifier(device) else {
+            self.errorMessage = GGStrings.SigningManager.localSigningDeviceRequired
+            return
+        }
+        self.runDeviceOperation(.signing) { [weak self] storage, cancellation in
+            guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
+            if install { try Self.checkPairedDevice(device) }
+            let application = try concrete.importInstalledApplication(current, cancellation: cancellation) { fraction in
+                DispatchQueue.main.async {
+                    guard let self, self.cancellation === cancellation else { return }
+                    self.progress = max(self.progress, fraction * 0.25)
+                }
+            }
+            let installedExpiry = application.mainBundle?.profile?.expirationDate ?? current.expiresAt
+            let revision = try concrete.signLocally(id: application.id, deviceUDID: device, laterThan: installedExpiry,
+                                                    preservingInstalledIdentity: true, cancellation: cancellation) { fraction in
+                DispatchQueue.main.async {
+                    guard let self, self.cancellation === cancellation else { return }
+                    self.progress = max(self.progress, 0.25 + fraction * 0.75)
+                }
+            }
+            let installation = install ? Result { try Self.installSignedCopy(id: application.id, storage: concrete, cancellation: cancellation) } : nil
+            return (application, revision, installation)
+        } completed: { application, revision, installation in
+            self.remember(application)
+            self.revisions[application.id] = revision
+            if let installation {
+                self.finishInstallation(installation, id: application.id)
+            } else {
+                self.exportOriginal(id: application.id, signed: true)
+            }
+        }
+    }
+
+    func exportInstalledApplication() {
+        guard self.canChooseFile, let current = self.currentApplication else { return }
+        self.runDeviceOperation(.exporting) { storage, cancellation in
+            guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
+            return try concrete.importInstalledApplication(current, cancellation: cancellation, progress: { _ in })
+        } completed: { application in
+            self.remember(application)
+            self.exportOriginal(id: application.id)
+        }
+    }
+
+    private func remember(_ application: GGSigningApplication) {
+        if !self.applications.contains(where: { $0.id == application.id }) {
+            self.applications.insert(application, at: 0)
+        }
+    }
+
+    func signAndInstall(id: UUID) {
+        guard self.canChooseFile, let device = self.pairingDeviceID,
+              self.applications.contains(where: { $0.id == id }) else { return }
+        self.runDeviceOperation(.signing) { [weak self] storage, cancellation in
+            try Self.checkPairedDevice(device)
+            guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
+            let revision = try concrete.signLocally(id: id, deviceUDID: device, cancellation: cancellation) { fraction in
+                DispatchQueue.main.async {
+                    guard let self, self.cancellation === cancellation else { return }
+                    self.progress = max(self.progress, fraction)
+                }
+            }
+            let installation = Result { try Self.installSignedCopy(id: id, storage: concrete, cancellation: cancellation) }
+            return (revision, installation)
+        } completed: { revision, installation in
+            self.revisions[id] = revision
+            self.finishInstallation(installation, id: id)
+        }
+    }
+
+    nonisolated private static func checkPairedDevice(_ device: String) throws {
+        guard GGSigningOnDeviceInstaller.isAvailable else { throw GGSigningOnDeviceInstaller.Failure.unavailable }
+        guard let pairing = try GGSigningOnDeviceInstaller.loadPairing(),
+              let pairedDevice = GGSigningOnDeviceInstaller.deviceIdentifier(from: pairing),
+              pairedDevice.caseInsensitiveCompare(device) == .orderedSame else { throw GGSigningOnDeviceInstaller.Failure.missingPairing }
+    }
+
+    nonisolated private static func installSignedCopy(id: UUID, storage: GGSigningStorage, cancellation: GGSigningCancellation) throws {
+        let url = try storage.createSignedExport(id: id, cancellation: cancellation)
+        defer { try? storage.discardExport(url) }
+        try GGSigningOnDeviceInstaller.installSignedArchive(url, cancellation: cancellation)
+    }
+
+    private func finishInstallation(_ result: Result<Void, Error>, id: UUID) {
+        switch result {
+        case .success:
+            self.installedInThisSession.insert(id)
+            self.successMessage = GGStrings.SigningManager.installSuccess
+        case let .failure(error):
+            guard (error as? GGSigningError) != .cancelled else { return }
+            self.errorMessage = GGSigningUI.deviceErrorText(error, pairing: false)
+        }
+    }
+
+    nonisolated private static func validDeviceIdentifier(_ value: String) -> Bool {
+        (20...64).contains(value.count) && value.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") })
+    }
+
     func renewExpiringSignatures(deviceUDID: String) {
         self.signLocally(self.expiringApplications.map { ($0.id, $0.expiry) }, deviceUDID: deviceUDID, batch: true)
     }
@@ -327,7 +436,7 @@ final class GGSigningViewModel: ObservableObject {
     private func signLocally(_ requests: [(id: UUID, expiry: Date?)], deviceUDID: String, batch: Bool) {
         let device = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard self.canChooseFile, !requests.isEmpty else { return }
-        guard (20...64).contains(device.count), device.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") }) else {
+        guard Self.validDeviceIdentifier(device) else {
             self.errorMessage = GGStrings.SigningManager.localSigningDeviceRequired
             return
         }
@@ -393,7 +502,9 @@ final class GGSigningViewModel: ObservableObject {
                 case let .success(value): completed(value)
                 case let .failure(error):
                     guard (error as? GGSigningError) != .cancelled, (try? cancellation.check()) != nil else { return }
-                    self.errorMessage = operation == .signing ? GGSigningUI.localSigningErrorText(error) : GGSigningUI.deviceErrorText(error, pairing: operation == .pairing)
+                    self.errorMessage = operation == .signing && !(error is GGSigningOnDeviceInstaller.Failure)
+                        ? GGSigningUI.localSigningErrorText(error)
+                        : GGSigningUI.deviceErrorText(error, pairing: operation == .pairing)
                 }
             }
         }

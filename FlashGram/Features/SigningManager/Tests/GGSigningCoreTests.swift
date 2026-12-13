@@ -38,6 +38,52 @@ final class GGSigningCoreTests: XCTestCase {
         }
     }
 
+    func testInstalledApplicationArchiveKeepsPayloadAndProducesStableBytes() throws {
+        let bundle = self.scratch.appendingPathComponent("FlashGram.app", isDirectory: true)
+        let plugin = bundle.appendingPathComponent("PlugIns/Share.appex", isDirectory: true)
+        try FileManager.default.createDirectory(at: plugin, withIntermediateDirectories: true)
+        try Data("application".utf8).write(to: bundle.appendingPathComponent("FlashGram"))
+        try Data("extension".utf8).write(to: plugin.appendingPathComponent("Share"))
+        try Data().write(to: bundle.appendingPathComponent("Empty"))
+        let first = self.scratch.appendingPathComponent("First.ipa")
+        let second = self.scratch.appendingPathComponent("Second.ipa")
+        let limits = GGSigningArchiveLimits()
+        var progress = 0.0
+        try GGSigningSelfApplication.package(bundleURL: bundle, to: first, limits: limits, cancellation: GGSigningCancellation()) {
+            progress = $0
+        }
+        try GGSigningSelfApplication.package(bundleURL: bundle, to: second, limits: limits, cancellation: GGSigningCancellation())
+        XCTAssertEqual(progress, 1)
+        XCTAssertEqual(try Data(contentsOf: first), try Data(contentsOf: second))
+        let entries = try GGSigningZIPPreflight.read(url: first, limits: limits, cancellation: GGSigningCancellation())
+        XCTAssertEqual(entries.map(\.path), [
+            "Payload/FlashGram.app/Empty",
+            "Payload/FlashGram.app/FlashGram",
+            "Payload/FlashGram.app/PlugIns/Share.appex/Share"
+        ])
+        XCTAssertEqual(entries.map(\.expandedBytes), [0, 11, 9])
+    }
+
+    func testInstalledApplicationArchiveRejectsSymlinksAndCancellation() throws {
+        let bundle = self.scratch.appendingPathComponent("FlashGram.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: false)
+        let outside = self.scratch.appendingPathComponent("External")
+        try Data([1]).write(to: outside)
+        try FileManager.default.createSymbolicLink(at: bundle.appendingPathComponent("Linked"), withDestinationURL: outside)
+        let destination = self.scratch.appendingPathComponent("FlashGram.ipa")
+        let cancellation = GGSigningCancellation()
+        XCTAssertThrowsError(try GGSigningSelfApplication.package(bundleURL: bundle, to: destination,
+                                                                  limits: GGSigningArchiveLimits(), cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningError, .unsafePath)
+        }
+        cancellation.cancel()
+        XCTAssertThrowsError(try GGSigningSelfApplication.package(bundleURL: bundle, to: destination,
+                                                                  limits: GGSigningArchiveLimits(), cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningError, .cancelled)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testZIPPreflightRejectsTruncationAtEveryByte() throws {
         let valid = SigningFixture.zip([("Payload/A.app/a", Data("content".utf8))])
         for count in 0..<valid.count {
