@@ -1193,8 +1193,8 @@ public final class TabBarComponent: Component {
                 self.flashOutline.layer.cornerRadius = radius
                 self.flashOutline.layer.borderWidth = 1
                 self.flashOutline.layer.borderColor = outline.withAlphaComponent(0.75).cgColor
-                self.flashGlow.layer.shadowColor = UIColor(rgb: 0xc11f17).cgColor
-                self.flashGlow.layer.shadowOpacity = 0.30
+                self.flashGlow.layer.shadowColor = outline.cgColor
+                self.flashGlow.layer.shadowOpacity = 0.37
                 self.flashGlow.layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: tabsFrame.size), cornerRadius: radius).cgPath
             }
 

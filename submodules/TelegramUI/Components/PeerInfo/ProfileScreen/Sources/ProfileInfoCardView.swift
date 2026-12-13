@@ -197,6 +197,9 @@ final class ProfileInfoCardView: UIView {
     /// Updates the rows' content for a card `width` wide and returns each row's height, in order. A text built in
     /// `textSentinels` takes `colors` through `transition`.
     func measure(rows: [Row], width: CGFloat, context: AccountContext, theme: PresentationTheme, colors: Colors, transition: ComponentTransition) -> [CGFloat] {
+        let flashPalette = theme.overallDarkAppearance ? GGFlashStormView.currentVariant.palette : nil
+        self.fill.layer.borderWidth = flashPalette == nil ? 0 : 0.75
+        self.fill.layer.borderColor = flashPalette.map { UIColor(rgb: $0.border, alpha: 0.58).cgColor }
         let ids = Set(rows.map(\.id))
         for (id, view) in self.rowViews where !ids.contains(id) {
             view.removeFromSuperview()

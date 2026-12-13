@@ -36,11 +36,13 @@ final class PeerInfoScreenItemSectionContainerNode: ASDisplayNode {
     }
     
     func update(context: AccountContext, width: CGFloat, safeInsets: UIEdgeInsets, hasCorners: Bool, presentationData: PresentationData, items: [PeerInfoScreenItem], transition: ContainedViewLayoutTransition, flashStyle: Bool = false) -> CGFloat {
-        let clipsFlashCorners = hasCorners && flashStyle
-        self.backgroundNode.backgroundColor = clipsFlashCorners ? UIColor(rgb: GGFlashStormView.isReverseFlash ? 0x170e08 : 0x1b0509, alpha: 0.79) : presentationData.theme.list.itemBlocksBackgroundColor
+        let palette = hasCorners && flashStyle ? GGFlashStormView.currentVariant.palette : nil
+        let clipsFlashCorners = palette != nil
+        self.backgroundNode.backgroundColor = palette.map { UIColor(rgb: $0.surface, alpha: 0.81) } ?? presentationData.theme.list.itemBlocksBackgroundColor
         self.backgroundNode.layer.cornerRadius = clipsFlashCorners ? 26 : 0
-        self.backgroundNode.layer.borderWidth = clipsFlashCorners ? UIScreenPixel : 0
-        self.backgroundNode.layer.borderColor = UIColor(rgb: GGFlashStormView.isReverseFlash ? 0xb39224 : 0xbf3041, alpha: 0.62).cgColor
+        self.backgroundNode.layer.cornerCurve = .continuous
+        self.backgroundNode.layer.borderWidth = clipsFlashCorners ? 0.75 : 0
+        self.backgroundNode.layer.borderColor = palette.map { UIColor(rgb: $0.border, alpha: 0.58).cgColor }
         self.topSeparatorNode.backgroundColor = presentationData.theme.list.itemBlocksSeparatorColor
         self.bottomSeparatorNode.backgroundColor = presentationData.theme.list.itemBlocksSeparatorColor
         
@@ -96,6 +98,7 @@ final class PeerInfoScreenItemSectionContainerNode: ASDisplayNode {
             if bottomItem == nil { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
             let roundsRow = clipsFlashCorners && !corners.isEmpty && !(item is PeerInfoScreenHeaderItem) && !(item is PeerInfoScreenCommentItem)
             itemNode.layer.cornerRadius = roundsRow ? 26 : 0
+            itemNode.layer.cornerCurve = .continuous
             itemNode.layer.maskedCorners = corners
             itemNode.clipsToBounds = roundsRow
             let itemHeight = itemNode.update(context: context, width: width, safeInsets: safeInsets, presentationData: presentationData, item: item, topItem: topItem, bottomItem: bottomItem, hasCorners: hasCorners, transition: itemTransition)

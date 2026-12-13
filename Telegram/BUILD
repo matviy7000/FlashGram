@@ -386,6 +386,14 @@ filegroup(
     ],
 )
 
+filegroup(
+    name = "FlashGramStormTextures",
+    srcs = [
+        "Telegram-iOS/FlashStormClouds.jpg",
+        "Telegram-iOS/ReverseFlashStormClouds.jpg",
+    ],
+)
+
 # GHOST: the official Telegram icon as loose images (1x/2x/3x), for the icon picker's default row.
 filegroup(
     name = "TelegramIconPreview",
@@ -2235,6 +2243,7 @@ ios_application(
     resources = [
         ":LaunchScreen",
         ":FlashGramEmblems",
+        ":FlashGramStormTextures",
         ":TelegramIconPreview",
         "//third-party/llama:llama-LICENSE.txt",
         #":DefaultAppIcon",

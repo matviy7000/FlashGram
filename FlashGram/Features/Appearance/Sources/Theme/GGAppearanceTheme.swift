@@ -144,7 +144,7 @@ enum GGAppearanceTheme {
             let control = UIColor.white
             let inactiveWaveform = raised.mixedWith(accent, alpha: 0.58)
             let buttonSurface = PresentationThemeVariableColor(withWallpaper: raised.withAlphaComponent(0.90), withoutWallpaper: raised)
-            let buttonStroke = PresentationThemeVariableColor(color: border.withAlphaComponent(0.55))
+            let buttonStroke = PresentationThemeVariableColor(color: border.withAlphaComponent(0.63))
             let buttonText = PresentationThemeVariableColor(color: .white)
             let message = chat.message
             let recording = chat.inputPanel.mediaRecordingControl.withUpdated(buttonColor: action, micLevelColor: accent, activeIconColor: .white)
@@ -157,11 +157,11 @@ enum GGAppearanceTheme {
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
                     return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: pressed,
-                                                stroke: fill.mixedWith(border, alpha: 0.09), reactionInactiveBackground: fill,
+                                                stroke: fill.mixedWith(border, alpha: 0.43), reactionInactiveBackground: fill,
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)
                 }
-                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.93),
+                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.91),
                                           withoutWallpaper: components(bubble.withoutWallpaper, alpha: 1))
             }
 
@@ -195,7 +195,7 @@ enum GGAppearanceTheme {
                                                                 dateTextColor: buttonText),
                 inputPanel: chat.inputPanel.withUpdated(panelControlAccentColor: accent, panelControlColor: control,
                                                        inputBackgroundColor: raised,
-                                                       inputStrokeColor: border.withAlphaComponent(0.40),
+                                                       inputStrokeColor: border.withAlphaComponent(0.55),
                                                        inputPlaceholderColor: .white, inputTextColor: .white, inputControlColor: control,
                                                        actionControlFillColor: action, actionControlForegroundColor: .white,
                                                        primaryTextColor: .white, secondaryTextColor: .white, mediaRecordingDotColor: accent,
@@ -221,7 +221,7 @@ enum GGAppearanceTheme {
                                                                                    inputTextColor: .white, inputPlaceholderTextColor: .white)
             )
             list = list.withUpdated(itemPrimaryTextColor: .white, itemSecondaryTextColor: .white, itemAccentColor: .white,
-                                    itemPlaceholderTextColor: .white, itemBlocksBackgroundColor: surface.withAlphaComponent(0.90),
+                                    itemPlaceholderTextColor: .white, itemBlocksBackgroundColor: surface.withAlphaComponent(0.81),
                                     itemHighlightedBackgroundColor: pressed, sectionHeaderTextColor: .white, freeTextColor: .white,
                                     itemCheckColors: list.itemCheckColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white))
             chatList = chatList.withUpdated(backgroundColor: surface, itemBackgroundColor: surface, pinnedItemBackgroundColor: .clear,

@@ -911,15 +911,12 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
             backgroundStateIndex = 0
         }
         self.backgroundLayer.update(stateIndex: backgroundStateIndex, isEnergySavingEnabled: params.state.isEnergySavingEnabled, transition: transition)
-        let usesFlash = GGFlashStormView.isDesignEnabled && !self.isAnimatedOutToGroupCall
-        let isReverseFlash = GGFlashStormView.isReverseFlash
-        let showsFlashStorm = usesFlash && !havePrimaryVideo
-        let flashPalette = usesFlash ? ContentOverlayButton.Palette(
-            idle: UIColor(rgb: isReverseFlash ? 0x382706 : 0x4a0a18),
-            active: UIColor(rgb: isReverseFlash ? 0x895718 : 0xad1933),
-            destructive: UIColor(rgb: isReverseFlash ? 0xb51a34 : 0xcd2038),
-            rim: UIColor(rgb: isReverseFlash ? 0xfacc15 : 0xffb04a)
-        ) : nil
+        let themePalette = !self.isAnimatedOutToGroupCall ? GGFlashStormView.currentVariant.palette : nil
+        let showsFlashStorm = themePalette != nil && !havePrimaryVideo
+        let flashPalette = themePalette.map {
+            ContentOverlayButton.Palette(idle: UIColor(rgb: $0.raised), active: UIColor(rgb: $0.action),
+                                         destructive: UIColor(rgb: 0xc51e21), rim: UIColor(rgb: $0.border))
+        }
         transition.setFrame(view: self.flashStormView, frame: visualBackgroundFrame)
         if showsFlashStorm {
             self.flashStormView.configure(active: true, animate: GGFlashStormView.isAnimationsEnabled && !params.state.isEnergySavingEnabled)
@@ -940,7 +937,7 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
         }
         if showsFlashStorm {
             transition.setFrame(layer: self.flashBlobBackgroundLayer, frame: visualBackgroundFrame)
-            self.flashBlobBackgroundLayer.backgroundColor = UIColor(rgb: isReverseFlash ? 0xeab308 : 0xff632d).cgColor
+            self.flashBlobBackgroundLayer.backgroundColor = themePalette.map { UIColor(rgb: $0.accent).cgColor }
         }
         
         let backgroundAlpha = self.isAnimatedOutToGroupCall ? 0.0 : 1.0
