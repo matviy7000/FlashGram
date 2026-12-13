@@ -77,10 +77,10 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         return self.title != externalURL && !self.performer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil) {
+    init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil, id: String = UUID().uuidString) {
         let link = GGMusicServiceLink(url)
         let original = link?.original.absoluteString ?? url
-        self.id = UUID().uuidString
+        self.id = id
         self.title = title.map { String($0.prefix(512)) } ?? original
         self.performer = performer.map { String($0.prefix(512)) } ?? link?.service.rawValue ?? ""
         self.duration = duration

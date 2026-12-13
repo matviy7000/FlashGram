@@ -10,23 +10,33 @@ struct GGMusicOption {
     let action: () -> Void
 }
 
-final class GGMusicOptionsController: UIViewController {
+final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
+    enum Content {
+        case message(String)
+        case url(initial: String, submit: (String) -> Void)
+    }
+
     private let heading: String
     private let choices: [GGMusicOption]
     private let dark: Bool
     private let style: GGMusicThemeStyle
+    private let content: Content?
+    private var urlField: UITextField?
+    private var submitButton: UIButton?
+    private var focusedURL = false
 
-    init(title: String, options: [GGMusicOption], dark: Bool) {
+    init(title: String, options: [GGMusicOption], dark: Bool, content: Content? = nil) {
         self.heading = title
         self.choices = options
         self.dark = dark
         self.style = GGMusicAppearance.current
+        self.content = content
         super.init(nibName: nil, bundle: nil)
         self.modalPresentationStyle = .pageSheet
         if let sheet = self.sheetPresentationController {
             sheet.prefersGrabberVisible = true
             sheet.preferredCornerRadius = 24
-            if #available(iOS 16.0, *) {
+            if content == nil, #available(iOS 16.0, *) {
                 let height = CGFloat(options.count + 1) * 58 + 76
                 sheet.detents = [.custom { min(height, $0.maximumDetentValue) }]
             } else {
@@ -39,8 +49,8 @@ final class GGMusicOptionsController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let palette = self.dark ? self.style.flashVariant.palette : nil
-        let accent = self.style.accent(dark: self.dark)
+        let palette = self.dark ? (GGFlashState.shared.variant.palette ?? self.style.flashVariant.palette) : nil
+        let accent = palette.map { UIColor(rgb: $0.accent) } ?? self.style.accent(dark: self.dark)
         let surface = self.dark ? UIColor(white: 0.045, alpha: 1) : UIColor(white: 0.97, alpha: 1)
         let rowColor = palette.map { UIColor(rgb: $0.raised) } ?? UIColor(white: self.dark ? 0.13 : 1, alpha: 1)
         let textColor: UIColor = self.dark ? .white : .black
@@ -81,14 +91,72 @@ final class GGMusicOptionsController: UIViewController {
         title.accessibilityTraits.insert(.header)
         list.addArrangedSubview(title)
         list.setCustomSpacing(16, after: title)
+        switch self.content {
+        case let .message(message):
+            let label = UILabel()
+            label.text = message
+            label.textColor = textColor.withAlphaComponent(self.dark ? 0.88 : 0.78)
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            list.addArrangedSubview(label)
+            list.setCustomSpacing(16, after: label)
+        case let .url(initial, _):
+            let field = UITextField()
+            field.text = initial
+            field.attributedPlaceholder = NSAttributedString(string: "https://…", attributes: [
+                .foregroundColor: textColor.withAlphaComponent(self.dark ? 0.65 : 0.60)
+            ])
+            field.accessibilityLabel = self.heading
+            field.textColor = textColor
+            field.backgroundColor = rowColor
+            field.tintColor = accent
+            field.font = .preferredFont(forTextStyle: .body)
+            field.adjustsFontForContentSizeCategory = true
+            field.layer.cornerRadius = 14
+            field.layer.cornerCurve = .continuous
+            field.layer.borderWidth = 0.5
+            field.layer.borderColor = accent.withAlphaComponent(0.52).cgColor
+            field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
+            field.leftViewMode = .always
+            field.keyboardType = .URL
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.textContentType = .URL
+            field.clearButtonMode = .whileEditing
+            field.returnKeyType = .go
+            field.enablesReturnKeyAutomatically = true
+            field.delegate = self
+            field.addTarget(self, action: #selector(self.updateSubmit), for: .editingChanged)
+            self.urlField = field
+            field.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+            list.addArrangedSubview(field)
+
+            var configuration = UIButton.Configuration.filled()
+            configuration.cornerStyle = .medium
+            configuration.title = GGStrings.Music.save
+            configuration.baseBackgroundColor = palette.map { UIColor(rgb: $0.action) } ?? accent
+            configuration.baseForegroundColor = .white
+            let submit = GGMusicControlButton(frame: .zero)
+            submit.configuration = configuration
+            submit.addTarget(self, action: #selector(self.submitURL), for: .touchUpInside)
+            submit.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+            self.submitButton = submit
+            list.addArrangedSubview(submit)
+            self.updateSubmit()
+        case nil:
+            break
+        }
         for option in self.choices {
             var configuration = UIButton.Configuration.filled()
             configuration.cornerStyle = .medium
-            configuration.baseBackgroundColor = rowColor
-            configuration.baseForegroundColor = option.destructive ? .systemRed : textColor
+            let isConfirmation: Bool
+            if case .message = self.content { isConfirmation = true } else { isConfirmation = false }
+            configuration.baseBackgroundColor = isConfirmation ? (palette.map { UIColor(rgb: $0.action) } ?? accent) : rowColor
+            configuration.baseForegroundColor = isConfirmation ? .white : option.destructive ? .systemRed : textColor
             configuration.title = option.title
             configuration.imagePadding = 14
-            configuration.image = UIImage(systemName: option.icon)?.withTintColor(option.destructive ? .systemRed : accent, renderingMode: .alwaysOriginal)
+            configuration.image = UIImage(systemName: option.icon)?.withTintColor(isConfirmation ? .white : option.destructive ? .systemRed : accent, renderingMode: .alwaysOriginal)
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 12)
             let button = GGMusicControlButton(frame: .zero)
             button.configuration = configuration
@@ -110,5 +178,29 @@ final class GGMusicOptionsController: UIViewController {
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         close.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
         list.addArrangedSubview(close)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !self.focusedURL, let field = self.urlField {
+            self.focusedURL = true
+            field.becomeFirstResponder()
+        }
+    }
+
+    @objc private func updateSubmit() {
+        self.submitButton?.isEnabled = self.urlField?.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    @objc private func submitURL() {
+        guard case let .url(_, submit) = self.content, let value = self.urlField?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, self.submitButton?.isEnabled == true else { return }
+        self.submitButton?.isEnabled = false
+        self.dismiss(animated: true) { submit(value) }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        self.submitURL()
+        return false
     }
 }

@@ -19,9 +19,22 @@ struct GGMusicServiceLink {
         self.service == .spotify && self.embed.path.split(separator: "/").dropFirst().first == "playlist"
     }
 
+    var spotifyTrackPath: String? {
+        guard self.service == .spotify else { return nil }
+        let parts = self.embed.path.split(separator: "/")
+        guard parts.count == 3, parts[1] == "track" || parts[1] == "episode" else { return nil }
+        return "/" + parts.dropFirst().joined(separator: "/")
+    }
+
     var youtubePlaylistID: String? {
-        guard self.service == .youtube, self.embed.path == "/embed/videoseries" else { return nil }
-        return URLComponents(url: self.embed, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "list" })?.value
+        guard self.service == .youtube,
+              let value = URLComponents(url: self.original, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "list" })?.value,
+              (10 ... 128).contains(value.count), Self.isYouTubeID(value) else { return nil }
+        return value
+    }
+
+    private static func isYouTubeID(_ value: String) -> Bool {
+        return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
     }
 
     func playbackRequest(bundleIdentifier: String?, autoplay: Bool) -> URLRequest {
@@ -45,6 +58,13 @@ struct GGMusicServiceLink {
             request.setValue("https://\(bundleIdentifier.lowercased())", forHTTPHeaderField: "Referer")
         }
         return request
+    }
+
+    func allowsPlayerFrame(_ url: URL, isMainFrame: Bool) -> Bool {
+        if url.scheme == "about" { return !isMainFrame || url.absoluteString == "about:blank" }
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil else { return false }
+        return !isMainFrame || (url.host == self.embed.host
+            && url.path.split(separator: "/") == self.embed.path.split(separator: "/"))
     }
 
     init?(_ input: String) {
@@ -83,10 +103,9 @@ struct GGMusicServiceLink {
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let video = host == "youtu.be" ? parts.first : query.first(where: { $0.name == "v" })?.value
             let playlist = query.first(where: { $0.name == "list" })?.value
-            func valid(_ value: String) -> Bool { return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") } }
-            if let video, video.count == 11, valid(video) {
+            if let video, video.count == 11, Self.isYouTubeID(video) {
                 components = URLComponents(string: "https://www.youtube.com/embed/\(video)")!
-            } else if let playlist, playlist.count <= 128, playlist.count >= 10, valid(playlist) {
+            } else if let playlist, (10 ... 128).contains(playlist.count), Self.isYouTubeID(playlist) {
                 components = URLComponents(string: "https://www.youtube.com/embed/videoseries")!
                 components.queryItems = [URLQueryItem(name: "list", value: playlist)]
             } else { return nil }
@@ -132,7 +151,7 @@ struct GGMusicServiceQueue {
     }
 }
 
-final class GGMusicServiceController: ViewController, WKNavigationDelegate {
+final class GGMusicServiceController: ViewController, WKNavigationDelegate, WKUIDelegate {
     private let session: GGMusicSession
     private let context: AccountContext
     private var queue: GGMusicServiceQueue
@@ -202,9 +221,11 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = false
-        configuration.mediaTypesRequiringUserActionForPlayback = self.link.service == .youtube || self.link.service == .soundCloud ? [] : .all
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         self.webView = webView
         self.displayNode.view.addSubview(webView)
         self.retryButton.setTitle(GGStrings.Music.retryPlayback, for: .normal)
@@ -225,7 +246,9 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         self.spinner.startAnimating()
         self.retryButton.isHidden = true
         self.updateSelection()
-        self.session.playServiceAudioFromChannels(track) { [weak self] started in
+        self.session.playServiceAudioFromChannels(track, mayStart: { [weak self] in
+            self?.isVisible == true && self?.isActive == true
+        }) { [weak self] started in
             guard let self, self.searchingChannels else { return }
             self.searchingChannels = false
             self.spinner.stopAnimating()
@@ -289,7 +312,8 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     }
 
     private func loadPlayer() {
-        guard self.isVisible, self.isActive, !self.loaded, !self.searchingChannels, let webView = self.webView else { return }
+        guard self.isVisible, self.isActive, !self.loaded, !self.searchingChannels, let webView = self.webView,
+              webView.bounds.width > 0, webView.bounds.height > 0 else { return }
         self.loaded = true
         webView.isHidden = false
         self.resetNotice()
@@ -298,11 +322,38 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         self.retryButton.isHidden = true
         self.spinner.startAnimating()
         if self.link.service == .spotify {
-            // The embed URL is assembled from a fixed host, an allowed kind and an ASCII ID.
+            // Both values are built from the validated Spotify resource kind and ASCII identifier.
+            let uri = "spotify:" + self.link.embed.path.split(separator: "/").dropFirst().joined(separator: ":")
             let html = """
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#121212}</style>
-            <iframe src="\(self.link.embed.absoluteString)" allow="autoplay; clipboard-write; encrypted-media; fullscreen"></iframe>
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://open.spotify.com; style-src 'unsafe-inline'; frame-src https://open.spotify.com">
+            <style>html,body,#player,iframe{margin:0;width:100%;height:100%;border:0;background:#121212}</style>
+            <div id="player"><div id="embed"></div></div>
+            <script>
+            let ready = false;
+            const fallback = setTimeout(() => {
+                if (ready) return;
+                ready = true;
+                const frame = document.createElement('iframe');
+                frame.src = '\(self.link.embed.absoluteString)';
+                frame.allow = 'autoplay; encrypted-media; fullscreen';
+                document.getElementById('player').replaceChildren(frame);
+            }, 3000);
+            window.onSpotifyIframeApiReady = api => {
+                if (ready) return;
+                api.createController(document.getElementById('embed'), {
+                    uri: '\(uri)', width: window.innerWidth, height: window.innerHeight
+                }, controller => {
+                    controller.addListener('ready', () => {
+                        if (ready) return;
+                        ready = true;
+                        clearTimeout(fallback);
+                        if (\(autoplay ? "true" : "false")) controller.play();
+                    });
+                });
+            };
+            </script>
+            <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
             """
             self.navigation = webView.loadHTMLString(html, baseURL: nil)
         } else {
@@ -348,6 +399,7 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
         super.containerLayoutUpdated(layout, transition: transition)
         self.layout = layout
         self.layoutPlayer(layout)
+        self.loadPlayer()
     }
 
     private func layoutPlayer(_ layout: ContainerViewLayout) {
@@ -400,17 +452,17 @@ final class GGMusicServiceController: ViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        // Keep playback inside the provider's embedded page and allow its media subframes.
-        guard let url = navigationAction.request.url, let targetFrame = navigationAction.targetFrame else {
+        guard navigationAction.navigationType != .linkActivated, let url = navigationAction.request.url,
+              let targetFrame = navigationAction.targetFrame, self.link.allowsPlayerFrame(url, isMainFrame: targetFrame.isMainFrame) else {
             decisionHandler(.cancel)
             return
         }
-        if url.scheme == "about" { decisionHandler(.allow); return }
-        guard url.scheme == "https" else { decisionHandler(.cancel); return }
-        if targetFrame.isMainFrame {
-            guard url.host == self.link.embed.host else { decisionHandler(.cancel); return }
-        }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        return nil
     }
 
     deinit { self.background?.dispose(); self.webView?.stopLoading() }

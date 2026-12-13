@@ -946,11 +946,20 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     func prompt(title: String, text: String = "", url: Bool = false, completion: @escaping (String) -> Void) {
         let libraryAction = self.session.libraryAction()
+        if url {
+            let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+            self.search.resignFirstResponder()
+            let form = GGMusicOptionsController(title: title, options: [], dark: dark, content: .url(initial: text, submit: { [weak self] value in
+                guard let self, self.session.consume(libraryAction) else { return }
+                completion(value)
+            }))
+            self.native(form)
+            return
+        }
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.addTextField { field in
             field.text = text
-            field.keyboardType = url ? .URL : .default
-            field.autocapitalizationType = url ? .none : .sentences
+            field.autocapitalizationType = .sentences
             field.autocorrectionType = .no
         }
         alert.addAction(UIAlertAction(title: GGStrings.Music.cancel, style: .cancel))
@@ -1011,28 +1020,37 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.error(GGStrings.Music.invalidLink)
             return
         }
-        if self.session.playSavedServiceMatch(for: track, downloadedOnly: true) { return }
-        let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
-        navigation.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
+        self.session.playServiceAudioFromChannels(track, timeoutSeconds: 2.5, mayStart: { [weak self, weak navigation] in
+            guard let self, let navigation else { return false }
+            return UIApplication.shared.applicationState == .active && self.isVisible && navigation.topViewController === self
+        }) { [weak self, weak navigation] started in
+            guard !started, UIApplication.shared.applicationState == .active, let self, let navigation,
+                  self.isVisible, navigation.topViewController === self else { return }
+            let queue = GGMusicServiceQueue(selected: track, link: link, playlist: playlist)
+            navigation.pushViewController(GGMusicServiceController(session: self.session, queue: queue))
+        }
     }
 
     func importServicePlaylist(_ link: GGMusicServiceLink, target: String?, title: String? = nil) {
+        let source: GGMusicImportController.Source
+        if link.isSpotifyPlaylist {
+            source = .spotify(link)
+        } else if let id = link.youtubePlaylistID {
+            source = .youtube(id, title)
+        } else {
+            return
+        }
         let consent = link.isSpotifyPlaylist ? GGStrings.Music.spotifyImportConsent : GGStrings.Music.youtubeImportConsent
-        self.confirm(title: GGStrings.Music.addLink, text: consent) { [weak self] action in
-            guard let self, let navigation = self.navigationController as? NavigationController,
-                  let continuation = self.session.continueAfterNavigation(action) else { return }
-            let source: GGMusicImportController.Source
-            if link.isSpotifyPlaylist {
-                source = .spotify(link)
-            } else if let id = link.youtubePlaylistID {
-                source = .youtube(id, title)
-            } else {
-                return
-            }
+        let libraryAction = self.session.libraryAction()
+        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+        let confirm = GGMusicOption(title: GGStrings.Music.addLink, icon: "link.badge.plus") { [weak self] in
+            guard let self, let navigation = self.navigationController as? NavigationController, navigation.topViewController === self,
+                  self.session.consume(libraryAction), let continuation = self.session.continueAfterNavigation(libraryAction) else { return }
             navigation.pushViewController(GGMusicImportController(
                 session: self.session, source: source, target: target, libraryAction: continuation
             ))
         }
+        self.native(GGMusicOptionsController(title: GGStrings.Music.addLink, options: [confirm], dark: dark, content: .message(consent)))
     }
 
     func findSongs(in playlistId: String? = nil) {
@@ -1778,6 +1796,7 @@ final class GGMusicImportController: GGMusicScreen {
 
     private let source: Source
     private var spotifyPage: GGSpotifyPlaylistPage?
+    private var spotifySnapshot: GGSpotifyPlaylistPage.Page?
     private let target: String?
     private var libraryAction: GGMusicLibraryAction<GGAccountSettingSnapshot<[GGMusicPlaylist]>>
     private let scan = GGMusicChannelScan()
@@ -1788,7 +1807,6 @@ final class GGMusicImportController: GGMusicScreen {
     private var scanning = true
     private var complete = false
     private var scanStarted = false
-    private var scannedCount = 0
     private var serviceTitle: String?
     override var allowsPlayer: Bool { return false }
     override var screenTitle: String {
@@ -1824,10 +1842,11 @@ final class GGMusicImportController: GGMusicScreen {
         self.scanStarted = true
         self.scanning = true
         self.complete = false
-        self.tracks = []
-        self.selected = []
-        self.total = 0
-        self.scannedCount = 0
+        if self.spotifySnapshot == nil {
+            self.tracks = []
+            self.selected = []
+            self.total = 0
+        }
         self.refresh()
         switch self.source {
         case let .channel(channel):
@@ -1859,12 +1878,11 @@ final class GGMusicImportController: GGMusicScreen {
     }
 
     private func beginSpotifyScan(_ link: GGMusicServiceLink) {
-        let page = GGSpotifyPlaylistPage(url: link.original, maximumTracks: GGMusicLibrary.maximumTracks)
+        let page = GGSpotifyPlaylistPage(link: link, maximumTracks: GGMusicLibrary.maximumTracks)
         self.spotifyPage = page
-        page.load(progress: { [weak self, weak page] found, total in
+        page.load(previous: self.spotifySnapshot, progress: { [weak self, weak page] snapshot in
             guard let self, let page, self.spotifyPage === page else { return }
-            self.total = total
-            self.scannedCount = found
+            self.applySpotifySnapshot(snapshot)
             self.refresh()
         }, completion: { [weak self, weak page] result in
             guard let self, let page, self.spotifyPage === page else { return }
@@ -1872,20 +1890,7 @@ final class GGMusicImportController: GGMusicScreen {
             self.scanning = false
             switch result {
             case let .success(snapshot):
-                self.serviceTitle = snapshot.title.flatMap { $0.isEmpty ? nil : $0 }
-                self.total = snapshot.total
-                self.scannedCount = 0
-                var positions = Set<Int>()
-                self.tracks = snapshot.rows.sorted { $0.position < $1.position }.compactMap { row in
-                    guard (0 ..< snapshot.total).contains(row.position),
-                          let item = GGMusicServiceLink(row.url), item.service == .spotify,
-                          let kind = item.embed.path.split(separator: "/").dropFirst().first,
-                          kind == "track" || kind == "episode",
-                          positions.insert(row.position).inserted else { return nil }
-                    return GGMusicTrack(url: item.original.absoluteString, title: row.title.isEmpty ? nil : row.title,
-                                        performer: row.artist.isEmpty ? nil : row.artist, duration: Self.spotifyDuration(row.duration), artworkURL: row.image)
-                }
-                self.complete = positions.count == snapshot.total
+                self.applySpotifySnapshot(snapshot)
             case let .failure(error):
                 if case .tooLarge? = error as? GGSpotifyPlaylistPage.Failure {
                     self.error(GGStrings.Music.serviceImportLimit)
@@ -1895,6 +1900,21 @@ final class GGMusicImportController: GGMusicScreen {
             }
             self.refresh()
         })
+    }
+
+    private func applySpotifySnapshot(_ snapshot: GGSpotifyPlaylistPage.Page) {
+        self.complete = snapshot.isComplete
+        guard self.spotifySnapshot != snapshot else { return }
+        self.spotifySnapshot = snapshot
+        self.serviceTitle = snapshot.title.flatMap { $0.isEmpty ? nil : $0 } ?? self.serviceTitle
+        self.total = snapshot.displayTotal
+        var existingIDs = Dictionary(grouping: self.tracks.reversed(), by: \.sourceKey).mapValues { $0.map(\.id) }
+        self.tracks = snapshot.rows.map { row in
+            let id = existingIDs[row.url]?.popLast() ?? UUID().uuidString
+            return GGMusicTrack(url: row.url, title: row.title.isEmpty ? nil : row.title,
+                                performer: row.artist, duration: Self.spotifyDuration(row.duration), artworkURL: row.image, id: id)
+        }
+        self.selected.formIntersection(Set(self.tracks.map(\.id)))
     }
 
     private static func spotifyDuration(_ text: String) -> Int {
@@ -1909,7 +1929,10 @@ final class GGMusicImportController: GGMusicScreen {
     }
 
     override func viewWillDisappear(_ animated: Bool) {
-        self.cancelScan()
+        if self.scanning {
+            self.cancelScan()
+            self.scanStarted = false
+        }
         super.viewWillDisappear(animated)
     }
 
@@ -1925,7 +1948,7 @@ final class GGMusicImportController: GGMusicScreen {
 
     fileprivate override func makeSections() -> [GGMusicSection] {
         let tracks = self.tracks.filter { self.matches($0.title + " " + $0.performer) }
-        var info = GGStrings.Music.scanProgress(found: String(max(self.tracks.count, self.scannedCount)), total: String(self.total))
+        var info = GGStrings.Music.scanProgress(found: String(self.tracks.count), total: String(self.total))
         info += "\n" + (self.scanning ? GGStrings.Music.loading : self.complete ? GGStrings.Music.importInfo : GGStrings.Music.scanIncomplete)
         var actions: [GGMusicRow] = [
             .action("all", GGStrings.Music.selectAll, !tracks.isEmpty),

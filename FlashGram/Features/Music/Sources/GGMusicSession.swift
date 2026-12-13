@@ -9,6 +9,12 @@ import GGCore
 /// Owned by one account's root tab. No global account/player cache. Pushed screens share this
 /// owner, while Telegram's MediaManager owns the actual audio session and lock-screen controls.
 final class GGMusicSession {
+    private struct ServiceAudio {
+        let track: GGMusicTrack
+        let playlist: GGMusicPlaylist?
+        let reference: FileMediaReference
+    }
+
     let context: AccountContext
     let downloads: GGMusicDownloads
     private var librarySnapshot: GGAccountSettingSnapshot<[GGMusicPlaylist]>
@@ -91,7 +97,8 @@ final class GGMusicSession {
     }
 
     @discardableResult
-    private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false) -> Bool {
+    private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false,
+                               initialReference: FileMediaReference? = nil) -> Bool {
         self.cancelServiceLookup()
         let action = self.libraryAction()
         guard self.consume(action) else { return false }
@@ -101,8 +108,14 @@ final class GGMusicSession {
         self.requestedTrack = track
         self.playlistId = playlistId
         let context = self.context
-        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, resolver: {
-            GGMusicLibrary.playbackReference($0, context: context)
+        var firstReference = initialReference
+        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, resolver: { selected in
+            // Reuse the reference the lookup just checked. Later selections still resolve fresh.
+            if let reference = firstReference {
+                firstReference = nil
+                if selected.id == track.id { return .single(reference) }
+            }
+            return GGMusicLibrary.playbackReference(selected, context: context)
         })
         guard self.generation == token, self.isCurrent(action) else { playlist.invalidate(); return false }
         self.playback = playlist
@@ -145,41 +158,59 @@ final class GGMusicSession {
         }
     }
 
-    func playSavedServiceMatch(for serviceTrack: GGMusicTrack, downloadedOnly: Bool = false) -> Bool {
-        guard let matches = Self.serviceMatch(for: serviceTrack) else { return false }
+    private func savedServiceMatch(_ matches: (GGMusicTrack) -> Bool) -> (track: GGMusicTrack, playlist: GGMusicPlaylist)? {
+        var online: (GGMusicTrack, GGMusicPlaylist)?
         for playlist in self.playlists {
-            if let track = playlist.tracks.first(where: {
-                matches($0) && (!downloadedOnly || GGMusicLibrary.isOffline($0, context: self.context))
-            }) {
-                return self.startPlayback(track, tracks: playlist.tracks, playlistId: playlist.id)
+            for track in playlist.tracks where matches(track) {
+                if GGMusicLibrary.isOffline(track, context: self.context) { return (track, playlist) }
+                if online == nil { online = (track, playlist) }
             }
         }
-        return false
+        return online
     }
 
-    func playServiceAudioFromChannels(_ serviceTrack: GGMusicTrack, completion: @escaping (Bool) -> Void) {
+    func playServiceAudioFromChannels(_ serviceTrack: GGMusicTrack, timeoutSeconds: Double = 8,
+                                      mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
         self.cancelServiceLookup()
-        guard let matches = Self.serviceMatch(for: serviceTrack) else { completion(false); return }
-        if self.playSavedServiceMatch(for: serviceTrack) { completion(true); return }
+        guard mayStart(), let matches = Self.serviceMatch(for: serviceTrack) else { completion(false); return }
         let id = UUID()
         self.serviceLookupId = id
         let location: SearchMessagesLocation = .general(scope: .channels, groupId: nil, tags: .music, minDate: nil, maxDate: nil, folderId: nil, communityId: nil)
-        let lookup = self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
-        |> map { result, _ -> GGMusicTrack? in
-            return result.messages.lazy.compactMap { message in
-                GGMusicLibrary.musicFile(message).map { GGMusicTrack(message: message, file: $0) }
-            }.first(where: matches)
+        let search = self.context.engine.messages.searchMessages(location: location, query: String(serviceTrack.title.prefix(160)), state: nil, limit: 30)
+        |> map { result, _ -> ServiceAudio? in
+            return result.messages.lazy.compactMap { message -> ServiceAudio? in
+                guard let file = GGMusicLibrary.musicFile(message) else { return nil }
+                let track = GGMusicTrack(message: message, file: file)
+                guard matches(track) else { return nil }
+                return ServiceAudio(track: track, playlist: nil, reference: .message(message: MessageReference(message), media: file))
+            }.first
         }
+        |> filter { $0 != nil }
         |> then(.single(nil))
+        let lookup: Signal<ServiceAudio?, NoError>
+        if let saved = self.savedServiceMatch(matches) {
+            lookup = GGMusicLibrary.playbackReference(saved.track, context: self.context)
+            |> then(.single(nil))
+            |> take(1)
+            |> mapToSignal { reference in
+                if let reference { return .single(ServiceAudio(track: saved.track, playlist: saved.playlist, reference: reference)) }
+                return search
+            }
+        } else {
+            lookup = search
+        }
+        let resolved = lookup
         |> take(1)
-        |> timeout(8, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(timeoutSeconds, queue: .mainQueue(), alternate: .single(nil))
         |> deliverOnMainQueue
         let request = MetaDisposable()
         self.serviceLookup.set(request)
-        request.set(lookup.start(next: { [weak self] track in
+        request.set(resolved.start(next: { [weak self] audio in
             guard let self, self.serviceLookupId == id else { return }
             self.serviceLookupId = nil
-            completion(track.map { self.startPlayback($0, tracks: [$0], playlistId: nil) } ?? false)
+            guard mayStart(), let audio else { completion(false); return }
+            completion(self.startPlayback(audio.track, tracks: audio.playlist?.tracks ?? [audio.track],
+                                          playlistId: audio.playlist?.id, initialReference: audio.reference))
         }))
     }
 

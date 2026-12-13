@@ -147,6 +147,38 @@ final class GGMusicLibraryTests: GGMusicTestCase {
                        "https://embed.music.apple.com/ua/album/album/123?i=456")
     }
 
+    func testYouTubeWatchLinkCanAlsoImportItsPlaylist() throws {
+        let link = try XCTUnwrap(GGMusicServiceLink("https://music.youtube.com/watch?v=abcdefghijk&list=PLabcdefghijk"))
+        XCTAssertEqual(link.youtubePlaylistID, "PLabcdefghijk")
+        XCTAssertEqual(link.embed.path, "/embed/abcdefghijk")
+    }
+
+    func testPlayerRejectsExternalAppAndNonEmbedNavigation() throws {
+        let link = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/track/0123456789ABCDEFGHIJKL"))
+        XCTAssertTrue(link.allowsPlayerFrame(link.embed, isMainFrame: true))
+        XCTAssertTrue(link.allowsPlayerFrame(URL(string: "about:blank")!, isMainFrame: true))
+        XCTAssertFalse(link.allowsPlayerFrame(link.original, isMainFrame: true))
+        XCTAssertFalse(link.allowsPlayerFrame(URL(string: "https://example.com")!, isMainFrame: true))
+        XCTAssertFalse(link.allowsPlayerFrame(URL(string: "spotify:track:0123456789ABCDEFGHIJKL")!, isMainFrame: false))
+    }
+
+    func testSpotifyPagesKeepUnindexedRowsAndReconcileLaterPositions() {
+        let first = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
+        let second = "https://open.spotify.com/track/ZYXWVUTSRQPONMLKJIHGFE"
+        func row(_ url: String, _ position: Int?) -> GGSpotifyPlaylistPage.Row {
+            return .init(position: position, url: url, title: "Test", artist: "Artist", image: "", duration: "3:17")
+        }
+        let initial = GGSpotifyPlaylistPage.Page(total: 0, rows: [row(first, nil), row(second + "?si=tracking", nil)], title: nil)
+            .merging(nil, limit: 6)
+        XCTAssertEqual(initial.rows.map(\.url), [first, second])
+        XCTAssertFalse(initial.isComplete)
+        let page = GGSpotifyPlaylistPage.Page(total: 3, rows: [row(second, 1), row(first, 0), row(first, 2)], title: "Playlist")
+            .merging(initial, limit: 6)
+        XCTAssertEqual(page.rows.map(\.url), [first, second, first])
+        XCTAssertEqual(page.rows.compactMap(\.position), [0, 1, 2])
+        XCTAssertTrue(page.isComplete)
+    }
+
     func testServiceQueueAcceptsPastedLinksWithoutAudioMetadata() throws {
         let pasted = GGMusicTrack(url: "https://music.youtube.com/watch?v=abcdefghijk")
         let next = GGMusicTrack(url: "https://www.youtube.com/watch?v=lmnopqrstuv", title: "Next", performer: "Artist")

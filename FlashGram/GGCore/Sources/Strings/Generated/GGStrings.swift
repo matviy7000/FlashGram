@@ -10256,7 +10256,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.save")
         }
 
-        /// The scan did not finish, timed out or reached a safety limit. You can import the tracks already found or scan again. Scanning again clears the selection.
+        /// Only part of the list was available. Import the tracks already found or retry.
         public static var scanIncomplete: Swift.String {
             return GGLocalization.shared.string("music.scanIncomplete")
         }
@@ -10356,7 +10356,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.spotifyImportConsent")
         }
 
-        /// Spotify may only offer a preview.
+        /// Spotify may only offer a preview. Tap Play in the player if it does not start.
         public static var spotifyPlaybackNotice: Swift.String {
             return GGLocalization.shared.string("music.spotifyPlaybackNotice")
         }
