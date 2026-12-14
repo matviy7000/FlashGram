@@ -1415,7 +1415,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             textColor = presentationInterfaceState.theme.chat.inputPanel.inputTextColor
             tintColor = presentationInterfaceState.theme.list.itemAccentColor
             baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
-            keyboardAppearance = presentationInterfaceState.theme.rootController.keyboardColor.keyboardAppearance
+            let theme = presentationInterfaceState.theme
+            keyboardAppearance = theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
+                ? .dark : theme.rootController.keyboardColor.keyboardAppearance
         }
         
         let paragraphStyle = NSMutableParagraphStyle()
@@ -2529,7 +2531,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     richTextInputNode.applyRichTextTheme(self.makeRichTextThemeColors(interfaceState.theme))
                 }
 
-                let keyboardAppearance = interfaceState.theme.rootController.keyboardColor.keyboardAppearance
+                let keyboardAppearance: UIKeyboardAppearance = interfaceState.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
+                    ? .dark : interfaceState.theme.rootController.keyboardColor.keyboardAppearance
                 if let richTextInputNode = self.richTextInputNode, richTextInputNode.keyboardAppearance != keyboardAppearance {
                     if richTextInputNode.isInputFirstResponder && richTextInputNode.isCurrentlyEmoji() {
                         richTextInputNode.initialPrimaryLanguage = "emoji"

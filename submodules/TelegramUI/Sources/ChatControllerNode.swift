@@ -84,6 +84,49 @@ import MessageWidget
 import ChatCompanion
 import CompanionSettingsScreen
 import TabBarLayout
+import GGAppearanceSettings
+
+private final class FlashChatKeyboardBackdrop {
+    let layer = CALayer()
+    let gradient = CAGradientLayer()
+    let keyboardFill = CALayer()
+    private var surface: UIColor?
+    private var keyboardColor: UIColor?
+
+    init() {
+        self.layer.opacity = 0.0
+        self.gradient.startPoint = CGPoint(x: 0.5, y: 0.0)
+        self.gradient.endPoint = CGPoint(x: 0.5, y: 1.0)
+        self.gradient.locations = [0.0, 0.52, 0.83, 1.0]
+        self.layer.addSublayer(self.keyboardFill)
+        self.layer.addSublayer(self.gradient)
+    }
+
+    func updateColors(surface: UIColor, keyboardColor: UIColor) {
+        guard self.surface != surface || self.keyboardColor != keyboardColor else { return }
+        self.surface = surface
+        self.keyboardColor = keyboardColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.gradient.colors = [
+            surface.withAlphaComponent(0.0).cgColor,
+            surface.withAlphaComponent(0.64).cgColor,
+            surface.mixedWith(keyboardColor, alpha: 0.64).withAlphaComponent(0.93).cgColor,
+            keyboardColor.cgColor
+        ]
+        self.keyboardFill.backgroundColor = keyboardColor.cgColor
+        CATransaction.commit()
+    }
+
+    func updateLayout(size: CGSize, panelTop: CGFloat, keyboardTop: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.layer.frame = CGRect(origin: .zero, size: size)
+        let fadeTop = max(0.0, min(panelTop, keyboardTop) - 54.0)
+        transition.updateFrame(layer: self.gradient, frame: CGRect(x: 0.0, y: fadeTop, width: size.width, height: keyboardTop - fadeTop), beginWithCurrentState: true)
+        // Continue the keyboard color behind its translucent surface and overlap the two layers at the seam.
+        let fillTop = max(fadeTop, keyboardTop - 1.0)
+        transition.updateFrame(layer: self.keyboardFill, frame: CGRect(x: 0.0, y: fillTop, width: size.width, height: size.height - fillTop), beginWithCurrentState: true)
+    }
+}
 
 final class VideoNavigationControllerDropContentItem: NavigationControllerDropContentItem {
     let itemNode: OverlayMediaItemNode
@@ -287,6 +330,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private let inputPanelOverlayNode: SparseNode
     private let inputPanelClippingNode: SparseNode
     let inputPanelBackgroundNode: NavigationBackgroundNode
+    private var flashKeyboardBackdrop: FlashChatKeyboardBackdrop?
     
     private var intrinsicInputPanelBackgroundNodeSize: CGSize?
     private var inputPanelBottomBackgroundSeparatorBaseOffset: CGFloat = 0.0
@@ -3171,6 +3215,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         let previousInputPanelBackgroundFrame = self.inputPanelBackgroundNode.frame
         transition.updateFrame(node: self.inputPanelContainerNode, frame: CGRect(origin: CGPoint(), size: layout.size))
         self.inputPanelContainerNode.update(size: layout.size, scrollableDistance: max(0.0, maximumInputNodeHeight - layout.standardInputHeight), isExpansionEnabled: isInputExpansionEnabled, transition: transition)
+        let usesSystemKeyboard = inputNodeForState == nil && self.inputPanelNode is ChatTextInputPanelNode
+        let showsKeyboardBackdrop = usesSystemKeyboard && !previewing && !isOverlay && !self.dismissedAsOverlay
+        self.updateFlashKeyboardBackdrop(layout: layout, panelFrame: showsKeyboardBackdrop ? apparentInputPanelFrame : nil,
+                                         previousPanelFrame: previousInputPanelBackgroundFrame, transition: transition)
         transition.updatePosition(node: self.inputPanelClippingNode, position: CGRect(origin: apparentInputBackgroundFrame.origin, size: layout.size).center, beginWithCurrentState: true)
         transition.updateBounds(node: self.inputPanelClippingNode, bounds: CGRect(origin: CGPoint(x: 0.0, y: apparentInputBackgroundFrame.origin.y), size: layout.size), beginWithCurrentState: true)
         transition.updatePosition(node: self.inputPanelOverlayNode, position: CGRect(origin: apparentInputBackgroundFrame.origin, size: layout.size).center, beginWithCurrentState: true)
@@ -6545,6 +6593,42 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         if let backgroundView {
             self.wrappingNode.contentNode.view.insertSubview(backgroundView, belowSubview: self.inputPanelContainerNode.view)
         }
+    }
+
+    private func updateFlashKeyboardBackdrop(layout: ContainerViewLayout, panelFrame: CGRect?,
+                                             previousPanelFrame: CGRect, transition: ContainedViewLayoutTransition) {
+        let keyboardHeight = min(layout.size.height, max(0.0, layout.inputHeight ?? 0.0))
+        let keyboardTop = layout.size.height - keyboardHeight
+        let surface = self.chatPresentationInterfaceState.theme.overallDarkAppearance
+            ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant) : nil
+        let showsBackdrop = surface != nil && panelFrame != nil && keyboardHeight > 0.0
+        guard showsBackdrop || (self.flashKeyboardBackdrop?.layer.opacity ?? 0.0) > 0.0 else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        let backdrop: FlashChatKeyboardBackdrop
+        if let current = self.flashKeyboardBackdrop {
+            backdrop = current
+        } else {
+            backdrop = FlashChatKeyboardBackdrop()
+            self.flashKeyboardBackdrop = backdrop
+            let restingTop = max(0.0, layout.size.height - layout.insets(options: []).bottom)
+            let previousPanelTop = previousPanelFrame.isEmpty ? panelFrame?.minY ?? restingTop : previousPanelFrame.minY
+            backdrop.updateLayout(size: layout.size, panelTop: previousPanelTop, keyboardTop: restingTop, transition: .immediate)
+            self.inputPanelContainerNode.layer.insertSublayer(backdrop.layer, at: 0)
+        }
+
+        if showsBackdrop, let surface {
+            let keyboardColor: UIColor = GGAppearanceSettings.amoledKeyboard.value ? .black : UIColor(white: 0.12, alpha: 1.0)
+            backdrop.updateColors(surface: surface, keyboardColor: keyboardColor)
+        }
+        if let panelFrame {
+            backdrop.updateLayout(size: layout.size, panelTop: panelFrame.minY, keyboardTop: keyboardTop, transition: transition)
+        }
+        let alpha = showsBackdrop ? min(1.0, keyboardHeight / 72.0) : 0.0
+        transition.updateAlpha(layer: backdrop.layer, alpha: alpha, beginWithCurrentState: true)
     }
 }
 
