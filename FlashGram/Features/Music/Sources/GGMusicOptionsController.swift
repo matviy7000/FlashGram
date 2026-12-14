@@ -24,6 +24,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
     private var urlField: UITextField?
     private var submitButton: UIButton?
     private var focusedURL = false
+    private var closing = false
 
     init(title: String, options: [GGMusicOption], dark: Bool, content: Content? = nil) {
         self.heading = title
@@ -32,7 +33,12 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         self.style = GGMusicAppearance.current
         self.content = content
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .pageSheet
+        if content != nil {
+            self.modalPresentationStyle = .overFullScreen
+            self.modalTransitionStyle = .crossDissolve
+        } else {
+            self.modalPresentationStyle = .pageSheet
+        }
         if let sheet = self.sheetPresentationController {
             sheet.prefersGrabberVisible = true
             sheet.preferredCornerRadius = 24
@@ -54,11 +60,47 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         let surface = self.dark ? UIColor(white: 0.045, alpha: 1) : UIColor(white: 0.97, alpha: 1)
         let rowColor = palette.map { UIColor(rgb: $0.raised) } ?? UIColor(white: self.dark ? 0.13 : 1, alpha: 1)
         let textColor: UIColor = self.dark ? .white : .black
-        self.view.backgroundColor = palette.map { UIColor(rgb: $0.surface) } ?? surface
         self.overrideUserInterfaceStyle = self.dark ? .dark : .light
+        let container: UIView
+        let verticalGuide: UILayoutGuide
+        if let content = self.content {
+            self.view.backgroundColor = UIColor.black.withAlphaComponent(0.57)
+            self.view.accessibilityViewIsModal = true
+            let panel = UIView()
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            panel.layer.cornerRadius = 24
+            panel.layer.cornerCurve = .continuous
+            panel.clipsToBounds = true
+            self.view.addSubview(panel)
+            let safeArea = self.view.safeAreaLayoutGuide
+            let preferredWidth = panel.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -24)
+            preferredWidth.priority = .defaultHigh
+            var constraints = [
+                preferredWidth,
+                panel.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
+                panel.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+                panel.topAnchor.constraint(greaterThanOrEqualTo: safeArea.topAnchor, constant: 8)
+            ]
+            switch content {
+            case .url:
+                constraints.append(panel.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor, constant: -10))
+            case .message:
+                constraints.append(panel.centerYAnchor.constraint(equalTo: safeArea.centerYAnchor))
+                constraints.append(panel.bottomAnchor.constraint(lessThanOrEqualTo: safeArea.bottomAnchor, constant: -8))
+            }
+            NSLayoutConstraint.activate(constraints)
+            container = panel
+            verticalGuide = panel.layoutMarginsGuide
+            panel.insetsLayoutMarginsFromSafeArea = false
+            panel.directionalLayoutMargins = .zero
+        } else {
+            container = self.view
+            verticalGuide = self.view.safeAreaLayoutGuide
+        }
+        container.backgroundColor = palette.map { UIColor(rgb: $0.surface) } ?? surface
         if let palette {
-            self.view.layer.borderWidth = 0.5
-            self.view.layer.borderColor = UIColor(rgb: palette.border).withAlphaComponent(0.55).cgColor
+            container.layer.borderWidth = 0.5
+            container.layer.borderColor = UIColor(rgb: palette.border).withAlphaComponent(0.55).cgColor
         }
 
         let scroll = UIScrollView()
@@ -66,21 +108,26 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         let list = UIStackView()
         list.axis = .vertical
         list.spacing = 8
-        self.view.addSubview(scroll)
+        container.addSubview(scroll)
         scroll.addSubview(list)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         list.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: verticalGuide.topAnchor, constant: 12),
+            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: verticalGuide.bottomAnchor),
             list.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
             list.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12),
             list.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
             list.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
             list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
+        if self.content != nil {
+            let fit = scroll.heightAnchor.constraint(equalTo: list.heightAnchor, constant: 24)
+            fit.priority = .defaultHigh
+            fit.isActive = true
+        }
 
         let title = UILabel()
         title.text = self.heading
@@ -161,7 +208,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
             let button = GGMusicControlButton(frame: .zero)
             button.configuration = configuration
             button.addAction(UIAction { [weak self] _ in
-                self?.dismiss(animated: true, completion: option.action)
+                self?.close(completion: option.action)
             }, for: .touchUpInside)
             button.contentHorizontalAlignment = .leading
             button.isEnabled = option.enabled
@@ -175,7 +222,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         cancel.baseForegroundColor = textColor
         let close = GGMusicControlButton(frame: .zero)
         close.configuration = cancel
-        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        close.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
         close.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
         list.addArrangedSubview(close)
     }
@@ -196,7 +243,14 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         guard case let .url(_, submit) = self.content, let value = self.urlField?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !value.isEmpty, self.submitButton?.isEnabled == true else { return }
         self.submitButton?.isEnabled = false
-        self.dismiss(animated: true) { submit(value) }
+        self.close { submit(value) }
+    }
+
+    private func close(completion: (() -> Void)? = nil) {
+        guard !self.closing else { return }
+        self.closing = true
+        self.view.endEditing(true)
+        self.dismiss(animated: true, completion: completion)
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {

@@ -826,9 +826,11 @@ extension ChatControllerImpl {
             }
             
             self.playVoiceSendEffect()
+            let composerActionId = self.layoutActionOnViewTransitionId
             let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: transformedMessages)
-            |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                 if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                    strongSelf.finishScheduledComposerAction(messageIds: messageIds, actionId: composerActionId)
                     strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
                 }
             })

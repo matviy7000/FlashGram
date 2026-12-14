@@ -38,8 +38,8 @@ enum GGMessagesProfiles {
                 protectSecretFolder: false
             )
         case .privateMode:
-            // Hide presence and viewing signals (except the account's explicit exceptions), delay
-            // sending, and protect secret-folder chats outside the folder too.
+            // Hide presence and viewing signals (except the account's explicit exceptions)
+            // and protect secret-folder chats outside the folder too.
             return Preset(
                 ghostMode: true,
                 hideReadReceipts: true,
@@ -47,7 +47,7 @@ enum GGMessagesProfiles {
                 hideOnline: true,
                 hideTyping: true,
                 readOnAction: false,
-                sendDelay: true,
+                sendDelay: false,
                 hideBlockedMessages: true,
                 protectSecretFolder: true
             )

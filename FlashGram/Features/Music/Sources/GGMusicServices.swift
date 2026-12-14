@@ -37,6 +37,7 @@ struct GGMusicServiceLink {
         if host == "open.spotify.com" {
             var parts = parts
             if parts.first?.hasPrefix("intl-") == true { parts.removeFirst() }
+            if parts.first == "embed" { parts.removeFirst() }
             guard parts.count == 2, ["track", "episode", "playlist", "album"].contains(parts[0]),
                   parts[1].count == 22, parts[1].allSatisfy({ $0.isASCII && $0.isLetter || $0.isASCII && $0.isNumber }) else { return nil }
             self.service = .spotify

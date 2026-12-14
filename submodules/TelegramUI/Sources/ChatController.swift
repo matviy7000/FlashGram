@@ -713,6 +713,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
     
     var layoutActionOnViewTransitionAction: (() -> Void)?
+    var layoutActionOnViewTransitionId: UUID?
     
     var lastPostedScheduledMessagesToastTimestamp: Double = 0.0
     var postedScheduledMessagesEventsDisposable: Disposable?
@@ -9206,6 +9207,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         return .single(false)
     }
     
+    func finishScheduledComposerAction(messageIds: [EngineMessage.Id?], actionId: UUID?) {
+        guard self.presentationInterfaceState.subject != .scheduledMessages,
+              let actionId, self.layoutActionOnViewTransitionId == actionId,
+              let action = self.layoutActionOnViewTransitionAction,
+              messageIds.contains(where: {
+                  $0?.namespace == Namespaces.Message.ScheduledLocal || $0?.namespace == Namespaces.Message.ScheduledCloud
+              }) else {
+            return
+        }
+
+        self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
+        action()
+    }
+
     func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
         if case let .customChatContents(customChatContents) = self.subject {
             customChatContents.enqueueMessages(messages: messages)
@@ -9217,6 +9232,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             return
         }
 
+        let composerActionId = self.layoutActionOnViewTransitionId
         let _ = (self.shouldDivertMessagesToScheduled(messages: messages)
         |> deliverOnMainQueue).startStandalone(next: { [weak self] shouldDivert in
             guard let self else {
@@ -9247,8 +9263,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 self.commitPurposefulAction()
                 
                 let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone))
-                |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                     if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                        strongSelf.finishScheduledComposerAction(messageIds: messageIds, actionId: composerActionId)
                         strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
                     }
                 })
@@ -9258,11 +9275,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 self.updateChatPresentationInterfaceState(interactive: true, { $0.updatedShowCommands(false) })
                 
                 if !isScheduledMessages && shouldOpenScheduledMessages {
-                    if let layoutActionOnViewTransitionAction = self.layoutActionOnViewTransitionAction {
-                        self.layoutActionOnViewTransitionAction = nil
-                        layoutActionOnViewTransitionAction()
-                    }
-                    
                     self.openScheduledMessages(force: true, completion: { _ in
                     })
                 }

@@ -908,7 +908,16 @@ extension ChatControllerImpl {
             guard let self else {
                 return
             }
-            self.layoutActionOnViewTransitionAction = f
+            let actionId = UUID()
+            let complete = { [weak self] in
+                guard let self, self.layoutActionOnViewTransitionId == actionId,
+                      self.layoutActionOnViewTransitionAction != nil else { return }
+                self.layoutActionOnViewTransitionId = nil
+                self.layoutActionOnViewTransitionAction = nil
+                f()
+            }
+            self.layoutActionOnViewTransitionId = actionId
+            self.layoutActionOnViewTransitionAction = complete
             
             if !enableSendAnimationV2 {
                 self.chatDisplayNode.historyNode.pinToTopStableId = nil
@@ -916,10 +925,8 @@ extension ChatControllerImpl {
                 self.chatDisplayNode.historyNode.pinToTopStableId = nil
             }
             self.chatDisplayNode.historyNode.layoutActionOnViewTransition = ({ [weak self] transition in
-                f()
+                complete()
                 if let strongSelf = self, let validLayout = strongSelf.validLayout {
-                    strongSelf.layoutActionOnViewTransitionAction = nil
-                    
                     var mappedTransition: (ChatHistoryListViewTransition, ListViewUpdateSizeAndInsets?)?
                     
                     let isScheduledMessages: Bool
@@ -1080,10 +1087,10 @@ extension ChatControllerImpl {
                     }
                 }
                 
+                let composerActionId = strongSelf.layoutActionOnViewTransitionId
                 let _ = (strongSelf.shouldDivertMessagesToScheduled(messages: transformedMessages)
                 |> deliverOnMainQueue).start(next: { shouldDivert in
                     let signal: Signal<[EngineMessage.Id?], NoError>
-                    var shouldOpenScheduledMessages = false
                     if forwardSourcePeerIds.count > 1 {
                         var forwardedMessages = forwardedMessages
                         if shouldDivert {
@@ -1097,7 +1104,6 @@ extension ChatControllerImpl {
                                     }
                                 }
                             }
-                            shouldOpenScheduledMessages = true
                         }
                         
                         var signals: [Signal<[EngineMessage.Id?], NoError>] = []
@@ -1123,7 +1129,6 @@ extension ChatControllerImpl {
                                     return attributes
                                 }
                             }
-                            shouldOpenScheduledMessages = true
                         }
                         
                         signal = enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: transformedMessages)
@@ -1134,16 +1139,9 @@ extension ChatControllerImpl {
                         guard let strongSelf = self else {
                             return
                         }
-                        if case .scheduledMessages = strongSelf.presentationInterfaceState.subject {
-                        } else {
+                        if strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                            strongSelf.finishScheduledComposerAction(messageIds: messageIds, actionId: composerActionId)
                             strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
-                            
-                            if shouldOpenScheduledMessages {
-                                if let layoutActionOnViewTransitionAction = strongSelf.layoutActionOnViewTransitionAction {
-                                    strongSelf.layoutActionOnViewTransitionAction = nil
-                                    layoutActionOnViewTransitionAction()
-                                }
-                            }
                         }
                     })
                     

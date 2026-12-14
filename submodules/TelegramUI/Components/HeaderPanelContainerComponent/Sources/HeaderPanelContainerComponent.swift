@@ -275,14 +275,25 @@ public final class HeaderPanelContainerComponent: Component {
                 cornerRadius = 20.0
             }
             
-            transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-            let tint: GlassBackgroundView.TintColor.Kind = component.backgroundTint.map { .custom(style: .clear, color: $0) }
-                ?? (component.preferClearGlass ? .clear : .panel)
-            self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: tint), isInteractive: true, transition: transition)
+            self.backgroundView.isHidden = component.backgroundTint != nil
+            if let backgroundTint = component.backgroundTint {
+                if self.contentContainer.superview !== self.backgroundContainer.contentView {
+                    self.backgroundContainer.contentView.insertSubview(self.contentContainer, aboveSubview: self.backgroundView)
+                }
+                transition.setBackgroundColor(view: self.contentContainer, color: backgroundTint)
+                transition.setFrame(view: self.contentContainer, frame: backgroundFrame)
+            } else {
+                if self.contentContainer.superview !== self.backgroundView.contentView {
+                    self.backgroundView.contentView.addSubview(self.contentContainer)
+                }
+                transition.setBackgroundColor(view: self.contentContainer, color: .clear)
+                transition.setFrame(view: self.contentContainer, frame: CGRect(origin: .zero, size: backgroundFrame.size))
+                transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
+                let tint: GlassBackgroundView.TintColor.Kind = component.preferClearGlass ? .clear : .panel
+                self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: tint), isInteractive: true, transition: transition)
+            }
             
             transition.setAlpha(view: self.backgroundContainer, alpha: (component.tabs != nil || !component.panels.isEmpty) ? 1.0 : 0.0)
-            
-            transition.setFrame(view: self.contentContainer, frame: CGRect(origin: CGPoint(), size: backgroundFrame.size))
             
             transition.setCornerRadius(layer: self.contentContainer.layer, cornerRadius: min(cornerRadius, backgroundFrame.height * 0.5))
             

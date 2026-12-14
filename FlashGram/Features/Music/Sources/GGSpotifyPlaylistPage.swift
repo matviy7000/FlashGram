@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 
 /// Reads the public playlist screen with WebKit so Spotify can load the rest of its rendered rows.
@@ -56,6 +57,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
     }
 
     private let browser: WKWebView
+    private let browserContainer = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private let url: URL
     private let embedURL: URL?
     private let maximumTracks: Int
@@ -70,7 +72,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
 
     init(link: GGMusicServiceLink, maximumTracks: Int) {
         self.url = link.original
-        self.embedURL = link.isSpotifyPlaylist ? link.embed : nil
+        self.embedURL = link.isSpotifyPlaylist && link.original.path != link.embed.path ? link.embed : nil
         self.maximumTracks = maximumTracks
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -80,9 +82,15 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         self.browser = WKWebView(frame: CGRect(x: 0, y: 0, width: 1_250, height: 780), configuration: configuration)
         super.init()
         self.browser.navigationDelegate = self
+        self.browserContainer.clipsToBounds = true
+        self.browserContainer.alpha = 0.02
+        self.browserContainer.isUserInteractionEnabled = false
+        self.browserContainer.accessibilityElementsHidden = true
+        self.browserContainer.addSubview(self.browser)
     }
 
-    func load(previous: Page?, progress: @escaping (Page) -> Void, completion: @escaping (Result<Page, Error>) -> Void) {
+    func load(in view: UIView, previous: Page?, progress: @escaping (Page) -> Void, completion: @escaping (Result<Page, Error>) -> Void) {
+        view.insertSubview(self.browserContainer, at: 0)
         self.bestPage = previous
         self.lastProgress = CFAbsoluteTimeGetCurrent()
         self.progress = progress
@@ -97,14 +105,22 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         }
         self.timeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 45, execute: timeout)
-        let fallback = DispatchWorkItem { [weak self] in
-            guard let self, self.bestPage == nil else { return }
-            self.loadEmbed()
+        if self.embedURL != nil {
+            let fallback = DispatchWorkItem { [weak self] in
+                guard let self, self.bestPage == nil else { return }
+                self.loadEmbed()
+            }
+            self.fallback = fallback
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: fallback)
         }
-        self.fallback = fallback
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: fallback)
         self.navigation = self.browser.load(URLRequest(url: self.url))
-        if self.navigation == nil { self.loadEmbed() }
+        if self.navigation == nil {
+            if self.embedURL != nil {
+                self.loadEmbed()
+            } else {
+                self.finish(.failure(Failure.incomplete))
+            }
+        }
     }
 
     private func loadEmbed() {
@@ -126,6 +142,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         self.fallback = nil
         self.navigation = nil
         self.browser.stopLoading()
+        self.browserContainer.removeFromSuperview()
     }
 
     private func finish(_ result: Result<Page, Error>) {
@@ -198,6 +215,9 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                     }
                     return
                 }
+            } else if self.fallback == nil && CFAbsoluteTimeGetCurrent() - self.lastProgress > 10 {
+                self.finish(.failure(Failure.incomplete))
+                return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self, weak navigation] in
                 if let navigation { self?.poll(navigation) }

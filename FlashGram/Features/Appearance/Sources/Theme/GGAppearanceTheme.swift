@@ -165,7 +165,7 @@ enum GGAppearanceTheme {
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)
                 }
-                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: 0.91),
+                return bubble.withUpdated(withWallpaper: components(bubble.withWallpaper, alpha: usesBurgundyMessages ? 0.96 : 0.91),
                                           withoutWallpaper: components(bubble.withoutWallpaper, alpha: 1))
             }
 

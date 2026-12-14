@@ -321,6 +321,13 @@ public final class ChatListNavigationBar: Component {
         fileprivate static let edgeEffectTintAlpha: CGFloat = 0.85
         fileprivate static let edgeEffectEdgeLength: CGFloat = 54.0
         fileprivate static let stormEdgeEffectEdgeLength: CGFloat = 116.0
+        private static let stormEdgeGradient: [EdgeEffectView.GradientStop] = [
+            .init(location: 0.0, alpha: 1.0),
+            .init(location: 0.40, alpha: 0.90),
+            .init(location: 0.74, alpha: 0.59),
+            .init(location: 0.95, alpha: 0.08),
+            .init(location: 1.0, alpha: 0.0)
+        ]
 
         /// Everything the header draws; a navigation transition lifts it (`takeView()`) while the view stays in the
         /// screen.
@@ -681,6 +688,7 @@ public final class ChatListNavigationBar: Component {
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
             let edgeLength = component.usesStormBackdrop ? Self.stormEdgeEffectEdgeLength : Self.edgeEffectEdgeLength
             self.edgeEffectView.update(content: nil, blur: !component.usesStormBackdrop, alpha: Self.edgeEffectTintAlpha,
+                                       contentGradient: component.usesStormBackdrop ? Self.stormEdgeGradient : nil,
                                        rect: edgeEffectFrame, edge: .top, edgeSize: min(edgeLength, edgeEffectHeight), transition: transition)
             
             let headerTransition = transition
@@ -1039,7 +1047,7 @@ public final class ChatListNavigationBar: Component {
             }
             let color: UIColor
             if component.usesStormBackdrop {
-                color = UIColor.black.withAlphaComponent(0.50)
+                color = UIColor.black.withAlphaComponent(0.68)
             } else if let edgeEffectColor = component.edgeEffectColor {
                 color = edgeEffectColor
             } else {
