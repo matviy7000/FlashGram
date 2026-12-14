@@ -636,6 +636,7 @@ public func selectivePrivacyPeersController(context: AccountContext, title: Stri
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     dismissImpl = { [weak controller] in
         if let controller = controller, let navigationController = controller.navigationController as? NavigationController {
             navigationController.filterController(controller, animated: true)

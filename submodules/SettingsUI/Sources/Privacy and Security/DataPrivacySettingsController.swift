@@ -580,6 +580,7 @@ public func dataPrivacyController(context: AccountContext, focusOnItemTag: DataP
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
     }

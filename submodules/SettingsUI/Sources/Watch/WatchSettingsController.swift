@@ -137,6 +137,7 @@ public func watchSettingsController(context: AccountContext) -> ViewController {
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     return controller
 }
 

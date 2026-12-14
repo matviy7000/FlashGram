@@ -136,7 +136,9 @@ func ggMakeListScreen(context: AccountContext, extra: Signal<Void, NoError>, con
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
         return (controllerState, (listState, Void()))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }
 
 /// A UIView in a list block with the list's corners, constant height.

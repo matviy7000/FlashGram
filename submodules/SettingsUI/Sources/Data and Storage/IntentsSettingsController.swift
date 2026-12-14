@@ -328,6 +328,7 @@ public func intentsSettingsController(context: AccountContext, focusOnItemTag: I
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
     }

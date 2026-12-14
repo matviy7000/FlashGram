@@ -71,9 +71,8 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         view.overrideUserInterfaceStyle = self.dark ? .dark : .light
         view.backgroundColor = self.dark ? UIColor(red: 0.068, green: 0.047, blue: 0.055, alpha: 1) : .systemGroupedBackground
 
-        self.storm.alpha = 0.22
+        self.storm.alpha = 0.72
         self.storm.translatesAutoresizingMaskIntoConstraints = false
-        self.storm.configure(active: self.dark && GGFlashStormView.isDesignEnabled, animate: false)
         view.addSubview(self.storm)
 
         self.table.backgroundColor = .clear
@@ -205,7 +204,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         self.view.overrideUserInterfaceStyle = dark ? .dark : .light
         self.view.backgroundColor = GGFlashStormView.fallbackColor(for: dark ? GGFlashStormView.currentVariant : .off)
             ?? (dark ? UIColor(red: 0.068, green: 0.047, blue: 0.055, alpha: 1) : .systemGroupedBackground)
-        self.storm.configure(active: dark && GGFlashStormView.isDesignEnabled, animate: false)
+        self.storm.configure(active: dark && GGFlashStormView.isDesignEnabled, animate: GGFlashStormView.isAnimationsEnabled)
         self.composer.backgroundColor = dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.black.withAlphaComponent(0.045)
         self.sendButton.backgroundColor = self.accent
         self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)

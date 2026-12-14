@@ -616,6 +616,7 @@ public func usernameSetupController(context: AccountContext, mode: UsernameSetup
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.navigationPresentation = .modal
     controller.enableInteractiveDismiss = true
     

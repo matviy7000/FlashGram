@@ -416,6 +416,7 @@ func createPasswordController(context: AccountContext, createPasswordContext: Cr
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     dismissImpl = { [weak controller] in
         controller?.view.endEditing(true)
         controller?.dismiss()

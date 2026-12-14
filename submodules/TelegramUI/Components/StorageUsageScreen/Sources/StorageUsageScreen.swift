@@ -724,6 +724,7 @@ final class StorageUsageScreenComponent: Component {
     
     class View: UIView, UIScrollViewDelegate {
         private let scrollView: ScrollViewImpl
+        private let flashStorm = GGFlashStormView(style: .settings)
         
         private var aggregatedData: AggregatedData?
         private var otherCategories: Set<Category> = Set()
@@ -852,6 +853,7 @@ final class StorageUsageScreenComponent: Component {
             self.scrollView.scrollsToTop = false
             self.scrollView.delegate = self
             self.scrollView.clipsToBounds = true
+            self.addSubview(self.flashStorm)
             self.addSubview(self.scrollView)
             
             self.scrollView.addSubview(self.scrollContainerView)
@@ -1045,6 +1047,11 @@ final class StorageUsageScreenComponent: Component {
             self.state = state
             
             let environment = environment[ViewControllerComponentContainer.Environment.self].value
+            let variant = environment.theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+            let background = GGFlashStormView.fallbackColor(for: variant) ?? environment.theme.list.blocksBackgroundColor
+            self.backgroundColor = background
+            self.flashStorm.frame = CGRect(origin: .zero, size: availableSize)
+            self.flashStorm.configure(active: variant != .off, animate: environment.isVisible && GGFlashStormView.isAnimationsEnabled, variant: variant)
             
             if self.aggregatedData == nil {
                 let loadingView: UIActivityIndicatorView
@@ -1268,12 +1275,10 @@ final class StorageUsageScreenComponent: Component {
             let navigationRightButtonsBackgroundFrame = CGRect(origin: CGPoint(x: availableSize.width - environment.safeInsets.right - environment.navigationBarTrailingButtonsInset - 16.0 - navigationRightButtonsBackgroundSize.width, y: environment.statusBarHeight + 2.0 + floor((environment.navigationHeight - environment.statusBarHeight - 44.0) * 0.5)), size: navigationRightButtonsBackgroundSize)
             transition.setFrame(view: self.navigationRightButtonsBackground, frame: navigationRightButtonsBackgroundFrame)
             
-            self.backgroundColor = environment.theme.list.blocksBackgroundColor
-            
             let edgeEffectHeight: CGFloat = environment.navigationHeight + 24.0
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: availableSize.width, height: edgeEffectHeight))
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
-            self.edgeEffectView.update(content: environment.theme.list.blocksBackgroundColor, alpha: 1.0, rect: edgeEffectFrame, edge: .top, edgeSize: min(64.0, edgeEffectHeight), transition: transition)
+            self.edgeEffectView.update(content: background, alpha: 1.0, rect: edgeEffectFrame, edge: .top, edgeSize: min(64.0, edgeEffectHeight), transition: transition)
             
             var contentHeight: CGFloat = 0.0
             
@@ -2274,7 +2279,7 @@ final class StorageUsageScreenComponent: Component {
                     if self.topContentOverlayView.superview == nil {
                         self.scrollContainerView.insertSubview(self.topContentOverlayView, belowSubview: panelContainerView)
                     }
-                    self.topContentOverlayView.backgroundColor = environment.theme.list.blocksBackgroundColor
+                    self.topContentOverlayView.backgroundColor = background
                     transition.setFrame(view: self.topContentOverlayView, frame: CGRect(origin: CGPoint(x: 0.0, y: panelContainerView.frame.minY - availableSize.height), size: availableSize))
                 }
                 contentHeight += panelContainerSize.height - environment.navigationHeight

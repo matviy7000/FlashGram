@@ -1645,6 +1645,7 @@ public func privacyAndSecurityController(
     }
     
     let controller = PrivacyAndSecurityControllerImpl(context: context, state: signal)
+    controller.showsFlashStorm = true
     pushControllerImpl = { [weak controller] c, animated in
         (controller?.navigationController as? NavigationController)?.pushViewController(c, animated: animated)
     }

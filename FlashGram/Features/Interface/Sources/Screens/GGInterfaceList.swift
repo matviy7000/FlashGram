@@ -246,6 +246,7 @@ func ggMakeInterfaceList(
         return (controllerState, (listState, actions))
     }
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     // The list asks for one step at a time: the dragged row ends up at `toIndex`. Only its own
     // section's reorderable rows are reordered; a drop past a header, footer or another section
     // puts it first or last.

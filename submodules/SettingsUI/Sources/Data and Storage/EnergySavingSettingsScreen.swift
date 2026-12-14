@@ -318,6 +318,7 @@ public func energySavingSettingsScreen(context: AccountContext, focusOnItemTag: 
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     pushControllerImpl = { [weak controller] c in
         if let controller = controller {
             (controller.navigationController as? NavigationController)?.pushViewController(c)

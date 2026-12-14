@@ -365,6 +365,7 @@ private func preparedLanguageListNodeTransition(presentationData: PresentationDa
 final class LocalizationListControllerNode: ViewControllerTracingNode {
     private let context: AccountContext
     private var presentationData: PresentationData
+    private let flashStorm = GGFlashStormView(style: .settings)
     private weak var navigationBar: NavigationBar?
     private let requestActivateSearch: () -> Void
     private let requestDeactivateSearch: () -> Void
@@ -684,6 +685,22 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
         self.updatedDisposable?.dispose()
         self.applyDisposable.dispose()
     }
+
+    override func didLoad() {
+        super.didLoad()
+        self.view.insertSubview(self.flashStorm, at: 0)
+    }
+
+    private func updateBackground() {
+        let theme = self.presentationData.theme
+        let variant = theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+        let visible = variant != .off
+        self.flashStorm.configure(active: visible, animate: GGFlashStormView.isAnimationsEnabled, variant: variant)
+        self.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? theme.list.blocksBackgroundColor
+        self.listNode.keepTopItemOverscrollBackground = visible ? nil : ListViewKeepTopItemOverscrollBackground(color: theme.list.blocksBackgroundColor, direction: true)
+        self.leftOverlayNode.backgroundColor = visible ? .clear : theme.list.blocksBackgroundColor
+        self.rightOverlayNode.backgroundColor = visible ? .clear : theme.list.blocksBackgroundColor
+    }
     
     func updatePresentationData(_ presentationData: PresentationData) {
         let stringsUpdated = self.presentationData.strings !== presentationData.strings
@@ -699,16 +716,15 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
         }
         
         self.presentationDataValue.set(.single(presentationData))
-        self.backgroundColor = presentationData.theme.list.blocksBackgroundColor
-        self.listNode.keepTopItemOverscrollBackground = ListViewKeepTopItemOverscrollBackground(color: presentationData.theme.list.blocksBackgroundColor, direction: true)
+        self.updateBackground()
         self.searchDisplayController?.updatePresentationData(presentationData)
-        self.leftOverlayNode.backgroundColor = presentationData.theme.list.blocksBackgroundColor
-        self.rightOverlayNode.backgroundColor = presentationData.theme.list.blocksBackgroundColor
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         let hadValidLayout = self.containerLayout != nil
         self.containerLayout = (layout, navigationBarHeight)
+        self.flashStorm.frame = CGRect(origin: .zero, size: layout.size)
+        self.updateBackground()
         
         var listInsets = layout.insets(options: [.input])
         listInsets.top += navigationBarHeight

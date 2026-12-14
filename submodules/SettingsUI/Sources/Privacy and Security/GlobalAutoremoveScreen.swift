@@ -451,6 +451,7 @@ public func globalAutoremoveScreen(context: AccountContext, initialValue: Int32,
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     getController = { [weak controller] in
         return controller
     }

@@ -1022,6 +1022,7 @@ public func themePickerController(context: AccountContext, focusOnItemTag: Theme
     }
     
     let controller = ThemePickerControllerImpl(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.alwaysSynchronous = true
     pushControllerImpl = { [weak controller] c in
         (controller?.navigationController as? NavigationController)?.pushViewController(c)

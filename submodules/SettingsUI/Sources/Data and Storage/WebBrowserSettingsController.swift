@@ -449,6 +449,7 @@ public func webBrowserSettingsController(context: AccountContext) -> ViewControl
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     
     clearCookiesImpl = { [weak controller] in
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }

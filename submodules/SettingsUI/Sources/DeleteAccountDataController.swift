@@ -354,6 +354,7 @@ func deleteAccountDataController(context: AccountContext, mode: DeleteAccountDat
     }
 
     let controller = ItemListController(context: context, state: signal, tabBarItem: nil)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
     }

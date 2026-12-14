@@ -173,5 +173,7 @@ func ggGhostDiagnosticsController(menuContext: GGMenuContext) -> ViewController 
         )
         return (controllerState, (listState, 0))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }

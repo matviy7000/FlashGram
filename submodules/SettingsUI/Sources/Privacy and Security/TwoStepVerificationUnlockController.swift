@@ -973,6 +973,7 @@ public func twoStepVerificationUnlockSettingsController(context: AccountContext,
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     replaceControllerImpl = { [weak controller] c, animated in
         (controller?.navigationController as? NavigationController)?.replaceTopController(c, animated: animated)
     }

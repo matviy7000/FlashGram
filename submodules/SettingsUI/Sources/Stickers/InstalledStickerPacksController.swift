@@ -1121,6 +1121,7 @@ public func installedStickerPacksController(context: AccountContext, mode: Insta
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     if case .modal = mode {
         controller.navigationPresentation = .modal
     }

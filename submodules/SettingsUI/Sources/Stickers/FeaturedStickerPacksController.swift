@@ -228,6 +228,7 @@ public func featuredStickerPacksController(context: AccountContext) -> ViewContr
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     
     var alreadyReadIds = Set<EngineItemCollectionId>()
     

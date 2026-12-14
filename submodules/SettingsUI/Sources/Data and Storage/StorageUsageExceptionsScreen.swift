@@ -447,6 +447,7 @@ public func storageUsageExceptionsScreen(
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     if isModal {
         controller.navigationPresentation = .modal
         controller.supportedOrientations = ViewControllerSupportedOrientations(regularSize: .all, compactSize: .portrait)

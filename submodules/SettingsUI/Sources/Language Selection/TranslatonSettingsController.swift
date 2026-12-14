@@ -212,6 +212,7 @@ public func translationSettingsController(context: AccountContext) -> ViewContro
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.alwaysSynchronous = true
     return controller
 }

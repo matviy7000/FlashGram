@@ -324,6 +324,7 @@ final class DataUsageScreenComponent: Component {
     
     class View: UIView, UIScrollViewDelegate {
         private let scrollView: ScrollViewImpl
+        private let flashStorm = GGFlashStormView(style: .settings)
         
         private var allStats: StatsSet?
         private var selectedStats: SelectedStats = .all
@@ -399,6 +400,7 @@ final class DataUsageScreenComponent: Component {
             self.scrollView.scrollsToTop = false
             self.scrollView.delegate = self
             self.scrollView.clipsToBounds = true
+            self.addSubview(self.flashStorm)
             self.addSubview(self.scrollView)
             
             self.scrollView.addSubview(self.scrollContainerView)
@@ -535,7 +537,10 @@ final class DataUsageScreenComponent: Component {
                 component.overNavigationContainer.addSubview(self.headerOffsetContainer)
             }
             
-            self.backgroundColor = environment.theme.list.blocksBackgroundColor
+            let variant = environment.theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+            self.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? environment.theme.list.blocksBackgroundColor
+            self.flashStorm.frame = CGRect(origin: .zero, size: availableSize)
+            self.flashStorm.configure(active: variant != .off, animate: environment.isVisible && GGFlashStormView.isAnimationsEnabled, variant: variant)
             
             var contentHeight: CGFloat = 0.0
             

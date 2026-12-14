@@ -198,6 +198,7 @@ public func archiveSettingsController(context: AccountContext) -> ViewController
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.navigationPresentation = .modal
     
     presentUndoImpl = { [weak controller] content in

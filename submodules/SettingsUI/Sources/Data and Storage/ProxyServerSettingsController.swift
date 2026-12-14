@@ -437,6 +437,7 @@ func proxyServerSettingsController(sharedContext: SharedAccountContext, context:
     }
     
     let controller = ItemListController(presentationData: ItemListPresentationData(presentationData), updatedPresentationData: updatedPresentationData |> map(ItemListPresentationData.init(_:)), state: signal, tabBarItem: nil)
+    controller.showsFlashStorm = true
     controller.navigationPresentation = .modal
     pushControllerImpl = { [weak controller] c in
         controller?.push(c)

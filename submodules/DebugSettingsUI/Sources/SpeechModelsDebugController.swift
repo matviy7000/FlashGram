@@ -123,5 +123,7 @@ public func speechModelsDebugController(context: AccountContext) -> ViewControll
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: speechModelsDebugEntries(catalog: ChatInputDictationModels.catalog, library: library), style: .blocks)
         return (controllerState, (listState, arguments))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }

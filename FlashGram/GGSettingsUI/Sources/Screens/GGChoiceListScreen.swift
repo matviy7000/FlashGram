@@ -62,6 +62,7 @@ func ggMakeChoiceListController(context: AccountContext, title: String, options:
     }
 
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     dismissImpl = { [weak controller] in
         if let navigationController = controller?.navigationController as? NavigationController {
             let _ = navigationController.popViewController(animated: true)

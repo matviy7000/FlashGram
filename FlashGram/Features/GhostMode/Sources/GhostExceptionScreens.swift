@@ -438,6 +438,7 @@ func ggGhostExceptionController(context: AccountContext, peerId: EnginePeer.Id) 
     }
 
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     pushImpl = { [weak controller] c in
         (controller?.navigationController as? NavigationController)?.pushViewController(c)
     }
@@ -552,5 +553,7 @@ func ggGhostExceptionStatusesController(context: AccountContext, peerId: EngineP
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }

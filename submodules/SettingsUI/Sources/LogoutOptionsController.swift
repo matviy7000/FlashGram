@@ -301,6 +301,7 @@ public func logoutOptionsController(context: AccountContext, navigationControlle
     }
     
     let controller = ItemListController(context: context, state: signal, tabBarItem: nil)
+    controller.showsFlashStorm = true
     controller.navigationPresentation = .modal
     controller.didDisappear = { _ in
         logoutConfirmationDisposable.set(nil)

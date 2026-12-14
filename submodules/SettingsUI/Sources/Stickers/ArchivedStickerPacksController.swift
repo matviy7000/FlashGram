@@ -599,6 +599,7 @@ public func archivedStickerPacksController(context: AccountContext, mode: Archiv
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c, p in
         if let controller = controller {
             controller.present(c, in: .window(.root), with: p)

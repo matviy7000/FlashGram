@@ -701,6 +701,7 @@ public func passcodeOptionsController(context: AccountContext, focusOnItemTag: P
     }
     
     let controller = PasscodeOptionsListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.sessionState = sessionState
     isControllerAvailable = { [weak controller] in
         guard let controller, let navigation = controller.navigationController as? NavigationController else { return false }

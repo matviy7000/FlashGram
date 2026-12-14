@@ -478,6 +478,7 @@ func autodownloadMediaCategoryController(context: AccountContext, connectionType
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.didDisappear = { _ in
         let _ = (combineLatest(initialValuePromise.get() |> take(1), currentAutodownloadSettings())
         |> mapToSignal { initialValue, currentValue -> Signal<Void, NoError> in

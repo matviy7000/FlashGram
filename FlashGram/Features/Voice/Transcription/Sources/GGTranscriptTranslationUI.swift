@@ -123,7 +123,9 @@ private final class GGTranscriptTranslationOwner {
             let state = ItemListControllerState(presentationData: data, title: .text(GGStrings.Voice.TranscriptTranslation.language), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
             return (state, (ItemListNodeState(presentationData: data, entries: entries, style: .blocks, animateChanges: false), self))
         }
-        navigation.pushViewController(ItemListController(context: self.context, state: signal))
+        let controller = ItemListController(context: self.context, state: signal)
+        controller.showsFlashStorm = true
+        navigation.pushViewController(controller)
     }
 
     func select(_ code: String) {
@@ -162,6 +164,7 @@ private final class GGTranscriptTranslationOwner {
             return (state, (ItemListNodeState(presentationData: data, entries: entries, style: .blocks, animateChanges: false), self))
         }
         let controller = ItemListController(context: self.context, state: signal)
+        controller.showsFlashStorm = true
         self.controller = controller
         controller.willDisappear = { [weak self] _ in self?.stop() }
         controller.didAppear = { [weak self] _ in self?.active = true }

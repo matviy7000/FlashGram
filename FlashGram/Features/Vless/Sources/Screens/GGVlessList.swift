@@ -133,5 +133,7 @@ func ggVlessMakeListController(context: AccountContext, model: Signal<GGVlessScr
         let listState = ItemListNodeState(presentationData: itemListPresentationData, entries: entries, style: .blocks, animateChanges: true)
         return (controllerState, (listState, handlers))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }

@@ -437,6 +437,7 @@ public func reactionNotificationSettingsController(
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentInGlobalOverlayImpl = { [weak controller] c in
         controller?.presentInGlobalOverlay(c, with: nil)
     }

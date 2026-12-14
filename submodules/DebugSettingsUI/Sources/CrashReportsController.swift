@@ -429,6 +429,7 @@ public func crashReportsController(sharedContext: SharedAccountContext, context:
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks), actions))
     }
     let controller = ItemListController(sharedContext: sharedContext, state: signal)
+    controller.showsFlashStorm = true
     actions.present = { [weak controller] in controller?.present($0, in: .window(.root)) }
     actions.presentMenu = { [weak controller] in controller?.presentInGlobalOverlay($0, with: nil) }
     actions.reportNode = { [weak controller] id in

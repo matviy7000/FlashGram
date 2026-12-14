@@ -727,6 +727,7 @@ public func saveIncomingMediaController(context: AccountContext, scope: SaveInco
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     
     switch scope {
     case .peer, .addPeer:

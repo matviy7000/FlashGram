@@ -2796,6 +2796,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
     
     
     let controller = ItemListController(sharedContext: sharedContext, state: signal)
+    controller.showsFlashStorm = true
     arguments.openLogs = { [weak controller, weak arguments] in
         guard let controller, let arguments,
               let sourceNode = controller.itemNode(forTag: DebugControllerItemTag.sendLogs) as? ItemListActionItemNode else {

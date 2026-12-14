@@ -7,6 +7,7 @@ import AccountContext
 
 final class GGMusicSettingsController: ViewController {
     private let context: AccountContext
+    private let storm = GGFlashStormView(style: .settings)
     private let scroll = UIScrollView()
     private let stack = UIStackView()
 
@@ -25,6 +26,7 @@ final class GGMusicSettingsController: ViewController {
         self.stack.axis = .vertical
         self.stack.spacing = 12
         self.scroll.contentInsetAdjustmentBehavior = .never
+        self.displayNode.view.addSubview(self.storm)
         self.displayNode.view.addSubview(self.scroll)
         self.scroll.addSubview(self.stack)
         self.stack.translatesAutoresizingMaskIntoConstraints = false
@@ -40,6 +42,7 @@ final class GGMusicSettingsController: ViewController {
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
+        self.storm.frame = CGRect(origin: .zero, size: layout.size)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         self.scroll.frame = CGRect(x: layout.safeInsets.left, y: top,
                                    width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
@@ -49,10 +52,16 @@ final class GGMusicSettingsController: ViewController {
     private func refresh() {
         let data = self.context.sharedContext.currentPresentationData.with { $0 }
         let dark = data.theme.overallDarkAppearance
-        let surface = dark ? UIColor(white: 0.13, alpha: 1) : data.theme.list.itemBlocksBackgroundColor
+        let style = GGMusicAppearance.current
+        let flash = GGFlashStormView.currentVariant
+        let variant = dark ? (flash == .off ? style.flashVariant : flash) : .off
+        let surface = GGFlashStormView.fallbackColor(for: variant)?.withAlphaComponent(0.80)
+            ?? (dark ? UIColor(white: 0.13, alpha: 1) : data.theme.list.itemBlocksBackgroundColor)
         let text = data.theme.list.itemPrimaryTextColor
-        let accent = GGMusicAppearance.current.accent(dark: dark)
-        self.displayNode.backgroundColor = dark ? .black : data.theme.list.blocksBackgroundColor
+        let accent = style.accent(dark: dark)
+        self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant)
+            ?? (dark ? .black : data.theme.list.blocksBackgroundColor)
+        self.storm.configure(active: variant != .off, animate: GGFlashState.animationsSetting.value, variant: variant)
         for child in self.stack.arrangedSubviews { child.removeFromSuperview() }
 
         let layout = UIStackView()

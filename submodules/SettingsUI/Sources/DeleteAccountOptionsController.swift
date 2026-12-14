@@ -436,6 +436,7 @@ public func deleteAccountOptionsController(context: AccountContext, navigationCo
     }
 
     let controller = ItemListController(context: context, state: signal, tabBarItem: nil)
+    controller.showsFlashStorm = true
     controller.navigationPresentation = .modal
     pushControllerImpl = { [weak navigationController] value in
         navigationController?.pushViewController(value, animated: false)

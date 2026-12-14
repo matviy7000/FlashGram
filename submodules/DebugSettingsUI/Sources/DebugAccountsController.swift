@@ -147,6 +147,7 @@ public func debugAccountsController(context: AccountContext, accountManager: Acc
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c, a in
         controller?.present(c, in: .window(.root), with: a)
     }

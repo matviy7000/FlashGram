@@ -151,7 +151,9 @@ func ggPEMakeListController(context: AccountContext, model: Signal<GGPEScreenMod
         let listState = ItemListNodeState(presentationData: itemListPresentationData, entries: entries, style: .blocks, animateChanges: true)
         return (controllerState, (listState, handlers))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }
 
 /// An action sheet with plain buttons and Cancel.

@@ -447,6 +447,7 @@ public func incomingMessagePrivacyScreen(context: AccountContext, value: GlobalP
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     presentControllerImpl = { [weak controller] c, p in
         guard let controller else {
             return

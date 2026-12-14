@@ -8,6 +8,7 @@ import TelegramPresentationData
 final class GGSettingsAssistantModelController: ViewController {
     private let presentationData: PresentationData
     private let model = GGLocalAssistantModel.shared
+    private let storm = GGFlashStormView(style: .settings)
     private let scroll = UIScrollView()
     private let status = UILabel()
     private let progress = UIProgressView(progressViewStyle: .default)
@@ -30,9 +31,12 @@ final class GGSettingsAssistantModelController: ViewController {
         self.displayNodeDidLoad()
 
         let theme = self.presentationData.theme
-        let palette = theme.overallDarkAppearance ? GGFlashStormView.currentVariant.palette : nil
+        let variant = theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+        let palette = variant.palette
         let accent = palette.map { UIColor(rgb: $0.action) } ?? theme.list.itemCheckColors.fillColor
-        self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
+        self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? theme.list.blocksBackgroundColor
+        self.storm.configure(active: variant != .off, animate: GGFlashStormView.isAnimationsEnabled, variant: variant)
+        self.displayNode.view.addSubview(self.storm)
 
         let modelName = UILabel()
         modelName.font = .preferredFont(forTextStyle: .headline)
@@ -60,7 +64,7 @@ final class GGSettingsAssistantModelController: ViewController {
         self.download.addTarget(self, action: #selector(self.downloadPressed), for: .touchUpInside)
 
         let card = UIView()
-        card.backgroundColor = palette.map { UIColor(rgb: $0.surface) } ?? theme.list.itemBlocksBackgroundColor
+        card.backgroundColor = palette.map { UIColor(rgb: $0.surface, alpha: 0.80) } ?? theme.list.itemBlocksBackgroundColor
         card.layer.cornerRadius = 20
         card.layer.cornerCurve = .continuous
         if let palette {
@@ -97,6 +101,7 @@ final class GGSettingsAssistantModelController: ViewController {
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
+        self.storm.frame = CGRect(origin: .zero, size: layout.size)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         self.scroll.frame = CGRect(x: layout.safeInsets.left, y: top,
                                    width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),

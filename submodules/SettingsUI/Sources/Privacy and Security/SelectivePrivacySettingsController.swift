@@ -1901,6 +1901,7 @@ public func selectivePrivacySettingsController(
     }
     
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     controller.willDisappear = { [weak controller] _ in
         if let controller = controller, let navigationController = controller.navigationController {
             let index = navigationController.viewControllers.firstIndex(of: controller)

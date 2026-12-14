@@ -294,7 +294,13 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var theme: PresentationTheme?
     private var listStyle: ItemListStyle?
     private var hasFlashBlockMasks = false
-    var showsFlashStorm = false
+    var showsFlashStorm = false {
+        didSet {
+            if oldValue != self.showsFlashStorm, let (layout, _, _) = self.validLayout {
+                self.updateFlashStorm(size: layout.size)
+            }
+        }
+    }
     private var flashStorm: GGFlashStormView?
     
     private var appliedFocusItemTag: ItemListItemTag?
@@ -1142,15 +1148,18 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     private func updateFlashStorm(size: CGSize) {
         guard self.showsFlashStorm || self.flashStorm != nil, let theme = self.theme else { return }
-        let visible = self.showsFlashStorm && theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
+        let variant = self.showsFlashStorm && theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+        let visible = variant != .off
         if visible && self.flashStorm == nil {
             let storm = GGFlashStormView(style: .profile)
             self.view.insertSubview(storm, at: 0)
             self.flashStorm = storm
         }
         self.flashStorm?.frame = CGRect(origin: .zero, size: size)
-        self.flashStorm?.configure(active: visible, animate: GGFlashStormView.isAnimationsEnabled)
-        let background = visible ? UIColor.clear : self.listStyle == .plain ? theme.list.plainBackgroundColor : theme.list.blocksBackgroundColor
+        self.flashStorm?.configure(active: visible, animate: GGFlashStormView.isAnimationsEnabled, variant: variant)
+        let listBackground = self.listStyle == .plain ? theme.list.plainBackgroundColor : theme.list.blocksBackgroundColor
+        self.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? listBackground
+        let background = visible ? UIColor.clear : listBackground
         self.listNode.backgroundColor = background
         self.leftOverlayNode.backgroundColor = background
         self.rightOverlayNode.backgroundColor = background

@@ -178,6 +178,7 @@ func ggMakeADListController(context: AccountContext, model: Signal<GGADScreenMod
         return (controllerState, (listState, arguments))
     }
     let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
     if let onSegment {
         controller.titleControlValueChanged = { index in
             onSegment(index)

@@ -19,6 +19,7 @@ final class GGBadgeStudioController: ViewController {
     private var document: GGBadgeDocument
     private let completion: (GGBadgeDocument) -> Void
     private var didSave = false
+    private let storm = GGFlashStormView(style: .settings)
     private var studioView: GGBadgeStudioView?
     /// The badge's pictures, decoded off the main thread before the studio opened.
     private let initialAssets: [String: UIImage]
@@ -50,7 +51,11 @@ final class GGBadgeStudioController: ViewController {
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
-        self.displayNode.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
+        let theme = self.presentationData.theme
+        let variant = theme.overallDarkAppearance ? GGFlashStormView.currentVariant : .off
+        self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? theme.list.blocksBackgroundColor
+        self.storm.configure(active: variant != .off, animate: GGFlashStormView.isAnimationsEnabled, variant: variant)
+        self.displayNode.view.addSubview(self.storm)
         let studioView = GGBadgeStudioView(document: self.document, assets: self.initialAssets, theme: self.presentationData.theme)
         studioView.documentChanged = { [weak self] document in
             self?.document = document
@@ -76,6 +81,7 @@ final class GGBadgeStudioController: ViewController {
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
+        self.storm.frame = CGRect(origin: .zero, size: layout.size)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         self.studioView?.frame = CGRect(x: 0.0, y: top, width: layout.size.width, height: layout.size.height - top)
         self.studioView?.bottomInset = layout.intrinsicInsets.bottom

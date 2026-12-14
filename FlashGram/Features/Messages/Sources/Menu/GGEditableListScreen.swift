@@ -147,7 +147,9 @@ func ggMakeEditableListScreen(context: AccountContext, extra: Signal<Void, NoErr
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
     }
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    controller.showsFlashStorm = true
+    return controller
 }
 
 /// An action sheet with plain buttons and Cancel, presented over `controller`.
