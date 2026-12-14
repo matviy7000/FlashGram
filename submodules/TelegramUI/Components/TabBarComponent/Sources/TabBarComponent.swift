@@ -37,6 +37,13 @@ func tabBarRetainedOverrideSelectedId<Id: Hashable>(override: Id?, previousSelec
     return override
 }
 
+func ggTabBarIconScaleWithoutTitle(_ iconSize: CGSize, in itemSize: CGSize) -> CGFloat {
+    guard iconSize.width > 0.0, iconSize.height > 0.0 else { return 1.0 }
+    let width = itemSize.width * 0.72
+    let height = min(37.0, itemSize.height * 0.80)
+    return max(0.0, min(1.34, width / iconSize.width, height / iconSize.height))
+}
+
 private final class CloseAccessibilityElement: UIAccessibilityElement {
     var activate: (() -> Void)?
     
@@ -1380,10 +1387,11 @@ private final class ItemComponent: Component {
             let title: String
             let badgeValue: String?
 
-            // Compact items have no title, so the icon is centered; the badge moves with it.
+            let hidesTitle = component.ggStyle.hidesTitles
+            // Items without titles center their icons; the badge moves with them.
             var badgeOffsetY: CGFloat = 0.0
             func iconY(regular: CGFloat, height: CGFloat) -> CGFloat {
-                if component.showsTitle {
+                if component.showsTitle && !hidesTitle {
                     return regular
                 }
                 let y = floor((availableSize.height - height) * 0.5)
@@ -1400,6 +1408,28 @@ private final class ItemComponent: Component {
             // (a 38.33pt image around the 32.33pt chats glyph), so UIKit's badge overlaps the drawing by 2pt.
             let animationIconHalfWidth: CGFloat = 27.0 * 0.5 + 3.0
             var iconMaxX: CGFloat = floor(availableSize.width * 0.5) + animationIconHalfWidth
+            var iconTopY: CGFloat = 0.0
+
+            func layoutIcon(_ view: UIView?, frame: CGRect, isAnimation: Bool = false, transition: ComponentTransition) {
+                // Lottie uses a padded canvas. Fit the drawing and keep the original canvas for rendering.
+                let drawing = isAnimation ? CGSize(width: frame.width * 27.0 / 48.0, height: frame.height * 27.0 / 48.0) : frame.size
+                let scale = hidesTitle ? ggTabBarIconScaleWithoutTitle(drawing, in: availableSize) : 1.0
+                let halfWidth = hidesTitle ? drawing.width * scale * 0.5 + (isAnimation ? 3.0 : 0.0)
+                    : isAnimation ? animationIconHalfWidth : frame.width * 0.5
+                iconMaxX = frame.midX + halfWidth
+                iconTopY = frame.midY - drawing.height * scale * 0.5
+                guard let view else { return }
+                if view.superview == nil {
+                    if let badge = self.badge {
+                        self.contextContainerView.contentView.insertSubview(view, belowSubview: badge)
+                    } else {
+                        self.contextContainerView.contentView.addSubview(view)
+                    }
+                }
+                transition.setBounds(view: view, bounds: CGRect(origin: .zero, size: frame.size))
+                transition.setPosition(view: view, position: CGPoint(x: frame.midX, y: frame.midY))
+                transition.setScale(view: view, scale: scale)
+            }
 
             switch component.item.content {
             case let .tabBarItem(tabBarItem):
@@ -1440,17 +1470,7 @@ private final class ItemComponent: Component {
                         containerSize: CGSize(width: floor(48.0 * animationScale), height: floor(48.0 * animationScale))
                     )
                     let iconFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - iconSize.width) * 0.5), y: iconY(regular: -4.0, height: iconSize.height) + ggTabBarIconShift(component, availableHeight: availableSize.height)), size: iconSize).offsetBy(dx: tabBarItem.animationOffset.x, dy: tabBarItem.animationOffset.y) // GHOST: hidden labels / height
-                    iconMaxX = iconFrame.midX + animationIconHalfWidth
-                    if let animationIconView = animationIcon.view {
-                        if animationIconView.superview == nil {
-                            if let badgeView = self.badge {
-                                self.contextContainerView.contentView.insertSubview(animationIconView, belowSubview: badgeView)
-                            } else {
-                                self.contextContainerView.contentView.addSubview(animationIconView)
-                            }
-                        }
-                        iconTransition.setFrame(view: animationIconView, frame: iconFrame)
-                    }
+                    layoutIcon(animationIcon.view, frame: iconFrame, isAnimation: true, transition: iconTransition)
                 } else {
                     if let animationIcon = self.animationIcon {
                         self.animationIcon = nil
@@ -1479,17 +1499,7 @@ private final class ItemComponent: Component {
                         containerSize: CGSize(width: 100.0, height: 100.0)
                     )
                     let iconFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - iconSize.width) * 0.5), y: imageIconY(regular: 3.0, height: iconSize.height) + ggTabBarIconShift(component, availableHeight: availableSize.height)), size: iconSize) // GHOST: hidden labels / height
-                    iconMaxX = iconFrame.maxX
-                    if let imageIconView = imageIcon.view {
-                        if imageIconView.superview == nil {
-                            if let badgeView = self.badge {
-                                self.contextContainerView.contentView.insertSubview(imageIconView, belowSubview: badgeView)
-                            } else {
-                                self.contextContainerView.contentView.addSubview(imageIconView)
-                            }
-                        }
-                        iconTransition.setFrame(view: imageIconView, frame: iconFrame)
-                    }
+                    layoutIcon(imageIcon.view, frame: iconFrame, transition: iconTransition)
                 }
             case let .customItem(customItem):
                 title = customItem.title
@@ -1528,17 +1538,7 @@ private final class ItemComponent: Component {
                         containerSize: CGSize(width: 48.0, height: 48.0)
                     )
                     let iconFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - iconSize.width) * 0.5), y: iconY(regular: -4.0, height: iconSize.height)), size: iconSize).offsetBy(dx: offset.x, dy: offset.y)
-                    iconMaxX = iconFrame.midX + animationIconHalfWidth
-                    if let animationIconView = animationIcon.view {
-                        if animationIconView.superview == nil {
-                            if let badgeView = self.badge {
-                                self.contextContainerView.contentView.insertSubview(animationIconView, belowSubview: badgeView)
-                            } else {
-                                self.contextContainerView.contentView.addSubview(animationIconView)
-                            }
-                        }
-                        iconTransition.setFrame(view: animationIconView, frame: iconFrame)
-                    }
+                    layoutIcon(animationIcon.view, frame: iconFrame, isAnimation: true, transition: iconTransition)
                 case let .bundleIcon(name):
                     if let animationIcon = self.animationIcon {
                         self.animationIcon = nil
@@ -1565,17 +1565,7 @@ private final class ItemComponent: Component {
                         containerSize: CGSize(width: 100.0, height: 100.0)
                     )
                     let iconFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - iconSize.width) * 0.5), y: imageIconY(regular: 8.0, height: iconSize.height)), size: iconSize)
-                    iconMaxX = iconFrame.maxX
-                    if let imageIconView = imageIcon.view {
-                        if imageIconView.superview == nil {
-                            if let badgeView = self.badge {
-                                self.contextContainerView.contentView.insertSubview(imageIconView, belowSubview: badgeView)
-                            } else {
-                                self.contextContainerView.contentView.addSubview(imageIconView)
-                            }
-                        }
-                        iconTransition.setFrame(view: imageIconView, frame: iconFrame)
-                    }
+                    layoutIcon(imageIcon.view, frame: iconFrame, transition: iconTransition)
                 }
             }
 
@@ -1613,7 +1603,9 @@ private final class ItemComponent: Component {
                 }
                 let badgeSize = badge.update(text: badgeText, isDark: component.theme.overallDarkAppearance)
                 // `_UIBarBadgeView` hangs 5pt into the icon's right edge, 2pt below the item's top.
-                let badgeFrame = CGRect(origin: CGPoint(x: iconMaxX - 5.0, y: 2.0 + badgeOffsetY), size: badgeSize)
+                let badgeX = hidesTitle ? max(0.0, min(iconMaxX - 5.0, availableSize.width - badgeSize.width)) : iconMaxX - 5.0
+                let badgeY = hidesTitle ? max(1.0, iconTopY - badgeSize.height * 0.35) : 2.0 + badgeOffsetY
+                let badgeFrame = CGRect(origin: CGPoint(x: badgeX, y: badgeY), size: badgeSize)
                 badgeTransition.setFrame(view: badge, frame: badgeFrame)
                 alphaTransition.setAlpha(view: badge, alpha: component.isSearchActive ? 0.0 : 1.0)
             } else if let badge = self.badge {
@@ -1642,19 +1634,9 @@ private final class ItemComponent: Component {
     }
 }
 
-// GHOST: the unread badge moves with a tab's icon (custom items keep Telegram's icon place, and their badge too).
-private func ggTabBarBadgeShift(_ component: ItemComponent, availableHeight: CGFloat) -> CGFloat {
-    if case .tabBarItem = component.item.content {
-        return ggTabBarIconShift(component, availableHeight: availableHeight)
-    }
-    return 0.0
-}
-
-// GHOST: vertical shift of a tab icon, kept in the middle of a taller item. Telegram's icon places
-// already center it in the compact 40 pt tab without labels (Swiftgram's places, unshifted). An item
-// without a title (Telegram's own compact bar) is centered by `iconY` already.
+// GHOST: keep the icon centered in a taller item. `iconY` handles both styles without titles.
 private func ggTabBarIconShift(_ component: ItemComponent, availableHeight: CGFloat) -> CGFloat {
-    if component.ggStyle == .upstream || !component.showsTitle {
+    if component.ggStyle == .upstream || component.ggStyle.hidesTitles || !component.showsTitle {
         return 0.0
     }
     return floor(max(0.0, availableHeight - component.ggStyle.baseItemHeight) * 0.5)
