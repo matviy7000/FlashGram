@@ -188,7 +188,7 @@ func ggChatListHeaderRightButtons(_ buttons: [NavigationBarComponent.Button], co
 }
 
 
-func ggChatListStorySubscriptions(_ signal: Signal<EngineStorySubscriptions, NoError>, context: AccountContext) -> Signal<EngineStorySubscriptions, NoError> {
+public func ggChatListStorySubscriptions(_ signal: Signal<EngineStorySubscriptions, NoError>, context: AccountContext) -> Signal<EngineStorySubscriptions, NoError> {
     if GGChatListHooks.storySubscriptions.isEmpty {
         return signal
     }

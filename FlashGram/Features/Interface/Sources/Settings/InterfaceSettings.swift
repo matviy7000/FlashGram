@@ -96,7 +96,7 @@ enum InterfaceSettings {
     /// SG-B4.
     static let disableStoryCameraSwipe = GGSetting<Bool>("interface.chatList.disableStoryCameraSwipe", default: false)
     /// SG-B5: no stories strip above the list.
-    static let hideStories = GGSetting<Bool>("interface.chatList.hideStories", default: false)
+    static let hideStories = GGSetting<Bool>("interface.chatList.hideStories", default: true)
     /// No story rings around the avatars of the rows.
     static let hideStoryRings = GGSetting<Bool>("interface.chatList.hideStoryRings", default: false)
     static let hideProxySponsor = GGSetting<Bool>("interface.chatList.hideProxySponsor", default: false)

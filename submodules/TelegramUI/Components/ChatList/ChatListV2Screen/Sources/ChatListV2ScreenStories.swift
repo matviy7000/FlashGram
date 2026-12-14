@@ -98,7 +98,7 @@ extension ChatListV2Screen {
             }
         })
 
-        self.storySubscriptionsDisposable = (context.engine.messages.storySubscriptions(isHidden: isArchive)
+        self.storySubscriptionsDisposable = (ggChatListStorySubscriptions(context.engine.messages.storySubscriptions(isHidden: isArchive), context: context)
         |> deliverOnMainQueue).startStrict(next: { [weak self] storySubscriptions in
             guard let self else {
                 return

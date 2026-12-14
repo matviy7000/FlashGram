@@ -76,14 +76,14 @@ enum GGChatListFeature {
             return InterfaceSettings.disableStoryCameraSwipe.value ? false : nil
         })
 
-        // SG-B5: the strip follows the setting live (the source is combined with its signal).
+        // SG-B5: emit the hidden strip immediately and only observe its feed while visible.
         GGChatListHooks.storySubscriptions.register({ signal, _ in
-            return combineLatest(signal, InterfaceSettings.hideStories.signal)
-            |> map { subscriptions, hideStories -> EngineStorySubscriptions in
+            return InterfaceSettings.hideStories.signal
+            |> mapToSignal { hideStories -> Signal<EngineStorySubscriptions, NoError> in
                 if hideStories {
-                    return EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+                    return .single(EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil))
                 }
-                return subscriptions
+                return signal
             }
         })
 
