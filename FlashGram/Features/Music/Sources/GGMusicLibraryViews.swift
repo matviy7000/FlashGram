@@ -100,10 +100,12 @@ final class GGMusicVolumeScrubber: UIView, UIGestureRecognizerDelegate {
         return super.hitTest(point, with: event)
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === self.pan else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
         guard self.slider(in: self.volumeView) != nil else { return false }
-        let velocity = pan.velocity(in: self)
+        let velocity = self.pan.velocity(in: self)
         return abs(velocity.x) > abs(velocity.y)
     }
 

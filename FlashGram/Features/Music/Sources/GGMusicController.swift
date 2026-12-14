@@ -810,6 +810,17 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         for subview in cell.subviews where subview is GGMusicPlayNextReveal {
             subview.removeFromSuperview()
         }
+        guard let row = self.row(at: indexPath) else {
+            cell.disablesInteractiveTransitionGestureRecognizerNow = nil
+            return
+        }
+        switch row {
+        case .track, .queuedTrack:
+            // The navigation container normally gives edge swipes priority.
+            cell.disablesInteractiveTransitionGestureRecognizerNow = { true }
+        default:
+            cell.disablesInteractiveTransitionGestureRecognizerNow = nil
+        }
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -861,17 +872,6 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         cell.contentConfiguration = content
         return cell
-    }
-
-    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
-        guard let row = self.row(at: indexPath) else { return }
-        switch row {
-        case .track, .queuedTrack:
-            // The navigation container normally gives edge swipes priority.
-            cell.disablesInteractiveTransitionGestureRecognizerNow = { true }
-        default:
-            cell.disablesInteractiveTransitionGestureRecognizerNow = nil
-        }
     }
 
     private func libraryCell(_ table: UITableView, row: GGMusicRow, at index: IndexPath) -> UITableViewCell? {
