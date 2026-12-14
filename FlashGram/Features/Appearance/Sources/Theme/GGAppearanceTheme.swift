@@ -143,22 +143,24 @@ enum GGAppearanceTheme {
             let check = UIColor(rgb: palette.check)
             let control = UIColor.white
             let inactiveWaveform = raised.mixedWith(accent, alpha: 0.58)
-            let messageButtonFill = UIColor(rgb: palette.outgoing)
+            let usesBurgundyMessages = snapshot.flashVariant == .flash
+            let messageButtonFill = usesBurgundyMessages ? UIColor(rgb: palette.outgoing) : raised
             let buttonSurface = PresentationThemeVariableColor(withWallpaper: messageButtonFill.withAlphaComponent(0.90), withoutWallpaper: messageButtonFill)
             let buttonStroke = PresentationThemeVariableColor(color: border.withAlphaComponent(0.63))
             let buttonText = PresentationThemeVariableColor(color: .white)
             let message = chat.message
             let recording = chat.inputPanel.mediaRecordingControl.withUpdated(buttonColor: action, micLevelColor: accent, activeIconColor: .white)
             let service = chat.serviceMessage.components
-            let serviceFill = UIColor(rgb: palette.incoming)
+            let serviceFill = usesBurgundyMessages ? UIColor(rgb: palette.incoming) : raised
             let serviceColors = service.withUpdated(
                 withDefaultWallpaper: service.withDefaultWallpaper.withUpdated(fill: serviceFill, primaryText: .white),
                 withCustomWallpaper: service.withCustomWallpaper.withUpdated(fill: serviceFill.withAlphaComponent(0.89), primaryText: .white)
             )
 
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
+                let highlightedFill = usesBurgundyMessages ? fill.mixedWith(border, alpha: 0.14) : pressed
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
-                    return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: fill.mixedWith(border, alpha: 0.14),
+                    return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: highlightedFill,
                                                 stroke: fill.mixedWith(border, alpha: 0.43), reactionInactiveBackground: fill,
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)

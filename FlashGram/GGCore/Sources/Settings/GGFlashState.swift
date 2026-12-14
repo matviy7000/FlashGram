@@ -22,7 +22,7 @@ public enum GGFlashThemeVariant: String, Codable, Equatable, CaseIterable {
                                   border: 0xf44934, action: 0xb9221b, check: 0xffbd54)
         case .reverseFlash:
             return GGFlashPalette(surface: 0x191207, raised: 0x2a1c0d, pressed: 0x49310f,
-                                  incoming: 0x291016, outgoing: 0x37151b, accent: 0xffcb54,
+                                  incoming: 0x171103, outgoing: 0x1d1504, accent: 0xffcb54,
                                   border: 0xf0af35, action: 0x965909, check: 0xff536c)
         }
     }
