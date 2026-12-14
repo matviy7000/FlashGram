@@ -15,7 +15,7 @@ import Display
 final class GGMusicSeekSlider: UISlider {
     private var startValue: Float = 0
     private var startTouchX: CGFloat = 0
-    private var scrubbing = false
+    private(set) var isScrubbing = false
 
     override func trackRect(forBounds bounds: CGRect) -> CGRect {
         let track = super.trackRect(forBounds: bounds)
@@ -35,12 +35,12 @@ final class GGMusicSeekSlider: UISlider {
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         self.startValue = self.value
         self.startTouchX = touch.location(in: self).x
-        self.scrubbing = true
+        self.isScrubbing = true
         return true
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        guard self.scrubbing, self.maximumValue > self.minimumValue else { return true }
+        guard self.isScrubbing, self.maximumValue > self.minimumValue else { return true }
         let span = self.maximumValue - self.minimumValue
         let distance = touch.location(in: self).x - self.startTouchX
         let value = self.startValue + Float(distance / self.travel) * span
@@ -50,11 +50,17 @@ final class GGMusicSeekSlider: UISlider {
     }
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
-        self.scrubbing = false
+        // The seek is committed once, on release. A tap that did not move the
+        // thumb must not restart playback at the current position.
+        let moved = self.isScrubbing && self.value != self.startValue
+        self.isScrubbing = false
+        if moved {
+            self.sendActions(for: .valueChanged)
+        }
     }
 
     override func cancelTracking(with event: UIEvent?) {
-        self.scrubbing = false
+        self.isScrubbing = false
     }
 }
 
@@ -85,8 +91,18 @@ final class GGMusicVolumeScrubber: UIView, UIGestureRecognizerDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // MPVolumeView builds its slider lazily. Until it exists the overlay
+        // must not take the touch away from the system control, and it has to
+        // start answering as soon as the slider appears instead of staying
+        // disabled for the rest of the session.
+        guard self.slider(in: self.volumeView) != nil else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        guard self.slider(in: self.volumeView) != nil else { return false }
         let velocity = pan.velocity(in: self)
         return abs(velocity.x) > abs(velocity.y)
     }
@@ -94,20 +110,16 @@ final class GGMusicVolumeScrubber: UIView, UIGestureRecognizerDelegate {
     @objc private func handle(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
-            // Without the hosted slider the system control has to keep its own
-            // touches: a dead scrubber would leave the volume unreachable.
-            guard self.slider(in: self.volumeView) != nil else {
-                self.isUserInteractionEnabled = false
-                return
-            }
-            self.startVolume = AVAudioSession.sharedInstance().outputVolume
+            guard let slider = self.slider(in: self.volumeView) else { return }
+            self.startVolume = slider.value
             self.startTouchX = gesture.location(in: self).x
             self.scrubbing = true
         case .changed:
-            guard self.scrubbing else { return }
+            guard self.scrubbing, let slider = self.slider(in: self.volumeView) else { return }
             let distance = gesture.location(in: self).x - self.startTouchX
-            let level = self.startVolume + Float(distance / max(1, self.bounds.width))
-            self.apply(min(1, max(0, level)))
+            let span = slider.maximumValue - slider.minimumValue
+            let level = self.startVolume + Float(distance / self.travel(of: slider)) * span
+            self.apply(min(slider.maximumValue, max(slider.minimumValue, level)), to: slider)
         case .ended, .cancelled, .failed:
             self.scrubbing = false
         default:
@@ -115,10 +127,18 @@ final class GGMusicVolumeScrubber: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func apply(_ level: Float) {
-        guard let slider = self.slider(in: self.volumeView) else { return }
+    private func apply(_ level: Float, to slider: UISlider) {
         slider.value = level
         slider.sendActions(for: .touchUpInside)
+    }
+
+    /// The hosted slider's thumb travels the track minus its own width, so a
+    /// pull of that many points spans the whole range. Mapping the pull to the
+    /// full width instead would outrun the finger at the ends of the track.
+    private func travel(of slider: UISlider) -> CGFloat {
+        let track = slider.trackRect(forBounds: slider.bounds)
+        let thumb = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.value).width
+        return max(1, track.width - thumb)
     }
 
     private func slider(in view: UIView) -> UISlider? {

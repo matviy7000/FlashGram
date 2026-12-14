@@ -229,8 +229,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         self.remaining.textAlignment = .right
         self.openPlayerButton.addTarget(self, action: #selector(self.openNowPlaying), for: .touchUpInside)
-        self.seek.addTarget(self, action: #selector(self.seekChanged), for: .touchUpInside)
-        self.seek.addTarget(self, action: #selector(self.seekChanged), for: .touchUpOutside)
+        // Releasing the thumb sends one `.valueChanged` from the slider itself,
+        // whether the finger ends inside or outside the track. Any other
+        // control event would seek twice.
         self.seek.addTarget(self, action: #selector(self.seekPreviewChanged), for: .valueChanged)
         self.seek.addTarget(self, action: #selector(self.cancelSeek), for: .touchCancel)
         let toolSize = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
@@ -450,6 +451,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.appliedStrings = data.strings
             self.appliedStyle = style
             self.appliedLanguageCode = languageCode
+            // A reload can land mid-gesture; the state must not keep pointing
+            // at a cell that the table is about to recycle for another row.
+            self.clearPlayNextSwipe()
             self.table.reloadData()
         }
         self.updatePlayer()
@@ -549,12 +553,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         if self.isFullPlayer {
             self.queueButton.isEnabled = self.session.requestedTrack != nil
             self.playerMenu.isEnabled = state != nil
-            let position = Double(self.seek.isTracking ? self.seek.value : Float(state?.status.timestamp ?? 0))
+            let position = Double(self.seek.isScrubbing ? self.seek.value : Float(state?.status.timestamp ?? 0))
             self.elapsed.text = Self.playerTime(position)
             self.remaining.text = "−" + Self.playerTime(max(0, (state?.status.duration ?? 0) - position))
         }
         self.seek.maximumValue = Float(state?.status.duration ?? 1)
-        if !self.seek.isTracking { self.seek.value = Float(state?.status.timestamp ?? 0) }
+        if !self.seek.isScrubbing { self.seek.value = Float(state?.status.timestamp ?? 0) }
         let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next]
         let accent = self.musicAccent
         self.rhythm.update(session: self.session, active: self.isFullPlayer && self.isVisible && self.showsPlayer, color: accent)
@@ -584,7 +588,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     @objc private func seekPreviewChanged() {
         guard self.isFullPlayer else { return }
-        if !self.seek.isTracking { self.seekChanged() }
+        if !self.seek.isScrubbing { self.seekChanged() }
         let position = Double(self.seek.value)
         self.elapsed.text = Self.playerTime(position)
         self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
@@ -1013,15 +1017,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             let reveal = GGMusicPlayNextReveal(tint: self.musicAccent)
             reveal.frame = cell.bounds
             reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            cell.insertSubview(reveal, belowSubview: cell.contentView)
+            if UIAccessibility.isReduceMotionEnabled {
+                // Nothing moves: the strip above the untouched row is the cue.
+                cell.addSubview(reveal)
+            } else {
+                cell.insertSubview(reveal, belowSubview: cell.contentView)
+            }
             self.revealedCell = cell
             self.revealView = reveal
         case .changed:
             guard self.swipedTrack != nil, let cell = self.revealedCell, let reveal = self.revealView else { return }
             let translation = gesture.translation(in: self.table).x
-            let offset = Self.playNextSwipeOffset(translation)
-            cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
-            reveal.update(offset / Self.playNextSwipeRestDistance)
+            if UIAccessibility.isReduceMotionEnabled {
+                cell.contentView.transform = .identity
+                reveal.alpha = min(0.72, 0.16 + 0.56 * min(1, max(0, translation / Self.playNextSwipeRestDistance)))
+            } else {
+                let offset = Self.playNextSwipeOffset(translation)
+                cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
+                reveal.update(offset / Self.playNextSwipeRestDistance)
+            }
             if !self.revealFired, translation >= Self.playNextSwipeThreshold {
                 self.revealFired = true
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
