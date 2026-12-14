@@ -1,0 +1,134 @@
+import Foundation
+import Security
+
+enum GGSigningCSRError: Error, Equatable {
+    case keyGenerationFailed
+    case signingFailed
+}
+
+struct GGSigningGeneratedCSR {
+    let pemString: String
+    let privateKey: SecKey
+}
+
+/// Generates an in-memory RSA-2048 key pair and a PKCS#10 Certificate Signing
+/// Request (PEM) accepted by `ios/submitDevelopmentCSR.action`, using only
+/// Security.framework and deterministic DER encoding.
+enum GGSigningCSR {
+    static func generate(commonName: String = "FlashGram",
+                         organizationName: String = "FlashGram") throws -> GGSigningGeneratedCSR {
+        let attributes: [CFString: Any] = [
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeySizeInBits: 2048,
+            kSecAttrIsPermanent: false
+        ]
+        var unmanagedError: Unmanaged<CFError>?
+        defer { _ = unmanagedError?.takeRetainedValue() }
+        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &unmanagedError),
+              let publicKey = SecKeyCopyPublicKey(privateKey),
+              let publicKeyPKCS1 = SecKeyCopyExternalRepresentation(publicKey, &unmanagedError) as Data?,
+              !publicKeyPKCS1.isEmpty else {
+            throw GGSigningCSRError.keyGenerationFailed
+        }
+
+        let cn = commonName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let org = organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subject = DER.sequence(
+            Self.rdn(oidTail: 6, value: "US", printable: true),
+            Self.rdn(oidTail: 8, value: "CA", printable: false),
+            Self.rdn(oidTail: 7, value: "Cupertino", printable: false),
+            Self.rdn(oidTail: 10, value: org.isEmpty ? "FlashGram" : org, printable: false),
+            Self.rdn(oidTail: 3, value: cn.isEmpty ? "FlashGram" : cn, printable: false)
+        )
+
+        let rsaOID = [1, 2, 840, 113549, 1, 1]
+        let spki = DER.sequence(
+            Self.algorithmIdentifier(rsaOID + [1]),
+            DER.bitString([UInt8](publicKeyPKCS1))
+        )
+        let extensionRequest = DER.sequence(
+            DER.oid([1, 2, 840, 113549, 1, 9, 14]),
+            DER.field(0x31, DER.sequence())
+        )
+        let certificationRequestInfo = DER.sequence(
+            DER.integer(0),
+            subject,
+            spki,
+            DER.field(0xA0, extensionRequest)
+        )
+
+        let message = Data(certificationRequestInfo)
+        let algorithm = SecKeyAlgorithm.rsaSignatureMessagePKCS1v15SHA256
+        guard let signature = SecKeyCreateSignature(privateKey, algorithm, message as CFData, &unmanagedError) as Data?,
+              SecKeyVerifySignature(publicKey, algorithm, message as CFData, signature as CFData, &unmanagedError) else {
+            throw GGSigningCSRError.signingFailed
+        }
+
+        let csrDER = Data(DER.sequence(
+            certificationRequestInfo,
+            Self.algorithmIdentifier(rsaOID + [11]),
+            DER.bitString([UInt8](signature))
+        ))
+        let base64 = csrDER.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+        let pem = "-----BEGIN CERTIFICATE REQUEST-----\n\(base64)\n-----END CERTIFICATE REQUEST-----\n"
+        return GGSigningGeneratedCSR(pemString: pem, privateKey: privateKey)
+    }
+
+    private static func rdn(oidTail: Int, value: String, printable: Bool) -> [UInt8] {
+        let stringTag: UInt8 = printable ? 0x13 : 0x0C
+        return DER.field(0x31, DER.sequence(
+            DER.oid([2, 5, 4, oidTail]),
+            DER.field(stringTag, Array(value.utf8))
+        ))
+    }
+
+    private static func algorithmIdentifier(_ arcs: [Int]) -> [UInt8] {
+        return DER.sequence(DER.oid(arcs), DER.field(0x05, []))
+    }
+
+    private enum DER {
+        static func digits(_ number: Int, base: Int) -> [UInt8] {
+            var value = number
+            var bytes: [UInt8] = []
+            repeat {
+                bytes.append(UInt8(value % base))
+                value /= base
+            } while value > 0
+            return bytes.reversed()
+        }
+
+        static func field(_ tag: UInt8, _ value: [UInt8]) -> [UInt8] {
+            let lengthBytes = Self.digits(value.count, base: 256)
+            let header = value.count < 128
+                ? [tag, UInt8(value.count)]
+                : [tag, 0x80 | UInt8(lengthBytes.count)] + lengthBytes
+            return header + value
+        }
+
+        static func sequence(_ parts: [UInt8]...) -> [UInt8] {
+            return Self.field(0x30, parts.flatMap { $0 })
+        }
+
+        static func bitString(_ bytes: [UInt8]) -> [UInt8] {
+            return Self.field(0x03, [0x00] + bytes)
+        }
+
+        static func integer(_ value: Int) -> [UInt8] {
+            let bytes = Self.digits(value, base: 256)
+            return Self.field(0x02, bytes[0] >= 0x80 ? [0x00] + bytes : bytes)
+        }
+
+        static func oid(_ arcs: [Int]) -> [UInt8] {
+            let combined = [40 * arcs[0] + arcs[1]] + arcs.dropFirst(2)
+            var encoded: [UInt8] = []
+            for arc in combined {
+                var sub = Self.digits(arc, base: 128)
+                for index in 0..<(sub.count - 1) {
+                    sub[index] |= 0x80
+                }
+                encoded.append(contentsOf: sub)
+            }
+            return Self.field(0x06, encoded)
+        }
+    }
+}
