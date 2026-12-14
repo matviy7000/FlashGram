@@ -48,6 +48,13 @@ enum GGMessagesMigrations {
             legacy.removeLegacyKey("GG.pinnedOverflowBackup.\(legacyPeerId).0")
             legacy.removeLegacyKey("GG.pinnedOverflowBackup.\(legacyPeerId).1")
         }
+        // `privateMode` turned `sendDelay.isEnabled` on before 2026-12-14; clear that persisted
+        // flag once so existing `privateMode` accounts send text, voice, and video immediately.
+        GGMigrations.registerAccount(id: "messages.privateProfileSendDelay.v1") { _, account in
+            if GGMessagesSettings.profile.value(for: account) == GGMessagesProfile.privateMode.rawValue {
+                GGGhostSettings.sendDelayEnabled.set(false, for: account)
+            }
+        }
     }
 
     private static func move(_ legacy: GGLegacyDefaults, _ key: String, to setting: GGSetting<Bool>, gatedBy master: Bool? = nil, invert: Bool = false) {

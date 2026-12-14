@@ -1490,6 +1490,18 @@ public final class ChatMessageTransitionNodeImpl: ASDisplayNode, ChatMessageTran
         self.currentPendingItems = currentPendingItems
         self.listNode.setCurrentSendAnimationCorrelationIds(correlationIds)
     }
+
+    func cancelPendingTransitions() {
+        guard !self.currentPendingItems.isEmpty else {
+            return
+        }
+        let pendingItems = self.currentPendingItems
+        self.currentPendingItems = [:]
+        self.listNode.setCurrentSendAnimationCorrelationIds(nil)
+        for (_, (_, initiated)) in pendingItems {
+            initiated()
+        }
+    }
     
     public func add(decorationView: UIView, itemNode: ChatMessageItemNodeProtocol, aboveEverything: Bool) -> DecorationItemNode {
         let decorationItemNode = DecorationItemNodeImpl(itemNode: itemNode, contentView: decorationView, aboveEverything: aboveEverything, getContentAreaInScreenSpace: self.getContentAreaInScreenSpace)

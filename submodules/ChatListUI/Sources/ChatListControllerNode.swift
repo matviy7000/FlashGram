@@ -1627,7 +1627,20 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
-        let headerTint = self.presentationData.theme.overallDarkAppearance && self.isSearchDisplayControllerActive == nil
+        let usesStormBackdrop = self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && self.isSearchDisplayControllerActive == nil
+        // The header is the list's own wash (`ChatListItem`: `itemBackgroundColor` @0.80 on `.chatList` indices): both
+        // sit on the same storm at the same alpha, so no band edge shows where the list begins. A forum's topic rows
+        // (`.forum` index, standalone or inline) are not washed, so it keeps the storm's fading edge and the panels'
+        // own plate instead.
+        let isForum: Bool
+        if case .forum = (self.inlineStackContainerNode?.location ?? self.location) {
+            isForum = true
+        } else {
+            isForum = false
+        }
+        let headerTint = usesStormBackdrop && !isForum
+            ? self.presentationData.theme.chatList.itemBackgroundColor.withAlphaComponent(0.80) : nil
+        let headerPanelTint = usesStormBackdrop && isForum
             ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
         
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -1899,7 +1912,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 tabs: tabs,
                 panels: panels,
                 ggTabsHeightOffset: tabs == nil ? 0.0 : ggChatListFolderStrip(context: self.context).heightOffset, // GHOST: folder strip height (GGChatListStyleHooks.folderStrip)
-                backgroundTint: headerTint
+                backgroundTint: headerPanelTint,
+                headerPaintsBackdrop: headerTint != nil
             ))
         }
         
@@ -1969,7 +1983,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 accessoryPanelContainerHeight: self.controller?.accessoryPanelContainerHeight ?? 0.0,
                 searchAccessory: searchAccessory,
                 searchAccessoryHeight: searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight,
-                usesStormBackdrop: headerTint != nil,
+                usesStormBackdrop: usesStormBackdrop,
+                stormBackdropColor: headerTint,
                 // The chat side list's header fades into the list's own background, whatever row is first (a pinned
                 // row's tint would colour the header).
                 edgeEffectColor: (self.controller?.isSideList ?? false) ? self.presentationData.theme.chatList.backgroundColor : nil,

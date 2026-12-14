@@ -121,7 +121,7 @@ extension ChatListV2Screen {
 
     /// The header's panels (`ChatListControllerNode.updateNavigationBar`, CLCN:1619-1783): the folder tabs when there is
     /// more than one folder.
-    func headerPanels(isTablet: Bool, backgroundTint: UIColor?) -> AnyComponent<Empty>? {
+    func headerPanels(isTablet: Bool, backgroundTint: UIColor?, headerPaintsBackdrop: Bool) -> AnyComponent<Empty>? {
         let presentationData = self.presentationData
         // The notice, the player and live locations (CLCN:1519-1617), on every list.
         var panels: [HeaderPanelContainerComponent.Panel] = []
@@ -232,7 +232,8 @@ extension ChatListV2Screen {
                 theme: presentationData.theme,
                 tabs: nil,
                 panels: panels,
-                backgroundTint: backgroundTint
+                backgroundTint: backgroundTint,
+                headerPaintsBackdrop: headerPaintsBackdrop
             ))
         }
         let selectedTab: HorizontalTabsComponent.Tab.Id
@@ -318,7 +319,8 @@ extension ChatListV2Screen {
             theme: presentationData.theme,
             tabs: tabs,
             panels: panels,
-            backgroundTint: backgroundTint
+            backgroundTint: backgroundTint,
+            headerPaintsBackdrop: headerPaintsBackdrop
         ))
     }
 

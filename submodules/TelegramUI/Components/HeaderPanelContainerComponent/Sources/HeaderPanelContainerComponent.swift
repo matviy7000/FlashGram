@@ -39,7 +39,11 @@ public final class HeaderPanelContainerComponent: Component {
     public let preferClearGlass: Bool
     public let tabs: AnyComponent<Empty>?
     public let panels: [Panel]
+    /// The storm's own tint for the panels' plate while the bar behind them only fades at its bottom (the inline forum).
     public let backgroundTint: UIColor?
+    /// The header behind the panels paints this whole band (the storm wash): the panels draw no plate of their own, so
+    /// the header reads as one flat surface into the list's rows.
+    public let headerPaintsBackdrop: Bool
     // GHOST: extra height of the tabs row (chat list folder strip, W2-5); 0 = upstream
     public let ggTabsHeightOffset: CGFloat
     
@@ -49,13 +53,15 @@ public final class HeaderPanelContainerComponent: Component {
         tabs: AnyComponent<Empty>?,
         panels: [Panel],
         ggTabsHeightOffset: CGFloat = 0.0, // GHOST: see the property
-        backgroundTint: UIColor? = nil
+        backgroundTint: UIColor? = nil,
+        headerPaintsBackdrop: Bool = false
     ) {
         self.theme = theme
         self.preferClearGlass = preferClearGlass
         self.tabs = tabs
         self.panels = panels
         self.backgroundTint = backgroundTint
+        self.headerPaintsBackdrop = headerPaintsBackdrop
         self.ggTabsHeightOffset = ggTabsHeightOffset // GHOST: see the property
     }
     
@@ -63,7 +69,7 @@ public final class HeaderPanelContainerComponent: Component {
         if lhs.theme !== rhs.theme {
             return false
         }
-        if lhs.preferClearGlass != rhs.preferClearGlass || lhs.backgroundTint != rhs.backgroundTint {
+        if lhs.preferClearGlass != rhs.preferClearGlass || lhs.backgroundTint != rhs.backgroundTint || lhs.headerPaintsBackdrop != rhs.headerPaintsBackdrop {
             return false
         }
         if lhs.tabs != rhs.tabs {
@@ -275,8 +281,18 @@ public final class HeaderPanelContainerComponent: Component {
                 cornerRadius = 20.0
             }
             
-            self.backgroundView.isHidden = component.backgroundTint != nil
-            if let backgroundTint = component.backgroundTint {
+            self.backgroundView.isHidden = component.backgroundTint != nil || component.headerPaintsBackdrop
+            if component.headerPaintsBackdrop {
+                // The hosting header paints the whole band, edge to edge, at one alpha (`ChatListNavigationBar`'s storm
+                // wash, the same colour as the list's rows): a plate here would double it and end in the band edge the
+                // wash is there to remove.
+                if self.contentContainer.superview !== self.backgroundContainer.contentView {
+                    self.backgroundContainer.contentView.insertSubview(self.contentContainer, aboveSubview: self.backgroundView)
+                }
+                transition.setBackgroundColor(view: self.contentContainer, color: .clear)
+                transition.setFrame(view: self.contentContainer, frame: backgroundFrame)
+            } else if let backgroundTint = component.backgroundTint {
+                // The bar only fades at its bottom here (the inline forum): the panels keep the storm's flat plate.
                 if self.contentContainer.superview !== self.backgroundContainer.contentView {
                     self.backgroundContainer.contentView.insertSubview(self.contentContainer, aboveSubview: self.backgroundView)
                 }
@@ -295,7 +311,7 @@ public final class HeaderPanelContainerComponent: Component {
             
             transition.setAlpha(view: self.backgroundContainer, alpha: (component.tabs != nil || !component.panels.isEmpty) ? 1.0 : 0.0)
             
-            transition.setCornerRadius(layer: self.contentContainer.layer, cornerRadius: min(cornerRadius, backgroundFrame.height * 0.5))
+            transition.setCornerRadius(layer: self.contentContainer.layer, cornerRadius: component.headerPaintsBackdrop ? 0.0 : min(cornerRadius, backgroundFrame.height * 0.5))
             
             return size
         }

@@ -84,6 +84,9 @@ public final class ChatListNavigationBar: Component {
     public let searchAccessoryHeight: CGFloat
     public let hasEdgeEffect: Bool
     public let usesStormBackdrop: Bool
+    /// The wash the header shares with the chat list's rows when the storm is behind both (`usesStormBackdrop`): the
+    /// bar is filled with it edge to edge, so no band edge shows where the list begins.
+    public let stormBackdropColor: UIColor?
     public let edgeEffectColor: UIColor?
     public let hasOwnGlassContainer: Bool
     public let activateSearch: (NavigationBarSearchContentNode) -> Void
@@ -119,6 +122,7 @@ public final class ChatListNavigationBar: Component {
         searchAccessoryHeight: CGFloat = 0.0,
         hasEdgeEffect: Bool = true,
         usesStormBackdrop: Bool = false,
+        stormBackdropColor: UIColor? = nil,
         edgeEffectColor: UIColor? = nil,
         hasOwnGlassContainer: Bool = true,
         activateSearch: @escaping (NavigationBarSearchContentNode) -> Void,
@@ -151,6 +155,7 @@ public final class ChatListNavigationBar: Component {
         self.searchAccessoryHeight = searchAccessoryHeight
         self.hasEdgeEffect = hasEdgeEffect
         self.usesStormBackdrop = usesStormBackdrop
+        self.stormBackdropColor = stormBackdropColor
         self.edgeEffectColor = edgeEffectColor
         self.hasOwnGlassContainer = hasOwnGlassContainer
         self.activateSearch = activateSearch
@@ -228,6 +233,9 @@ public final class ChatListNavigationBar: Component {
             return false
         }
         if lhs.hasEdgeEffect != rhs.hasEdgeEffect || lhs.usesStormBackdrop != rhs.usesStormBackdrop {
+            return false
+        }
+        if lhs.stormBackdropColor != rhs.stormBackdropColor {
             return false
         }
         if lhs.edgeEffectColor != rhs.edgeEffectColor {
@@ -327,6 +335,12 @@ public final class ChatListNavigationBar: Component {
             .init(location: 0.74, alpha: 0.59),
             .init(location: 0.95, alpha: 0.08),
             .init(location: 1.0, alpha: 0.0)
+        ]
+        /// The storm's header wash covers the bar's whole height at one alpha: the list's rows carry the same colour
+        /// right below it, so a fade here would end in exactly the band edge the wash is there to remove.
+        private static let stormBackdropGradient: [EdgeEffectView.GradientStop] = [
+            .init(location: 0.0, alpha: 1.0),
+            .init(location: 1.0, alpha: 1.0)
         ]
 
         /// Everything the header draws; a navigation transition lifts it (`takeView()`) while the view stays in the
@@ -684,11 +698,19 @@ public final class ChatListNavigationBar: Component {
             } else if component.activeSearch != nil {
             }
             edgeEffectHeight = max(0.0, edgeEffectHeight)
+            let isStormWash = component.usesStormBackdrop && component.stormBackdropColor != nil
+            if isStormWash {
+                // The wash ends exactly where the list's first row begins: the rows carry the same colour right below
+                // it, while a wash that fades or overhangs leaves the bare storm above them, or double-darkens their
+                // tops. `visibleSize` follows the search field's fold and the pull, as the first row does.
+                edgeEffectHeight = visibleSize.height
+            }
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: currentLayout.size.width, height: edgeEffectHeight))
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
             let edgeLength = component.usesStormBackdrop ? Self.stormEdgeEffectEdgeLength : Self.edgeEffectEdgeLength
-            self.edgeEffectView.update(content: nil, blur: !component.usesStormBackdrop, alpha: Self.edgeEffectTintAlpha,
-                                       contentGradient: component.usesStormBackdrop ? Self.stormEdgeGradient : nil,
+            self.edgeEffectView.update(content: nil, blur: !component.usesStormBackdrop,
+                                       alpha: isStormWash ? 1.0 : Self.edgeEffectTintAlpha,
+                                       contentGradient: isStormWash ? Self.stormBackdropGradient : (component.usesStormBackdrop ? Self.stormEdgeGradient : nil),
                                        rect: edgeEffectFrame, edge: .top, edgeSize: min(edgeLength, edgeEffectHeight), transition: transition)
             
             let headerTransition = transition
@@ -993,6 +1015,7 @@ public final class ChatListNavigationBar: Component {
                     searchAccessoryHeight: component.searchAccessoryHeight,
                     hasEdgeEffect: component.hasEdgeEffect,
                     usesStormBackdrop: component.usesStormBackdrop,
+                    stormBackdropColor: component.stormBackdropColor,
                     edgeEffectColor: component.edgeEffectColor,
                     hasOwnGlassContainer: component.hasOwnGlassContainer,
                     activateSearch: component.activateSearch,
@@ -1046,7 +1069,9 @@ public final class ChatListNavigationBar: Component {
                 return
             }
             let color: UIColor
-            if component.usesStormBackdrop {
+            if let stormBackdropColor = component.stormBackdropColor {
+                color = stormBackdropColor
+            } else if component.usesStormBackdrop {
                 color = UIColor.black.withAlphaComponent(0.68)
             } else if let edgeEffectColor = component.edgeEffectColor {
                 color = edgeEffectColor
@@ -1320,7 +1345,7 @@ extension ChatListNavigationBar.View: NavigationBarComponentTransitionSource {
             leadingPressGlow: barView.detachedLeftPressGlow,
             trailingPressScales: barView.detachedRightPressScales,
             trailingPressGlows: barView.detachedRightPressGlows,
-            backdropTintAlpha: ChatListNavigationBar.View.edgeEffectTintAlpha,
+            backdropTintAlpha: component.stormBackdropColor != nil ? 1.0 : ChatListNavigationBar.View.edgeEffectTintAlpha,
             backdropEdgeLength: component.usesStormBackdrop ? ChatListNavigationBar.View.stormEdgeEffectEdgeLength : ChatListNavigationBar.View.edgeEffectEdgeLength,
             keepsLoneBackdrop: true
         )

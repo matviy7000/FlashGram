@@ -92,7 +92,7 @@ final class ChatListV2HeaderHost {
     /// (`ChatListV2PassInputs`).
     private(set) var updateChangedPass = true
 
-    func update(environment: ViewControllerComponentContainer.Environment, size: CGSize, headerPanels: AnyComponent<Empty>?, searchAccessory: AnyComponent<Empty>? = nil, showsStormBackdrop: Bool, transition: ComponentTransition) -> CGFloat {
+    func update(environment: ViewControllerComponentContainer.Environment, size: CGSize, headerPanels: AnyComponent<Empty>?, searchAccessory: AnyComponent<Empty>? = nil, usesStormBackdrop: Bool, stormBackdropColor: UIColor?, transition: ComponentTransition) -> CGFloat {
         let theme = environment.theme
         let strings = environment.strings
 
@@ -161,7 +161,8 @@ final class ChatListV2HeaderHost {
                 accessoryPanelContainerHeight: 0.0,
                 searchAccessory: searchAccessory,
                 searchAccessoryHeight: searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight,
-                usesStormBackdrop: showsStormBackdrop,
+                usesStormBackdrop: usesStormBackdrop,
+                stormBackdropColor: stormBackdropColor,
                 // The chat side list's header fades into the list's own background, whatever row is first (a pinned
                 // row's tint would colour the header) (CLCN:1851-1853).
                 edgeEffectColor: self.model?.screen?.isSideList == true ? theme.chatList.backgroundColor : nil,

@@ -522,13 +522,26 @@ final class ChatListV2ScreenComponent: Component {
             } else {
                 headerHost.sideColumn = nil
             }
-            let headerTint = environment.theme.overallDarkAppearance && self.activeSearch == nil
+            let usesStormBackdrop = environment.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && self.activeSearch == nil
+            // The header is the list's own wash (`ChatListItem`: `itemBackgroundColor` @0.80 on `.chatList` indices):
+            // both sit on the same storm at the same alpha, so no band edge shows where the list begins. A forum's
+            // topic rows (`.forum` index, standalone or inline) are not washed, so it keeps the storm's fading edge
+            // and the panels' own plate instead.
+            let isForum: Bool
+            if case .forum = (self.inlinePage?.data.interactionHost.location ?? component.location) {
+                isForum = true
+            } else {
+                isForum = false
+            }
+            let headerTint = usesStormBackdrop && !isForum
+                ? environment.theme.chatList.itemBackgroundColor.withAlphaComponent(0.80) : nil
+            let headerPanelTint = usesStormBackdrop && isForum
                 ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
-            let headerPanels = (environment.controller() as? ChatListV2Screen)?.headerPanels(isTablet: environment.deviceMetrics.type == .tablet, backgroundTint: headerTint)
+            let headerPanels = (environment.controller() as? ChatListV2Screen)?.headerPanels(isTablet: environment.deviceMetrics.type == .tablet, backgroundTint: headerPanelTint, headerPaintsBackdrop: headerTint != nil)
             let searchAccessory = (environment.controller() as? ChatListV2Screen)?.sideListSearchAccessory()
             // The search's results start below the tags when they show (CLCN:1786-1789).
             ((environment.controller() as? ChatListV2Screen)?.v2SearchDisplayController?.contentNode as? ChatListSearchContainerNode)?.additionalTopInset = searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight
-            let headerHeight = headerHost.update(environment: environment, size: availableSize, headerPanels: headerPanels, searchAccessory: searchAccessory, showsStormBackdrop: headerTint != nil, transition: transition)
+            let headerHeight = headerHost.update(environment: environment, size: availableSize, headerPanels: headerPanels, searchAccessory: searchAccessory, usesStormBackdrop: usesStormBackdrop, stormBackdropColor: headerTint, transition: transition)
             if let headerView = headerHost.view.view, headerView.superview == nil {
                 self.addSubview(headerView)
             }

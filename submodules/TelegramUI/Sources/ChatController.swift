@@ -9218,6 +9218,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
 
         self.chatDisplayNode.historyNode.layoutActionOnViewTransition = nil
+        self.chatDisplayNode.messageTransitionNode.cancelPendingTransitions()
         action()
     }
 
