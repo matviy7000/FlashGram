@@ -83,6 +83,7 @@ public final class ChatListNavigationBar: Component {
     public let searchAccessory: AnyComponent<Empty>?
     public let searchAccessoryHeight: CGFloat
     public let hasEdgeEffect: Bool
+    public let usesStormBackdrop: Bool
     public let edgeEffectColor: UIColor?
     public let hasOwnGlassContainer: Bool
     public let activateSearch: (NavigationBarSearchContentNode) -> Void
@@ -117,6 +118,7 @@ public final class ChatListNavigationBar: Component {
         searchAccessory: AnyComponent<Empty>? = nil,
         searchAccessoryHeight: CGFloat = 0.0,
         hasEdgeEffect: Bool = true,
+        usesStormBackdrop: Bool = false,
         edgeEffectColor: UIColor? = nil,
         hasOwnGlassContainer: Bool = true,
         activateSearch: @escaping (NavigationBarSearchContentNode) -> Void,
@@ -148,6 +150,7 @@ public final class ChatListNavigationBar: Component {
         self.searchAccessory = searchAccessory
         self.searchAccessoryHeight = searchAccessoryHeight
         self.hasEdgeEffect = hasEdgeEffect
+        self.usesStormBackdrop = usesStormBackdrop
         self.edgeEffectColor = edgeEffectColor
         self.hasOwnGlassContainer = hasOwnGlassContainer
         self.activateSearch = activateSearch
@@ -224,7 +227,7 @@ public final class ChatListNavigationBar: Component {
         if lhs.searchAccessoryHeight != rhs.searchAccessoryHeight {
             return false
         }
-        if lhs.hasEdgeEffect != rhs.hasEdgeEffect {
+        if lhs.hasEdgeEffect != rhs.hasEdgeEffect || lhs.usesStormBackdrop != rhs.usesStormBackdrop {
             return false
         }
         if lhs.edgeEffectColor != rhs.edgeEffectColor {
@@ -317,6 +320,7 @@ public final class ChatListNavigationBar: Component {
         /// (`componentTransitionState`).
         fileprivate static let edgeEffectTintAlpha: CGFloat = 0.85
         fileprivate static let edgeEffectEdgeLength: CGFloat = 54.0
+        fileprivate static let stormEdgeEffectEdgeLength: CGFloat = 116.0
 
         /// Everything the header draws; a navigation transition lifts it (`takeView()`) while the view stays in the
         /// screen.
@@ -675,7 +679,9 @@ public final class ChatListNavigationBar: Component {
             edgeEffectHeight = max(0.0, edgeEffectHeight)
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: currentLayout.size.width, height: edgeEffectHeight))
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
-            self.edgeEffectView.update(content: nil, blur: true, alpha: ChatListNavigationBar.View.edgeEffectTintAlpha, rect: edgeEffectFrame, edge: .top, edgeSize: min(ChatListNavigationBar.View.edgeEffectEdgeLength, edgeEffectHeight), transition: transition)
+            let edgeLength = component.usesStormBackdrop ? Self.stormEdgeEffectEdgeLength : Self.edgeEffectEdgeLength
+            self.edgeEffectView.update(content: nil, blur: !component.usesStormBackdrop, alpha: Self.edgeEffectTintAlpha,
+                                       rect: edgeEffectFrame, edge: .top, edgeSize: min(edgeLength, edgeEffectHeight), transition: transition)
             
             let headerTransition = transition
             
@@ -978,6 +984,7 @@ public final class ChatListNavigationBar: Component {
                     searchAccessory: component.searchAccessory,
                     searchAccessoryHeight: component.searchAccessoryHeight,
                     hasEdgeEffect: component.hasEdgeEffect,
+                    usesStormBackdrop: component.usesStormBackdrop,
                     edgeEffectColor: component.edgeEffectColor,
                     hasOwnGlassContainer: component.hasOwnGlassContainer,
                     activateSearch: component.activateSearch,
@@ -1031,7 +1038,9 @@ public final class ChatListNavigationBar: Component {
                 return
             }
             let color: UIColor
-            if let edgeEffectColor = component.edgeEffectColor {
+            if component.usesStormBackdrop {
+                color = UIColor.black.withAlphaComponent(0.50)
+            } else if let edgeEffectColor = component.edgeEffectColor {
                 color = edgeEffectColor
             } else {
                 var defaultColor = component.theme.list.plainBackgroundColor
@@ -1304,7 +1313,7 @@ extension ChatListNavigationBar.View: NavigationBarComponentTransitionSource {
             trailingPressScales: barView.detachedRightPressScales,
             trailingPressGlows: barView.detachedRightPressGlows,
             backdropTintAlpha: ChatListNavigationBar.View.edgeEffectTintAlpha,
-            backdropEdgeLength: ChatListNavigationBar.View.edgeEffectEdgeLength,
+            backdropEdgeLength: component.usesStormBackdrop ? ChatListNavigationBar.View.stormEdgeEffectEdgeLength : ChatListNavigationBar.View.edgeEffectEdgeLength,
             keepsLoneBackdrop: true
         )
     }

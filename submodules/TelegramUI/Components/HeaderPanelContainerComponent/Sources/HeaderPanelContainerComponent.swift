@@ -39,6 +39,7 @@ public final class HeaderPanelContainerComponent: Component {
     public let preferClearGlass: Bool
     public let tabs: AnyComponent<Empty>?
     public let panels: [Panel]
+    public let backgroundTint: UIColor?
     // GHOST: extra height of the tabs row (chat list folder strip, W2-5); 0 = upstream
     public let ggTabsHeightOffset: CGFloat
     
@@ -47,12 +48,14 @@ public final class HeaderPanelContainerComponent: Component {
         preferClearGlass: Bool = false,
         tabs: AnyComponent<Empty>?,
         panels: [Panel],
-        ggTabsHeightOffset: CGFloat = 0.0 // GHOST: see the property
+        ggTabsHeightOffset: CGFloat = 0.0, // GHOST: see the property
+        backgroundTint: UIColor? = nil
     ) {
         self.theme = theme
         self.preferClearGlass = preferClearGlass
         self.tabs = tabs
         self.panels = panels
+        self.backgroundTint = backgroundTint
         self.ggTabsHeightOffset = ggTabsHeightOffset // GHOST: see the property
     }
     
@@ -60,7 +63,7 @@ public final class HeaderPanelContainerComponent: Component {
         if lhs.theme !== rhs.theme {
             return false
         }
-        if lhs.preferClearGlass != rhs.preferClearGlass {
+        if lhs.preferClearGlass != rhs.preferClearGlass || lhs.backgroundTint != rhs.backgroundTint {
             return false
         }
         if lhs.tabs != rhs.tabs {
@@ -273,7 +276,9 @@ public final class HeaderPanelContainerComponent: Component {
             }
             
             transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-            self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: component.preferClearGlass ? .clear : .panel), isInteractive: true, transition: transition)
+            let tint: GlassBackgroundView.TintColor.Kind = component.backgroundTint.map { .custom(style: .clear, color: $0) }
+                ?? (component.preferClearGlass ? .clear : .panel)
+            self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: tint), isInteractive: true, transition: transition)
             
             transition.setAlpha(view: self.backgroundContainer, alpha: (component.tabs != nil || !component.panels.isEmpty) ? 1.0 : 0.0)
             

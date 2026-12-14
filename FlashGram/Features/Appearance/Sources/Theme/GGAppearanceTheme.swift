@@ -143,20 +143,22 @@ enum GGAppearanceTheme {
             let check = UIColor(rgb: palette.check)
             let control = UIColor.white
             let inactiveWaveform = raised.mixedWith(accent, alpha: 0.58)
-            let buttonSurface = PresentationThemeVariableColor(withWallpaper: raised.withAlphaComponent(0.90), withoutWallpaper: raised)
+            let messageButtonFill = UIColor(rgb: palette.outgoing)
+            let buttonSurface = PresentationThemeVariableColor(withWallpaper: messageButtonFill.withAlphaComponent(0.90), withoutWallpaper: messageButtonFill)
             let buttonStroke = PresentationThemeVariableColor(color: border.withAlphaComponent(0.63))
             let buttonText = PresentationThemeVariableColor(color: .white)
             let message = chat.message
             let recording = chat.inputPanel.mediaRecordingControl.withUpdated(buttonColor: action, micLevelColor: accent, activeIconColor: .white)
             let service = chat.serviceMessage.components
+            let serviceFill = UIColor(rgb: palette.incoming)
             let serviceColors = service.withUpdated(
-                withDefaultWallpaper: service.withDefaultWallpaper.withUpdated(fill: raised, primaryText: .white),
-                withCustomWallpaper: service.withCustomWallpaper.withUpdated(fill: raised.withAlphaComponent(0.89), primaryText: .white)
+                withDefaultWallpaper: service.withDefaultWallpaper.withUpdated(fill: serviceFill, primaryText: .white),
+                withCustomWallpaper: service.withCustomWallpaper.withUpdated(fill: serviceFill.withAlphaComponent(0.89), primaryText: .white)
             )
 
             func recolor(_ bubble: PresentationThemeBubbleColor, fill: UIColor) -> PresentationThemeBubbleColor {
                 func components(_ original: PresentationThemeBubbleColorComponents, alpha: CGFloat) -> PresentationThemeBubbleColorComponents {
-                    return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: pressed,
+                    return original.withUpdated(fill: [fill.withAlphaComponent(alpha)], highlightedFill: fill.mixedWith(border, alpha: 0.14),
                                                 stroke: fill.mixedWith(border, alpha: 0.43), reactionInactiveBackground: fill,
                                                 reactionInactiveForeground: accent, reactionActiveBackground: action,
                                                 reactionActiveForeground: .white)
@@ -190,7 +192,7 @@ enum GGAppearanceTheme {
                                              shareButtonForegroundColor: buttonText,
                                              mediaOverlayControlColors: message.mediaOverlayControlColors.withUpdated(fillColor: action, foregroundColor: .white),
                                              selectionControlColors: message.selectionControlColors.withUpdated(fillColor: action, strokeColor: border, foregroundColor: .white)),
-                serviceMessage: chat.serviceMessage.withUpdated(components: serviceColors, unreadBarFillColor: raised,
+                serviceMessage: chat.serviceMessage.withUpdated(components: serviceColors, unreadBarFillColor: serviceFill,
                                                                 unreadBarStrokeColor: border, unreadBarTextColor: .white,
                                                                 dateTextColor: buttonText),
                 inputPanel: chat.inputPanel.withUpdated(panelControlAccentColor: accent, panelControlColor: control,

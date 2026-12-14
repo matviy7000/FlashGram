@@ -1627,6 +1627,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
+        let headerTint = self.presentationData.theme.overallDarkAppearance && self.isSearchDisplayControllerActive == nil
+            ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
         
         var panels: [HeaderPanelContainerComponent.Panel] = []
         if let chatListNotice = self.controller?.globalControlPanelsContextState?.chatListNotice {
@@ -1896,7 +1898,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 theme: self.presentationData.theme,
                 tabs: tabs,
                 panels: panels,
-                ggTabsHeightOffset: tabs == nil ? 0.0 : ggChatListFolderStrip(context: self.context).heightOffset // GHOST: folder strip height (GGChatListStyleHooks.folderStrip)
+                ggTabsHeightOffset: tabs == nil ? 0.0 : ggChatListFolderStrip(context: self.context).heightOffset, // GHOST: folder strip height (GGChatListStyleHooks.folderStrip)
+                backgroundTint: headerTint
             ))
         }
         
@@ -1966,11 +1969,10 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 accessoryPanelContainerHeight: self.controller?.accessoryPanelContainerHeight ?? 0.0,
                 searchAccessory: searchAccessory,
                 searchAccessoryHeight: searchAccessory == nil ? 0.0 : ChatListTopicIconTagsComponent.slotHeight,
+                usesStormBackdrop: headerTint != nil,
                 // The chat side list's header fades into the list's own background, whatever row is first (a pinned
                 // row's tint would colour the header).
-                edgeEffectColor: self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && self.isSearchDisplayControllerActive == nil
-                    ? self.presentationData.theme.chatList.backgroundColor.withAlphaComponent(0.48)
-                    : ((self.controller?.isSideList ?? false) ? self.presentationData.theme.chatList.backgroundColor : nil),
+                edgeEffectColor: (self.controller?.isSideList ?? false) ? self.presentationData.theme.chatList.backgroundColor : nil,
                 activateSearch: { [weak self] searchContentNode in
                     guard let self, let controller = self.controller else {
                         return
