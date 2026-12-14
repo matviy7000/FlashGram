@@ -45,14 +45,57 @@ private final class GGMusicScreenNode: ASDisplayNode {
     }
 }
 
+/// The strip a row uncovers while it follows the finger to the right: the
+/// action the swipe performs, dimmed by how far the row has been pulled.
+private final class GGMusicPlayNextReveal: UIView {
+    private let icon = UIImageView()
+
+    init(tint: UIColor) {
+        super.init(frame: .zero)
+        self.isUserInteractionEnabled = false
+        self.isAccessibilityElement = false
+        self.backgroundColor = tint.withAlphaComponent(0.16)
+        self.icon.image = UIImage(systemName: "text.line.first.and.arrowtriangle.forward",
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        self.icon.tintColor = tint
+        self.icon.contentMode = .scaleAspectFit
+        self.icon.isAccessibilityElement = false
+        self.addSubview(self.icon)
+        self.alpha = 0
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        self.icon.frame = CGRect(x: 22, y: (self.bounds.height - 24) / 2, width: 24, height: 24)
+    }
+
+    /// `progress` is 0 at rest and 1 once the row has travelled its full
+    /// unstretched distance, so the icon grows into place as the row moves.
+    func update(_ progress: CGFloat) {
+        let progress = min(1, max(0, progress))
+        self.alpha = min(1, progress * 1.7)
+        let scale = 0.72 + 0.28 * progress
+        self.icon.transform = CGAffineTransform(scaleX: scale, y: scale)
+    }
+}
+
 /// UIKit is hosted in Telegram's navigation/layout machinery. Only actions on
 /// explicitly selected tracks can start an audio fetch.
 class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate, UIGestureRecognizerDelegate {
     private static let searchHeight: CGFloat = 52
+    /// How far a row has to travel to commit to its action, and the distance it
+    /// travels one to one before the pull starts to stretch.
+    private static let playNextSwipeThreshold: CGFloat = 36
+    private static let playNextSwipeRestDistance: CGFloat = 96
     let session: GGMusicSession
     private let table: UITableView
     private lazy var playNextSwipe = UIPanGestureRecognizer(target: self, action: #selector(self.handlePlayNextSwipe(_:)))
     private var swipedTrack: (indexPath: IndexPath, track: GGMusicTrack)?
+    private weak var revealedCell: UITableViewCell?
+    private var revealView: GGMusicPlayNextReveal?
+    private var revealFired = false
     private weak var playNextFeedback: UIView?
     private let storm = GGFlashStormView(style: .settings)
     private let headerGlow = CAGradientLayer()
@@ -71,6 +114,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let panel = UIView()
     fileprivate lazy var nowPlayingScroll = UIScrollView()
     private lazy var volumeView = GGMusicVolumeView(frame: .zero)
+    private lazy var volumeScrubber = GGMusicVolumeScrubber(volumeView: self.volumeView)
     private lazy var volumeLow = UIImageView(image: UIImage(systemName: "speaker.fill"))
     private lazy var volumeHigh = UIImageView(image: UIImage(systemName: "speaker.wave.3.fill"))
     private lazy var routePicker = AVRoutePickerView(frame: .zero)
@@ -241,6 +285,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                 self.panel.addSubview(icon)
             }
             self.panel.addSubview(self.volumeView)
+            // The system slider only follows its own thumb; the scrubber covers
+            // it so a touch anywhere on the track moves the level relatively.
+            self.volumeScrubber.frame = self.volumeView.frame
+            self.panel.addSubview(self.volumeScrubber)
             self.panel.addSubview(self.playerMenu)
         } else {
             self.displayNode.view.addSubview(self.panel)
@@ -732,6 +780,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.remaining.frame = layout.remaining
         self.controls.frame = layout.transport
         self.volumeView.frame = layout.volume
+        self.volumeScrubber.frame = layout.volume
         self.volumeLow.frame = layout.volumeLow
         self.volumeHigh.frame = layout.volumeHigh
         self.playbackTools.frame = layout.tools
@@ -749,6 +798,16 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         content.textProperties.color = colors.itemSecondaryTextColor
         footer.contentConfiguration = content
     }
+
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        // A row that was mid-swipe when the section reloads must not come back
+        // shifted, and must not keep the reveal of the row it replaced.
+        cell.contentView.transform = .identity
+        for subview in cell.subviews where subview is GGMusicPlayNextReveal {
+            subview.removeFromSuperview()
+        }
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = self.sections[indexPath.section].rows[indexPath.row]
         if let styled = self.libraryCell(tableView, row: row, at: indexPath) { return styled }
@@ -940,33 +999,105 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         return self.playNextTrack(at: indexPath) != nil
     }
 
+    /// A row follows the finger while it is pulled to the right and uncovers
+    /// the action it will perform; past the threshold it commits, otherwise it
+    /// springs back. The row itself never leaves: the swipe is a decision, not
+    /// a drag and drop.
     @objc private func handlePlayNextSwipe(_ gesture: UIPanGestureRecognizer) {
-        if gesture.state == .began {
-            self.swipedTrack = nil
-            if let indexPath = self.playNextSwipeIndexPath(gesture), let track = self.playNextTrack(at: indexPath) {
-                self.swipedTrack = (indexPath, track)
+        switch gesture.state {
+        case .began:
+            self.clearPlayNextSwipe()
+            guard let indexPath = self.playNextSwipeIndexPath(gesture), let track = self.playNextTrack(at: indexPath) else { return }
+            self.swipedTrack = (indexPath, track)
+            guard let cell = self.table.cellForRow(at: indexPath) else { return }
+            let reveal = GGMusicPlayNextReveal(tint: self.musicAccent)
+            reveal.frame = cell.bounds
+            reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cell.insertSubview(reveal, belowSubview: cell.contentView)
+            self.revealedCell = cell
+            self.revealView = reveal
+        case .changed:
+            guard self.swipedTrack != nil, let cell = self.revealedCell, let reveal = self.revealView else { return }
+            let translation = gesture.translation(in: self.table).x
+            let offset = Self.playNextSwipeOffset(translation)
+            cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
+            reveal.update(offset / Self.playNextSwipeRestDistance)
+            if !self.revealFired, translation >= Self.playNextSwipeThreshold {
+                self.revealFired = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
-            return
-        }
-        if gesture.state == .cancelled || gesture.state == .failed {
+        default:
+            let swipe = self.swipedTrack
+            let triggered = gesture.state == .ended && self.isPlayNextSwipeTriggered(gesture)
+            let cell = self.revealedCell
+            let reveal = self.revealView
             self.swipedTrack = nil
-            return
+            self.revealedCell = nil
+            self.revealView = nil
+            self.revealFired = false
+            self.settlePlayNextSwipe(cell: cell, reveal: reveal, triggered: triggered)
+            guard triggered, let swipe, self.playNextTrack(at: swipe.indexPath) == swipe.track else { return }
+            let rowFrame = self.table.convert(self.table.rectForRow(at: swipe.indexPath), to: self.displayNode.view)
+            if swipe.track.externalURL != nil {
+                self.playSearchResult(swipe.track, next: true) { [weak self] in
+                    self?.showPlayNextFeedback(at: rowFrame)
+                }
+            } else if self.session.playNext(swipe.track, from: self.playbackPlaylistID) {
+                self.showPlayNextFeedback(at: rowFrame)
+            }
         }
-        guard gesture.state == .ended, let swipe = self.swipedTrack else { return }
-        self.swipedTrack = nil
-        let distance = gesture.translation(in: self.table).x
-        guard distance >= 36 || (distance >= 22 && gesture.velocity(in: self.table).x >= 350),
-              self.playNextTrack(at: swipe.indexPath) == swipe.track else { return }
+    }
 
-        let view = self.displayNode.view
-        let rowFrame = self.table.convert(self.table.rectForRow(at: swipe.indexPath), to: view)
-        if swipe.track.externalURL != nil {
-            self.playSearchResult(swipe.track, next: true) { [weak self] in
-                self?.showPlayNextFeedback(at: rowFrame)
-            }
-        } else if self.session.playNext(swipe.track, from: self.playbackPlaylistID) {
-            self.showPlayNextFeedback(at: rowFrame)
+    /// The row follows the finger one to one until the action is reachable and
+    /// then stretches, so pulling further keeps answering without throwing the
+    /// row across the screen.
+    private static func playNextSwipeOffset(_ translation: CGFloat) -> CGFloat {
+        let distance = max(0, translation)
+        guard distance > self.playNextSwipeRestDistance else { return distance }
+        return min(180, self.playNextSwipeRestDistance + (distance - self.playNextSwipeRestDistance) * 0.34)
+    }
+
+    private func isPlayNextSwipeTriggered(_ gesture: UIPanGestureRecognizer) -> Bool {
+        let distance = gesture.translation(in: self.table).x
+        return distance >= Self.playNextSwipeThreshold
+            || (distance >= Self.playNextSwipeThreshold - 14 && gesture.velocity(in: self.table).x >= 350)
+    }
+
+    private func clearPlayNextSwipe() {
+        self.revealedCell?.contentView.transform = .identity
+        self.revealView?.removeFromSuperview()
+        self.revealedCell = nil
+        self.revealView = nil
+        self.revealFired = false
+        self.swipedTrack = nil
+    }
+
+    private func settlePlayNextSwipe(cell: UITableViewCell?, reveal: GGMusicPlayNextReveal?, triggered: Bool) {
+        guard let cell else {
+            reveal?.removeFromSuperview()
+            return
         }
+        if UIAccessibility.isReduceMotionEnabled {
+            cell.contentView.transform = .identity
+            UIView.animate(withDuration: 0.15, animations: {
+                reveal?.alpha = 0
+            }, completion: { _ in
+                reveal?.removeFromSuperview()
+            })
+            return
+        }
+        // Critically damped: the row returns to its rest without a negative
+        // excursion, which would poke it out of its own cell.
+        UIView.animate(withDuration: triggered ? 0.26 : 0.20, delay: 0,
+                       usingSpringWithDamping: 1.0,
+                       initialSpringVelocity: triggered ? 0.4 : 0.2,
+                       options: [.allowUserInteraction, .beginFromCurrentState],
+                       animations: {
+            cell.contentView.transform = .identity
+            reveal?.alpha = 0
+        }, completion: { _ in
+            reveal?.removeFromSuperview()
+        })
     }
 
     private func showPlayNextFeedback(at rowFrame: CGRect) {
