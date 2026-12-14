@@ -56,10 +56,23 @@ jobs:
           printf 'build=%s\n' "$(awk '/^Build version / { print $3 }' <<< "$version")" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go for the VPN framework
+        id: go
         uses: actions/setup-go@v7.1.0
         with:
           go-version-file: FlashGram/Features/Vless/Core/go/go.mod
           cache: false
+
+      - name: Restore native frameworks
+        id: native-frameworks
+        uses: actions/cache/restore@v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            FlashGram/Features/Vless/Core/build/ios_arm64
+            FlashGram/Features/SigningManager/Native/build/ios_arm64
+          key: flashgram-native-v1-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('FlashGram/Features/Vless/Core/build-core.sh', 'FlashGram/Features/Vless/Core/go/**', 'FlashGram/Features/SigningManager/Native/build-installer.sh', 'FlashGram/Features/SigningManager/Native/DeviceInstaller.c', 'FlashGram/Features/SigningManager/Native/Installer-Info.plist', 'FlashGram/Features/SigningManager/Native/IDevice-LICENSE.txt') }}
+          restore-keys: |
+            flashgram-native-v1-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ steps.go.outputs.go-version }}-
 
       - name: Restore Bazel compilation cache
         id: bazel-cache
@@ -79,18 +92,31 @@ jobs:
         id: compile
         shell: bash
         env:
-          # BuildConfig compiles these values into the binary. Only cache this fixture build.
+          # Keep the reusable Bazel build independent of credentials and the run number.
           TELEGRAM_API_ID: '8'
           TELEGRAM_API_HASH: '00000000000000000000000000000000'
         run: |
-          build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
-          args=(--configuration "$BUILD_CONFIGURATION" --build-number "$build_number")
+          args=(--configuration "$BUILD_CONFIGURATION")
           if [[ "$BUILD_KEEP_GOING" == true ]]; then
             args+=(--keep-going)
           fi
           python3 -u build-system/Make/FlashGramCloudBuild.py "${args[@]}" \
             --cache-dir "$RUNNER_TEMP/flashgram-bazel-cache" \
             --verify-only
+
+      - name: Save native frameworks
+        if: >-
+          ${{ !cancelled() && steps.native-frameworks.outputs.cache-primary-key != '' &&
+            steps.native-frameworks.outputs.cache-hit != 'true' &&
+            hashFiles('FlashGram/Features/Vless/Core/build/ios_arm64/GGXrayCore.framework.zip') != '' &&
+            hashFiles('FlashGram/Features/SigningManager/Native/build/ios_arm64/GGDeviceInstaller.framework.zip') != '' }}
+        uses: actions/cache/save@v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            FlashGram/Features/Vless/Core/build/ios_arm64
+            FlashGram/Features/SigningManager/Native/build/ios_arm64
+          key: ${{ steps.native-frameworks.outputs.cache-primary-key }}
 
       - name: Reserve disk space for the cache archive
         id: cache-budget
@@ -109,7 +135,7 @@ jobs:
 
       - name: Release disk cache before packaging
         shell: bash
-        # Bazel's local action cache and outputs stay in the output base for the next build.
+        # Keep the reusable IPA in bazel-bin while freeing room to package it.
         run: rm -rf -- "${RUNNER_TEMP:?}/flashgram-bazel-cache"
 
       - name: Package FlashGram with configured Telegram API
@@ -120,7 +146,7 @@ jobs:
         run: |
           build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
           python3 -u build-system/Make/FlashGramCloudBuild.py \
-            --configuration "$BUILD_CONFIGURATION" --build-number "$build_number" \
+            --package-from bazel-bin/Telegram/Telegram.ipa --build-number "$build_number" \
             --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
 
       - name: Upload FlashGram.ipa

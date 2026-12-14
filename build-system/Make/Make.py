@@ -656,13 +656,7 @@ def build(bazel, arguments):
     if arguments.sideload:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):
             installer_dir = os.path.join('FlashGram', 'Features', 'SigningManager', 'Native')
-            installer_zip = os.path.join(installer_dir, 'build', 'ios_arm64', 'GGDeviceInstaller.framework.zip')
-            sources = ('build-installer.sh', 'DeviceInstaller.c', 'Installer-Info.plist', 'IDevice-LICENSE.txt')
-            if not os.path.isfile(installer_zip) or any(
-                os.path.getmtime(os.path.join(installer_dir, source)) > os.path.getmtime(installer_zip)
-                for source in sources
-            ):
-                call_executable(['bash', os.path.join(installer_dir, 'build-installer.sh')])
+            call_executable(['bash', os.path.join(installer_dir, 'build-installer.sh')])
         bazel_command_line.common_build_args += ['--//Telegram:sideload', '--define=apple.compress_ipa=true']
     elif arguments.embedWatchApp:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):

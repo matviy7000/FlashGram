@@ -133,6 +133,19 @@ API_AVAILABLE(ios(10))
     if (self != nil) {
         _apiId = APP_CONFIG_API_ID;
         _apiHash = @(APP_CONFIG_API_HASH);
+
+        // CI compiles a reusable sideload binary, then adds the API configuration to its final bundle.
+        NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+        if ([info[@"FlashGramSideload"] isEqual:@YES]) {
+            NSNumber *packagedId = info[@"FlashGramTelegramAPIID"];
+            NSString *packagedHash = info[@"FlashGramTelegramAPIHash"];
+            if ([packagedId isKindOfClass:NSNumber.class] && packagedId.longLongValue > 0
+                && packagedId.longLongValue <= INT32_MAX
+                && [packagedHash isKindOfClass:NSString.class] && packagedHash.length == 32) {
+                _apiId = packagedId.intValue;
+                _apiHash = [packagedHash copy];
+            }
+        }
         
         _dataDict = [[NSMutableDictionary alloc] init];
         

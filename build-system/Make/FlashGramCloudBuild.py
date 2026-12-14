@@ -17,12 +17,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_BUNDLE_ID = 'com.local.telegram'
 FIXTURE_TEAM_ID = 'C67CF9S4VU'
+APP_ROOT = 'Payload/Telegram.app/'
+APP_INFO_PLIST = APP_ROOT + 'Info.plist'
 
 
 def build_configuration(env, template):
     api_id = env.get('TELEGRAM_API_ID', '').strip()
     api_hash = env.get('TELEGRAM_API_HASH', '').strip()
-    if not re.fullmatch(r'[1-9][0-9]{0,9}', api_id) or not re.fullmatch(r'[0-9a-fA-F]{32}', api_hash):
+    if (not re.fullmatch(r'[1-9][0-9]{0,9}', api_id) or int(api_id) > 2**31 - 1
+            or not re.fullmatch(r'[0-9a-fA-F]{32}', api_hash)):
         raise ValueError('Set TELEGRAM_API_ID and TELEGRAM_API_HASH in the workflow environment.')
     bundle_id = env.get('PRODUCT_BUNDLE_IDENTIFIER', FIXTURE_BUNDLE_ID)
     if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', bundle_id):
@@ -31,9 +34,8 @@ def build_configuration(env, template):
 
 
 def verify_ipa(ipa, bundle_id):
-    root = 'Payload/Telegram.app/'
     with zipfile.ZipFile(ipa) as archive:
-        info = plistlib.loads(archive.read(root + 'Info.plist'))
+        info = plistlib.loads(archive.read(APP_INFO_PLIST))
         if (info.get('CFBundleIdentifier') != bundle_id or info.get('CFBundleExecutable') != 'Telegram'
                 or info.get('FlashGramSideload') is not True):
             raise ValueError('Bazel did not produce the expected FlashGram sideload package.')
@@ -43,8 +45,56 @@ def verify_ipa(ipa, bundle_id):
             ('Frameworks/GGDeviceInstaller.framework/GGDeviceInstaller', 'device installer'),
             ('Frameworks/GGXrayCore.framework/GGXrayCore', 'VPN framework'),
         ):
-            if root + path not in files:
+            if APP_ROOT + path not in files:
                 raise ValueError('The FlashGram package is missing its {}.'.format(label))
+
+
+def validate_build_number(build_number):
+    if not re.fullmatch(r'[1-9][0-9]*', build_number):
+        raise ValueError('The FlashGram build number must be a positive integer.')
+
+
+def package_ipa(ipa, destination, env, build_number):
+    """Set per-run metadata on an unsigned copy of the cached sideload build."""
+    validate_build_number(build_number)
+    if ipa.resolve() == destination.resolve():
+        raise ValueError('The packaged IPA must be separate from the cached build.')
+    configuration = build_configuration(env, {})
+    verify_ipa(ipa, configuration['bundle_id'])
+    with zipfile.ZipFile(ipa) as unsigned:
+        names = unsigned.namelist()
+        if APP_ROOT + '_CodeSignature/CodeResources' in names or any(
+                name.startswith(APP_ROOT + 'PlugIns/') and name.endswith('.appex/Info.plist') for name in names):
+            raise ValueError('Packaging expects an unsigned FlashGram sideload app without extensions.')
+        if names.count(APP_INFO_PLIST) != 1:
+            raise ValueError('The FlashGram package must contain exactly one app Info.plist.')
+        info = plistlib.loads(unsigned.read(APP_INFO_PLIST))
+
+    metadata = {
+        'CFBundleVersion': build_number,
+        'FlashGramTelegramAPIID': int(configuration['api_id']),
+        'FlashGramTelegramAPIHash': configuration['api_hash'],
+    }
+    info.update(metadata)
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.flashgram-package-', dir=destination.parent) as work:
+        work = Path(work).resolve()
+        updated_plist = work / APP_INFO_PLIST
+        updated_plist.parent.mkdir(parents=True)
+        updated_plist.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+
+        updated_ipa = work / 'FlashGram.ipa'
+        shutil.copyfile(ipa, updated_ipa)
+        # Replace the plist without decompressing or rebuilding the executable and resources.
+        subprocess.run(['/usr/bin/zip', '-q', str(updated_ipa), APP_INFO_PLIST], cwd=work, check=True)
+        verify_ipa(updated_ipa, configuration['bundle_id'])
+        with zipfile.ZipFile(updated_ipa) as package:
+            packaged_info = plistlib.loads(package.read(APP_INFO_PLIST))
+            if package.namelist().count(APP_INFO_PLIST) != 1 or any(
+                    packaged_info.get(key) != value for key, value in metadata.items()):
+                raise ValueError('Could not write FlashGram package metadata.')
+        updated_ipa.replace(destination)
 
 
 def stage_app(ipa, destination, bundle_id):
@@ -86,8 +136,7 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cach
         raise ValueError('The FlashGram device build requires an Apple silicon runner.')
     with (ROOT / 'build-system' / 'flashgram-configuration.example.json').open() as source:
         configuration = build_configuration(env, json.load(source))
-    if not re.fullmatch(r'[1-9][0-9]*', build_number):
-        raise ValueError('The FlashGram build number must be a positive integer.')
+    validate_build_number(build_number)
 
     # Keep Xcode's selected SDK, but avoid the build phase's linker paths leaking into host tools.
     environment = dict(env)
@@ -130,19 +179,28 @@ if __name__ == '__main__':
     output = parser.add_mutually_exclusive_group()
     output.add_argument('--ipa-output', type=Path, help='Copy the build to this IPA path instead of staging an Xcode product.')
     output.add_argument('--verify-only', action='store_true', help='Build and verify the IPA in Bazel output without copying it.')
+    parser.add_argument('--package-from', type=Path, help='Package an existing unsigned IPA without running Bazel. Requires --ipa-output.')
     parser.add_argument('--build-number', default='1')
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
     parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
     device_build = arguments.verify_only or arguments.ipa_output is not None
+    if arguments.package_from is not None:
+        if arguments.ipa_output is None:
+            parser.error('--package-from requires --ipa-output.')
+        if arguments.cache_dir is not None or arguments.keep_going:
+            parser.error('--package-from does not run Bazel and cannot use --cache-dir or --keep-going.')
     if not device_build:
         if arguments.keep_going:
             parser.error('--keep-going requires --ipa-output or --verify-only.')
         if arguments.cache_dir is not None:
             parser.error('--cache-dir requires --ipa-output or --verify-only.')
     try:
-        if not device_build:
+        if arguments.package_from is not None:
+            package_ipa(arguments.package_from, arguments.ipa_output, os.environ, arguments.build_number)
+            print('Packaged {}'.format(arguments.ipa_output))
+        elif not device_build:
             build(os.environ)
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -57,6 +58,46 @@ class FlashGramCloudBuildTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertEqual(command[3:6], ('--cacheDir', str(cache_dir.resolve()), 'build'))
         self.assertIn('--continueOnError', command)
+
+    @unittest.skipUnless(shutil.which('zip'), 'requires the ZIP updater')
+    def test_packages_the_cached_ipa_without_compiling_or_mutating_it(self):
+        credentials = {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': 'a' * 32}
+        fixture_info = {
+            'CFBundleIdentifier': cloud.FIXTURE_BUNDLE_ID,
+            'CFBundleExecutable': 'Telegram',
+            'CFBundleVersion': '1',
+            'FlashGramSideload': True,
+        }
+        with tempfile.TemporaryDirectory() as work:
+            ipa = Path(work) / 'Telegram.ipa'
+            output = Path(work) / 'products' / 'FlashGram.ipa'
+            with zipfile.ZipFile(ipa, 'w', compression=zipfile.ZIP_DEFLATED) as fixture:
+                fixture.writestr(cloud.APP_INFO_PLIST, plistlib.dumps(fixture_info))
+                executable = zipfile.ZipInfo(cloud.APP_ROOT + 'Telegram')
+                executable.create_system = 3
+                executable.external_attr = 0o100755 << 16
+                fixture.writestr(executable, b'fixture executable', compress_type=zipfile.ZIP_DEFLATED)
+                for name in ('GGDeviceInstaller', 'GGXrayCore'):
+                    fixture.writestr(f'{cloud.APP_ROOT}Frameworks/{name}.framework/{name}', b'fixture framework')
+            original_bytes = ipa.read_bytes()
+
+            with patch.object(cloud, 'compile_ipa', side_effect=AssertionError('unexpected compilation')):
+                cloud.package_ipa(ipa, output, credentials, '3740')
+            self.assertEqual(ipa.read_bytes(), original_bytes)
+            with zipfile.ZipFile(output) as package:
+                info = plistlib.loads(package.read(cloud.APP_INFO_PLIST))
+                self.assertEqual(info, dict(fixture_info, CFBundleVersion='3740', FlashGramTelegramAPIID=12345,
+                                            FlashGramTelegramAPIHash='a' * 32))
+                self.assertEqual(package.namelist().count(cloud.APP_INFO_PLIST), 1)
+                self.assertEqual(package.getinfo(executable.filename).external_attr, executable.external_attr)
+                self.assertEqual(package.read(executable.filename), b'fixture executable')
+
+            with zipfile.ZipFile(ipa, 'a') as signed:
+                signed.writestr(cloud.APP_ROOT + '_CodeSignature/CodeResources', b'fixture signature')
+            previous = output.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'expects an unsigned'):
+                cloud.package_ipa(ipa, output, credentials, '3741')
+            self.assertEqual(output.read_bytes(), previous)
 
     @unittest.skipUnless(shutil.which('ditto'), 'requires the macOS ZIP extractor')
     def test_stages_actual_bazel_bundle_and_preserves_a_previous_build_on_failure(self):
