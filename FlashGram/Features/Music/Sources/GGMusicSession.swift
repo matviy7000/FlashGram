@@ -270,8 +270,12 @@ final class GGMusicSession {
         let queue = next ? self.activeQueue : nil
         let channelTracks = self.playlists.flatMap(\.tracks).filter(\.canDownload)
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("FlashGram-Playback", isDirectory: true)
-        let search = self.matchRecording(track, channelTracks: channelTracks, directory: temporary)
-        |> map { audio -> RecordingPlayback? in audio.map { ($0, nil, nil) } }
+        let search = GGMusicSongSearch.resolveDurations([track])
+        |> map { $0.first ?? track }
+        |> mapToSignal { track in
+            self.matchRecording(track, channelTracks: channelTracks, directory: temporary)
+            |> map { audio -> RecordingPlayback? in audio.map { ($0, nil, nil) } }
+        }
         let lookup: Signal<RecordingPlayback?, NoError>
         if let saved = self.savedRecording(track) {
             lookup = GGMusicLibrary.playbackReference(saved.track, context: self.context)
@@ -393,7 +397,7 @@ final class GGMusicSession {
         let tracks = tracks.filter { saved[$0.id] == $0 }
         let candidates: [GGMusicTrack]
         if case .direct = mode { candidates = Array(tracks.filter { $0.serviceURL != nil }.prefix(1)) }
-        else { candidates = tracks.filter(\.canFindFullAudio) }
+        else { candidates = tracks.filter(\.hasServiceAudioMetadata) }
         self.unavailableOfflineTracks = 0
         self.downloadRequestID = UUID()
         if candidates.isEmpty {
@@ -457,22 +461,30 @@ final class GGMusicSession {
 
     private func matchRecording(_ track: GGMusicTrack, channelTracks: [GGMusicTrack], directory: URL) -> Signal<OfflineAudio?, NoError> {
         guard track.canFindFullAudio else { return .single(nil) }
-        let internetLookup = GGMusicInternetAudio.lookup(track)
         func download(_ source: GGMusicInternetAudio.Source?) -> Signal<OfflineAudio?, NoError> {
             guard let source else { return .single(nil) }
             return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: track.duration)
             |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         }
-        return combineLatest(self.channelSource(track, candidates: channelTracks), internetLookup)
-            |> mapToSignal { channel, internet -> Signal<OfflineAudio?, NoError> in
-                guard let channel else { return download(internet) }
-                guard let internet, let score = internet.match else { return .single(OfflineAudio(track: channel.track, prepared: nil)) }
-                if !score.sameISRC, !channel.score.sameISRC, abs(score.durationDifference - channel.score.durationDifference) < 1 {
-                    return .single(nil)
-                }
-                if score < channel.score { return download(internet) }
-                return .single(OfflineAudio(track: channel.track, prepared: nil))
+        func choose(_ channel: ChannelRecording?, _ internet: GGMusicInternetAudio.Source?) -> Signal<OfflineAudio?, NoError> {
+            // The exact YouTube Music rendition is preferred: it is the same
+            // recording, while an Audius entry may be a remix or a cover.
+            guard let channel else { return download(internet) }
+            guard let internet, let score = internet.match else { return .single(OfflineAudio(track: channel.track, prepared: nil)) }
+            if !score.sameISRC, !channel.score.sameISRC, abs(score.durationDifference - channel.score.durationDifference) < 1 {
+                return .single(nil)
             }
+            if score < channel.score { return download(internet) }
+            return .single(OfflineAudio(track: channel.track, prepared: nil))
+        }
+        // Audius is asked only when YouTube Music has no exact rendition, so its
+        // lookup never delays a track YouTube Music already answered for.
+        return combineLatest(self.channelSource(track, candidates: channelTracks), GGMusicYouTubeAudio.lookup(track))
+        |> mapToSignal { channel, youtube -> Signal<OfflineAudio?, NoError> in
+            if let youtube { return choose(channel, youtube) }
+            return GGMusicInternetAudio.lookup(track)
+            |> mapToSignal { audius in choose(channel, audius) }
+        }
     }
 
     private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<OfflineAudio?, NoError> {
@@ -480,7 +492,9 @@ final class GGMusicSession {
         switch batch.mode {
         case .channelOrInternet:
             let candidates = track.recording.flatMap { batch.channelTracks[$0] } ?? []
-            return self.matchRecording(track, channelTracks: candidates, directory: directory)
+            return GGMusicSongSearch.resolveDurations([track])
+            |> map { $0.first ?? track }
+            |> mapToSignal { track in self.matchRecording(track, channelTracks: candidates, directory: directory) }
         case let .direct(source):
             return GGMusicInternetAudio.download(source, for: track, directory: directory,
                                                 expectedDuration: track.duration > 0 ? track.duration : nil)

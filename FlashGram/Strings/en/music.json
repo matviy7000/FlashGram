@@ -82,6 +82,7 @@
   "music.serviceImportFailed": "Could not import tracks from this link.",
   "music.serviceImportLimit": "The service response exceeded the size limit.",
   "music.shuffle": "Shuffle",
+  "music.similarRecordings": "The exact recording is unavailable. Choose a similar track:",
   "music.sleepTimer": "Sleep timer",
   "music.songAddedToPlaylist": "Added to {name}",
   "music.songAlreadyAdded": "This song is already in the playlist.",

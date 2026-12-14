@@ -10326,6 +10326,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.shuffle")
         }
 
+        /// The exact recording is unavailable. Choose a similar track:
+        public static var similarRecordings: Swift.String {
+            return GGLocalization.shared.string("music.similarRecordings")
+        }
+
         /// Sleep timer
         public static var sleepTimer: Swift.String {
             return GGLocalization.shared.string("music.sleepTimer")

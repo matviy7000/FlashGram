@@ -23,8 +23,11 @@ public struct GGNetworkRequest {
     public var allowedHosts: Set<String>?
     public var jsonBody: Data?
     public var userAgent: String?
+    /// Extra request headers (a byte range, for example). Applied last, so they
+    /// can narrow the defaults but never replace the method or body.
+    public var headerFields: [String: String]?
 
-    public init(url: URL, etag: String? = nil, signingKeys: [Data] = [], maxBytes: Int = 8 * 1024 * 1024, signatureHeader: String = GGNetwork.signatureHeader, signatureContext: Data = Data(), allowedHosts: Set<String>? = nil, jsonBody: Data? = nil, userAgent: String? = nil) {
+    public init(url: URL, etag: String? = nil, signingKeys: [Data] = [], maxBytes: Int = 8 * 1024 * 1024, signatureHeader: String = GGNetwork.signatureHeader, signatureContext: Data = Data(), allowedHosts: Set<String>? = nil, jsonBody: Data? = nil, userAgent: String? = nil, headerFields: [String: String]? = nil) {
         self.url = url
         self.etag = etag
         self.signingKeys = signingKeys
@@ -34,6 +37,7 @@ public struct GGNetworkRequest {
         self.allowedHosts = allowedHosts
         self.jsonBody = jsonBody
         self.userAgent = userAgent
+        self.headerFields = headerFields
     }
 
     fileprivate func allows(_ url: URL) -> Bool {
@@ -42,7 +46,18 @@ public struct GGNetworkRequest {
         guard let host = url.host?.lowercased(), url.user == nil, url.password == nil, url.port == nil else {
             return false
         }
-        return allowedHosts.contains(host)
+        // A leading "*." allows any subdomain: media CDNs hand a signed URL to a
+        // sibling host, which an exact match would reject.
+        for entry in allowedHosts {
+            if entry.hasPrefix("*.") {
+                if host.hasSuffix(entry.dropFirst()) {
+                    return true
+                }
+            } else if host == entry {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -175,6 +190,11 @@ public final class GGNetwork {
         urlRequest.setValue("application/json, */*", forHTTPHeaderField: "Accept")
         if let etag = request.etag, !etag.isEmpty {
             urlRequest.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+        if let headerFields = request.headerFields {
+            for (name, value) in headerFields {
+                urlRequest.setValue(value, forHTTPHeaderField: name)
+            }
         }
         return urlRequest
     }

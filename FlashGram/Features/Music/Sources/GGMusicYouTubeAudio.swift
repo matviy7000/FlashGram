@@ -1,0 +1,426 @@
+import Foundation
+import GGCore
+import SwiftSignalKit
+
+/// Plays the exact recording a service row names by asking YouTube Music for
+/// that video's audio. A Spotify/Apple row is first matched against YouTube
+/// Music's own rows: only a row with the same title, the same artist and the
+/// same length is accepted, so a live version, remix or cover never stands in
+/// for the original.
+enum GGMusicYouTubeAudio {
+    struct Stream {
+        let videoID: String
+        let itag: Int
+        let length: Int64
+        let fileExtension: String
+        let url: URL
+        let mediaID: String?
+    }
+
+    private struct Format {
+        let itag: Int
+        let mimeType: String
+        let bitrate: Int
+        let contentLength: Int64
+        let url: URL
+        let fileExtension: String
+        let mediaID: String?
+    }
+
+    private struct Details {
+        let duration: Int
+        let formats: [Format]
+    }
+
+    private enum Failure: Error {
+        case unavailable
+        case truncated
+        case unsafeURL
+    }
+
+    private static let playerHost = "www.youtube.com"
+    private static let clientName = "IOS"
+    private static let clientVersion = "20.10.4"
+    private static let clientUserAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private static let chunkBytes: Int64 = 1_024 * 1_024
+    private static let maximumChunks = 512
+
+    // MARK: - Lookup
+
+    static func lookup(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+        guard track.canFindFullAudio else { return .single(nil) }
+        if let videoID = GGMusicSongSearch.videoID(of: track) {
+            return self.source(videoID: videoID, matching: track)
+            |> timeout(9.0, queue: .mainQueue(), alternate: .single(nil))
+            |> then(.single(nil))
+            |> take(1)
+        }
+        return self.verifiedVideo(track.title + " " + track.performer, matching: track)
+        |> mapToSignal { videoID -> Signal<GGMusicInternetAudio.Source?, NoError> in
+            if let videoID { return self.source(videoID: videoID, matching: track) }
+            return self.verifiedVideo(track.title, matching: track)
+            |> mapToSignal { videoID in
+                guard let videoID else { return .single(nil) }
+                return self.source(videoID: videoID, matching: track)
+            }
+        }
+        |> timeout(13.0, queue: .mainQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    /// The video whose YouTube Music row is the same recording as `track`.
+    private static func verifiedVideo(_ query: String, matching track: GGMusicTrack) -> Signal<String?, NoError> {
+        guard let reference = track.recording else { return .single(nil) }
+        return GGMusicSongSearch.rawMusicSearch(query)
+        |> map { rows in
+            var seen = Set<String>()
+            return rows.compactMap { row -> (videoID: String, track: GGMusicTrack)? in
+                guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
+                      let recording = row.recording, self.creditsMatch(reference, recording) else { return nil }
+                return (videoID, row)
+            }
+        }
+        |> mapToSignal { rows -> Signal<String?, NoError> in
+            guard !rows.isEmpty else { return .single(nil) }
+            return GGMusicSongSearch.resolveDurations(rows.map(\.track))
+            |> map { resolved in
+                var candidates: [(value: String, key: String, score: GGMusicRecordingMatch)] = []
+                for (row, candidate) in zip(rows, resolved) {
+                    guard let score = self.score(duration: candidate.duration, reference: track) else { continue }
+                    candidates.append((row.videoID, row.videoID, score))
+                }
+                return GGMusicRecordingMatch.best(candidates)
+            }
+        }
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    /// Services disagree about where a featured artist is written: Spotify keeps
+    /// "Starboy" with a performer list, YouTube Music writes "Starboy (feat. Daft
+    /// Punk)" and credits only the lead. The title core and the full credit set
+    /// have to agree, so a cover, a remix or a version with another guest is not
+    /// accepted as the same recording.
+    private static func creditsMatch(_ reference: GGMusicTrack.Recording, _ candidate: GGMusicTrack.Recording) -> Bool {
+        let referenceParts = self.credits(reference)
+        let candidateParts = self.credits(candidate)
+        guard !referenceParts.artists.isEmpty, !candidateParts.artists.isEmpty,
+              referenceParts.title == candidateParts.title else { return false }
+        return referenceParts.artists == candidateParts.artists
+    }
+
+    private static func credits(_ recording: GGMusicTrack.Recording) -> (title: String, artists: Set<String>) {
+        func split(_ text: String) -> (core: String, featured: [String]) {
+            var tokens = text.split(separator: " ").map(String.init)
+            if let index = tokens.firstIndex(where: { ["feat", "ft", "featuring"].contains($0) }) {
+                let featured = Array(tokens[(index + 1)...])
+                tokens = Array(tokens[..<index])
+                return (tokens.joined(separator: " "), featured)
+            }
+            return (tokens.joined(separator: " "), [])
+        }
+        let title = split(recording.title)
+        let performer = recording.performer.split(separator: " ").map(String.init)
+        return (title.core, Set(performer + title.featured))
+    }
+
+    private static func score(duration: Int, reference: GGMusicTrack) -> GGMusicRecordingMatch? {
+        guard reference.duration > 0, duration > 0 else { return nil }
+        let difference = abs(Double(reference.duration - duration))
+        guard difference <= GGMusicRecordingMatch.durationTolerance(Double(reference.duration)) else { return nil }
+        return GGMusicRecordingMatch(sameISRC: false, durationDifference: difference)
+    }
+
+    /// Non-exact rows with the same artist or a related title, for the
+    /// "exact recording not found" alert. They are never substituted silently.
+    static func suggestions(_ track: GGMusicTrack) -> Signal<[GGMusicTrack], NoError> {
+        guard track.duration > 0, let reference = track.recording else { return .single([]) }
+        return GGMusicSongSearch.rawMusicSearch(track.title + " " + track.performer)
+        |> map { rows -> [GGMusicTrack] in
+            var seen = Set<String>()
+            return rows.filter { row in
+                guard let url = row.externalURL, let recording = row.recording,
+                      !self.creditsMatch(reference, recording), seen.insert(url).inserted else { return false }
+                let referenceCredits = self.credits(reference)
+                let candidateCredits = self.credits(recording)
+                let sameArtist = !referenceCredits.artists.isDisjoint(with: candidateCredits.artists)
+                let relatedTitle = candidateCredits.title.contains(referenceCredits.title)
+                    || referenceCredits.title.contains(candidateCredits.title)
+                return sameArtist || relatedTitle
+            }
+        }
+        |> mapToSignal { rows -> Signal<[GGMusicTrack], NoError> in
+            guard !rows.isEmpty else { return .single([]) }
+            return GGMusicSongSearch.resolveDurations(rows)
+            |> map { rows in
+                rows.filter { row in
+                    guard row.canFindFullAudio else { return false }
+                    return GGMusicRecordingMatch.score(reference: track, recording: row.recording,
+                                                       duration: Double(row.duration), isrc: nil) == nil
+                }
+                .sorted { abs($0.duration - track.duration) < abs($1.duration - track.duration) }
+                .prefix(5).map { $0 }
+            }
+        }
+        |> timeout(11.0, queue: .mainQueue(), alternate: .single([]))
+        |> then(.single([]))
+        |> take(1)
+    }
+
+    private static func source(videoID: String, matching track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+        return self.player(videoID: videoID)
+        |> map { details in
+            guard let details else { return nil }
+            return self.source(details, videoID: videoID, matching: track)
+        }
+    }
+
+    /// Builds a playable source from a `player` response. The response's
+    /// `lengthSeconds` is the only independent length signal for a YouTube
+    /// rendition, so a row whose length differs is not the recording the
+    /// service row names and is rejected here.
+    static func source(from data: Data, videoID: String, matching track: GGMusicTrack) -> GGMusicInternetAudio.Source? {
+        guard let details = self.details(from: data) else { return nil }
+        return self.source(details, videoID: videoID, matching: track)
+    }
+
+    private static func source(_ details: Details, videoID: String, matching track: GGMusicTrack) -> GGMusicInternetAudio.Source? {
+        guard let format = self.bestFormat(in: details.formats),
+              let score = GGMusicRecordingMatch.score(reference: track, recording: track.recording,
+                                                      duration: Double(details.duration), isrc: nil) else { return nil }
+        let stream = Stream(videoID: videoID, itag: format.itag, length: format.contentLength,
+                            fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
+        return GGMusicInternetAudio.Source(url: format.url, fileExtension: format.fileExtension,
+                                           filename: self.filename(track.title, extension: format.fileExtension),
+                                           allowsURL: { self.allows($0, mediaID: format.mediaID) },
+                                           duration: details.duration, isrc: nil, match: score, stream: stream)
+    }
+
+    private static func filename(_ title: String, extension fileExtension: String) -> String {
+        let name = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\u{0}", with: "-")
+        return "\(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))).\(fileExtension)"
+    }
+
+    private static func allows(_ url: URL, mediaID: String?) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
+              host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"),
+              url.path == "/videoplayback", let mediaID,
+              let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value else {
+            return false
+        }
+        return value == mediaID
+    }
+
+    private static func bestFormat(in formats: [Format]) -> Format? {
+        // The native player decodes AAC/MP4 only; a WebM/Opus rendition has no
+        // file AVFoundation can play, so it is not offered as a download.
+        return formats.filter { $0.mimeType.hasPrefix("audio/mp4") && $0.fileExtension == "m4a"
+            && $0.contentLength > 0 && $0.contentLength <= Int64(GGMusicTrack.LocalAudio.maximumBytes) }
+            .max { $0.bitrate < $1.bitrate }
+    }
+
+    // MARK: - Player
+
+    private static func player(videoID: String) -> Signal<Details?, NoError> {
+        guard let request = self.playerRequest(videoID: videoID) else { return .single(nil) }
+        return GGNetwork.shared.fetch(request)
+        |> map { response -> Details? in
+            return response.data.flatMap(self.details(from:))
+        }
+        |> `catch` { _ -> Signal<Details?, NoError> in .single(nil) }
+        |> timeout(7.0, queue: .mainQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    private static func playerRequest(videoID: String) -> GGNetworkRequest? {
+        guard videoID.count == 11 else { return nil }
+        let payload: [String: Any] = [
+            "context": ["client": ["clientName": self.clientName, "clientVersion": self.clientVersion, "hl": "en", "gl": "US"]],
+            "videoId": videoID,
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload),
+              let url = URL(string: "https://\(self.playerHost)/youtubei/v1/player?prettyPrint=false") else { return nil }
+        return GGNetworkRequest(url: url, maxBytes: 2 * 1_024 * 1_024, allowedHosts: [self.playerHost],
+                                jsonBody: body, userAgent: self.clientUserAgent)
+    }
+
+    private static func details(from data: Data) -> Details? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let details = root["videoDetails"] as? [String: Any],
+              let seconds = (details["lengthSeconds"] as? String).flatMap(Int.init),
+              (1 ... 604_800).contains(seconds),
+              let streaming = root["streamingData"] as? [String: Any],
+              let adaptive = streaming["adaptiveFormats"] as? [[String: Any]] else { return nil }
+        let formats = adaptive.compactMap { value -> Format? in
+            guard let mime = value["mimeType"] as? String, mime.hasPrefix("audio/"),
+                  let text = value["url"] as? String, let url = URL(string: text),
+                  let length = (value["contentLength"] as? String).flatMap(Int64.init), length > 0,
+                  let itag = value["itag"] as? Int else { return nil }
+            let ext = mime.hasPrefix("audio/mp4") ? "m4a" : (mime.hasPrefix("audio/webm") ? "webm" : "m4a")
+            let mediaID = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+            return Format(itag: itag, mimeType: mime, bitrate: (value["bitrate"] as? Int) ?? 0,
+                          contentLength: length, url: url, fileExtension: ext, mediaID: mediaID)
+        }
+        guard !formats.isEmpty else { return nil }
+        return Details(duration: seconds, formats: formats)
+    }
+
+    private static func resolveStream(videoID: String, preferredItag: Int) async throws -> Stream? {
+        guard let request = self.playerRequest(videoID: videoID) else { return nil }
+        guard let data = try? await self.fetch(request), let details = self.details(from: data) else { return nil }
+        let format = details.formats.first(where: { $0.itag == preferredItag && $0.mimeType.hasPrefix("audio/mp4") })
+            ?? self.bestFormat(in: details.formats)
+        guard let format else { return nil }
+        return Stream(videoID: videoID, itag: format.itag, length: format.contentLength,
+                      fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
+    }
+
+    // MARK: - Download
+
+    static func download(_ source: GGMusicInternetAudio.Source, for track: GGMusicTrack, directory: URL,
+                         expectedDuration: Int?) -> Signal<GGMusicInternetAudio.Prepared?, NoError> {
+        guard let stream = source.stream, stream.length > 0,
+              stream.length <= Int64(GGMusicTrack.LocalAudio.maximumBytes) else { return .single(nil) }
+        let stage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(stream.fileExtension)
+        return Signal { subscriber in
+            let lease = GGMusicFileLease()
+            let task = Task.detached(priority: .utility) {
+                defer { try? FileManager.default.removeItem(at: stage) }
+                do {
+                    guard lease.isActive else { throw CancellationError() }
+                    let handle = try self.createFile(at: stage)
+                    var closed = false
+                    defer { if !closed { try? handle.close() } }
+                    // A signed URL is bound to its minting client and expires;
+                    // each chunk failure re-resolves one instead of restarting.
+                    var current = stream
+                    var offset: Int64 = 0
+                    var refreshes = 0
+                    var failedOffset: Int64?
+                    var chunks = 0
+                    while offset < stream.length {
+                        guard lease.isActive else { throw CancellationError() }
+                        guard chunks < self.maximumChunks else { throw Failure.truncated }
+                        chunks += 1
+                        let end = min(stream.length, offset + self.chunkBytes) - 1
+                        do {
+                            let data = try await self.fetchChunk(url: current.url, start: offset, end: end, mediaID: current.mediaID)
+                            guard Int64(data.count) == end - offset + 1 else { throw Failure.truncated }
+                            try handle.write(contentsOf: data)
+                            offset += Int64(data.count)
+                        } catch {
+                            guard refreshes < 6, !(error is CancellationError) else { throw error }
+                            // A fresh URL is minted once per offset. When the same
+                            // offset is refused again the server will not serve the
+                            // rest of this rendition at all, so waiting for five
+                            // more refreshes only delays the fallback.
+                            guard failedOffset != offset else { throw error }
+                            failedOffset = offset
+                            refreshes += 1
+                            guard let fresh = try await self.resolveStream(videoID: stream.videoID, preferredItag: stream.itag),
+                                  fresh.length == stream.length else {
+                                throw error
+                            }
+                            current = fresh
+                        }
+                    }
+                    guard lease.isActive, offset == stream.length else { throw Failure.truncated }
+                    try handle.synchronize()
+                    try handle.close()
+                    closed = true
+                    guard lease.isActive else { throw CancellationError() }
+                    let imported = try await GGMusicLocalImport.prepare(stage, directory: directory, lease: lease,
+                                                                        catalogTrack: track,
+                                                                        expectedDuration: expectedDuration ?? source.duration,
+                                                                        internetFilename: source.filename,
+                                                                        expectedISRC: source.isrc)
+                    if lease.isActive {
+                        subscriber.putNext(GGMusicInternetAudio.Prepared(track: imported, directory: directory))
+                    }
+                } catch {
+                    if lease.isActive {
+                        subscriber.putNext(nil)
+                    }
+                }
+                subscriber.putCompletion()
+            }
+            return ActionDisposable {
+                lease.cancel()
+                task.cancel()
+            }
+        }
+        |> timeout(180.0, queue: .mainQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    private static func createFile(at url: URL) throws -> FileHandle {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw Failure.unavailable }
+        return try FileHandle(forWritingTo: url)
+    }
+
+    private static func fetchChunk(url: URL, start: Int64, end: Int64, mediaID: String?) async throws -> Data {
+        guard self.allows(url, mediaID: mediaID) else { throw Failure.unsafeURL }
+        let request = GGNetworkRequest(url: url, maxBytes: Int(self.chunkBytes), allowedHosts: ["*.googlevideo.com"],
+                                       userAgent: self.clientUserAgent,
+                                       headerFields: ["Range": "bytes=\(start)-\(end)", "Accept-Encoding": "identity"])
+        return try await self.fetch(request)
+    }
+
+    private static func fetch(_ request: GGNetworkRequest) async throws -> Data {
+        let gate = FetchGate()
+        let disposable = MetaDisposable()
+        return try await withTaskCancellationHandler(operation: {
+            return try await withCheckedThrowingContinuation { continuation in
+                gate.install(continuation)
+                disposable.set(GGNetwork.shared.fetch(request).start(next: { response in
+                    gate.finish(.success(response.data ?? Data()))
+                }, error: { error in
+                    gate.finish(.failure(error))
+                }))
+            }
+        }, onCancel: {
+            disposable.dispose()
+            gate.finish(.failure(CancellationError()))
+        })
+    }
+}
+
+/// A checked continuation may be resumed once. Cancellation and a late network
+/// callback race, so both go through this gate.
+private final class FetchGate {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var pending: Result<Data, Error>?
+
+    func install(_ continuation: CheckedContinuation<Data, Error>) {
+        self.lock.lock()
+        if let pending = self.pending {
+            self.pending = nil
+            self.lock.unlock()
+            continuation.resume(with: pending)
+        } else {
+            self.continuation = continuation
+            self.lock.unlock()
+        }
+    }
+
+    func finish(_ result: Result<Data, Error>) {
+        self.lock.lock()
+        guard let continuation = self.continuation else {
+            if self.pending == nil {
+                self.pending = result
+            }
+            self.lock.unlock()
+            return
+        }
+        self.continuation = nil
+        self.lock.unlock()
+        continuation.resume(with: result)
+    }
+}

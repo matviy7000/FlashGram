@@ -82,6 +82,7 @@
   "music.serviceImportFailed": "Не вдалося імпортувати треки за цим посиланням.",
   "music.serviceImportLimit": "Відповідь сервісу перевищила обмеження розміру.",
   "music.shuffle": "Перемішати",
+  "music.similarRecordings": "Точний запис недоступний. Виберіть схожий трек:",
   "music.sleepTimer": "Таймер сну",
   "music.songAddedToPlaylist": "Додано до «{name}»",
   "music.songAlreadyAdded": "Ця пісня вже є в плейлисті.",

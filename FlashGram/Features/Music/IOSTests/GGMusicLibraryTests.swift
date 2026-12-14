@@ -70,6 +70,22 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         }
     }
 
+    func testServiceRowGainsItsLengthWithoutLosingIdentity() throws {
+        let url = "https://music.youtube.com/watch?v=J7p4bzqLvCw"
+        let row = GGMusicTrack(url: url, title: "Blinding Lights", performer: "The Weeknd")
+        XCTAssertFalse(row.canFindFullAudio)
+        let filled = try XCTUnwrap(row.withDuration(202))
+        XCTAssertEqual(filled.id, row.id)
+        XCTAssertEqual(filled.duration, 202)
+        XCTAssertEqual(filled.sourceKey, row.sourceKey)
+        XCTAssertEqual(filled.title, row.title)
+        XCTAssertEqual(filled.performer, row.performer)
+        XCTAssertTrue(filled.canFindFullAudio)
+        XCTAssertTrue(GGMusicLibrary.validate([GGMusicFixtures.playlist([filled])]))
+        XCTAssertNil(row.withDuration(0))
+        XCTAssertNil(row.withDuration(202))
+    }
+
     func testAudiusMatchRequiresFullRecordingAndPublicDownloadPermission() throws {
         let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
                                    title: "Fíxture Song", performer: "Fixture Artist", duration: 200)
@@ -171,6 +187,45 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(recording.title, "Song")
         XCTAssertEqual(recording.performer, "Artist")
         XCTAssertEqual(recording.duration, 200)
+    }
+
+    func testYouTubePlayerResponseYieldsOnlyTheExactAACStream() throws {
+        let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                   title: "Fíxture Song", performer: "Fixture Artist", duration: 200)
+        XCTAssertEqual(GGMusicSongSearch.videoID(of: GGMusicTrack(url: "https://music.youtube.com/watch?v=12345678901")),
+                       "12345678901")
+        func response(seconds: String, formats: [[String: Any]]) throws -> Data {
+            return try JSONSerialization.data(withJSONObject: [
+                "videoDetails": ["videoId": "12345678901", "lengthSeconds": seconds],
+                "streamingData": ["adaptiveFormats": formats],
+            ])
+        }
+        let opus: [String: Any] = [
+            "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 130_000, "contentLength": "3200000",
+            "url": "https://rr1.googlevideo.com/videoplayback?id=opaque&itag=251",
+        ]
+        let aac: [String: Any] = [
+            "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 129_000, "contentLength": "3264188",
+            "url": "https://rr1.googlevideo.com/videoplayback?id=opaque&itag=140",
+        ]
+        // The native player decodes AAC only, so a WebM/Opus rendition is never offered and the
+        // response's own length has to agree with the service row the recording came from.
+        XCTAssertNil(GGMusicYouTubeAudio.source(from: try response(seconds: "200", formats: [opus]), videoID: "12345678901",
+                                                matching: catalog))
+        XCTAssertNil(GGMusicYouTubeAudio.source(from: try response(seconds: "190", formats: [opus, aac]), videoID: "12345678901",
+                                                matching: catalog))
+        let source = try XCTUnwrap(GGMusicYouTubeAudio.source(from: try response(seconds: "202", formats: [opus, aac]),
+                                                              videoID: "12345678901", matching: catalog))
+        XCTAssertEqual(source.fileExtension, "m4a")
+        XCTAssertEqual(source.duration, 202)
+        XCTAssertEqual(source.filename, "Fíxture Song.m4a")
+        XCTAssertEqual(source.stream?.itag, 140)
+        XCTAssertEqual(source.stream?.length, 3_264_188)
+        XCTAssertEqual(source.match?.sameISRC, false)
+        XCTAssertEqual(source.match?.durationDifference, 2)
+        XCTAssertTrue(source.allowsURL(try XCTUnwrap(URL(string: "https://rr1.googlevideo.com/videoplayback?id=opaque&itag=140"))))
+        XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://rr1.googlevideo.com/videoplayback?id=other&itag=140"))))
+        XCTAssertFalse(source.allowsURL(try XCTUnwrap(URL(string: "https://example.com/videoplayback?id=opaque"))))
     }
 
     func testInternetAudioCanBeRemovedWithoutLosingCatalogEntry() throws {

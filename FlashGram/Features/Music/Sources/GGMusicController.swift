@@ -101,6 +101,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private var appliedBarIconColor: UIColor?
     private var layout: ContainerViewLayout?
     private let subscriptions = DisposableSet()
+    private let variants = MetaDisposable()
     fileprivate var musicAccent: UIColor {
         let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
         return GGMusicAppearance.current.accent(dark: self.isFullPlayer || dark)
@@ -1091,7 +1092,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         let tracks = tracks.filter(self.isOfflineDownloadCandidate)
         guard !tracks.isEmpty else { return }
         let text: String
-        if tracks.contains(where: \.canFindFullAudio) {
+        if tracks.contains(where: \.hasServiceAudioMetadata) {
             text = GGStrings.Music.downloadFullAudioConfirm(count: tracks.count)
         } else {
             let knownBytes = tracks.reduce(Int64(0)) { total, track in
@@ -1105,7 +1106,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     fileprivate func isOfflineDownloadCandidate(_ track: GGMusicTrack) -> Bool {
-        return track.canFindFullAudio || (track.canDownload && !GGMusicLibrary.isOffline(track, context: self.session.context))
+        return track.hasServiceAudioMetadata || (track.canDownload && !GGMusicLibrary.isOffline(track, context: self.session.context))
     }
 
     func pickChannel(target: String? = nil) {
@@ -1135,9 +1136,44 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             if started {
                 didStart?()
             } else {
-                self?.error(GGStrings.Music.networkAudioUnavailable)
+                self?.offerSimilarRecordings(for: track)
             }
         }
+    }
+
+    /// The exact recording is missing or could not be fetched. Offer what is
+    /// available instead, but only as an explicit choice: a live version, remix
+    /// or cover must never replace the track the service row names.
+    func offerSimilarRecordings(for track: GGMusicTrack) {
+        let mayPresent = { [weak self] in
+            guard let self else { return false }
+            return self.visibleNavigation != nil && UIApplication.shared.applicationState == .active
+        }
+        guard mayPresent() else { return }
+        self.variants.set((GGMusicYouTubeAudio.suggestions(track) |> deliverOnMainQueue).start(next: { [weak self] rows in
+            guard let self, mayPresent() else { return }
+            guard !rows.isEmpty else {
+                self.error(GGStrings.Music.networkAudioUnavailable)
+                return
+            }
+            let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
+            let options = rows.map { row -> GGMusicOption in
+                let title = row.performer.isEmpty
+                    ? "\(row.title) · \(Self.playerTime(Double(row.duration)))"
+                    : "\(row.performer) — \(row.title) · \(Self.playerTime(Double(row.duration)))"
+                return GGMusicOption(title: title, icon: "music.note") { [weak self] in
+                    guard let self else { return }
+                    let start = { [weak self] in
+                        UIApplication.shared.applicationState == .active && self?.visibleNavigation != nil
+                    }
+                    self.session.playRecording(row, mayStart: start) { [weak self] started in
+                        guard !started, mayPresent() else { return }
+                        self?.error(GGStrings.Music.networkAudioUnavailable)
+                    }
+                }
+            }
+            self.native(GGMusicOptionsController(title: GGStrings.Music.similarRecordings, options: options, dark: dark))
+        }))
     }
 
     private var visibleNavigation: NavigationController? {
@@ -1195,7 +1231,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         return lines.joined(separator: "\n")
     }
 
-    deinit { self.subscriptions.dispose(); self.miniArtworkRequest.dispose() }
+    deinit { self.subscriptions.dispose(); self.miniArtworkRequest.dispose(); self.variants.dispose() }
 }
 
 private final class GGMusicNowPlayingController: GGMusicScreen {
@@ -1668,7 +1704,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         self.session.startDownloads([track], action: action) { [weak self] available in
             guard let self, mayPlay() else { return }
             if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
-            else { self.error(GGStrings.Music.networkAudioUnavailable) }
+            else { self.offerSimilarRecordings(for: track) }
         }
     }
 

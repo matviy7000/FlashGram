@@ -82,6 +82,7 @@
   "music.serviceImportFailed": "تعذّر استيراد المقاطع من هذا الرابط.",
   "music.serviceImportLimit": "تجاوز ردّ الخدمة الحد المسموح للحجم.",
   "music.shuffle": "تشغيل عشوائي",
+  "music.similarRecordings": "التسجيل المطابق غير متاح. اختر مقطعًا مشابهًا:",
   "music.sleepTimer": "مؤقت النوم",
   "music.songAddedToPlaylist": "تمت الإضافة إلى {name}",
   "music.songAlreadyAdded": "هذه الأغنية موجودة بالفعل في قائمة التشغيل.",

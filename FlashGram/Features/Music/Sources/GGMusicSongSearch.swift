@@ -31,9 +31,88 @@ enum GGMusicSongSearch {
         }
         return primary
         |> mapToSignal { music -> Signal<[GGMusicTrack]?, NoError> in
-            if let music, !music.isEmpty { return .single(music) }
+            if let music, !music.isEmpty { return self.resolveDurations(music) |> map { Optional($0) } }
             return self.webPage(query) |> map { $0.flatMap(Self.webResults) ?? music }
         }
+    }
+
+    /// YouTube Music's search response lists a song row as "Song • Artist" and
+    /// the play count, without any length; only video rows carry one. A song
+    /// without a duration can neither be matched to a recording nor played, so
+    /// the length comes from the player endpoint, which still reports it.
+    static func resolveDurations(_ tracks: [GGMusicTrack]) -> Signal<[GGMusicTrack], NoError> {
+        let indexes = tracks.indices.filter { tracks[$0].duration <= 0 && self.videoID(of: tracks[$0]) != nil }
+        guard !indexes.isEmpty else { return .single(tracks) }
+        return combineLatest(indexes.map { index in
+            return self.duration(for: tracks[index])
+            |> map { duration -> (Int, Int) in (index, duration ?? 0) }
+        })
+        |> map { values -> [GGMusicTrack] in
+            var tracks = tracks
+            for (index, duration) in values {
+                tracks[index] = tracks[index].withDuration(duration) ?? tracks[index]
+            }
+            return tracks
+        }
+        |> then(.single(tracks))
+        |> take(1)
+    }
+
+    /// `videoDetails.lengthSeconds` is the only place a song's length appears now.
+    private static func duration(for track: GGMusicTrack) -> Signal<Int?, NoError> {
+        guard let id = self.videoID(of: track) else { return .single(nil) }
+        let payload: [String: Any] = [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
+            "videoId": id
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload),
+              let url = URL(string: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false") else { return .single(nil) }
+        let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
+                                       allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
+        return self.fetch(request)
+        |> map { data -> Int? in
+            guard let data, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let details = root["videoDetails"] as? [String: Any],
+                  let seconds = (details["lengthSeconds"] as? String).flatMap(Int.init),
+                  (1 ... 604_800).contains(seconds) else { return nil }
+            return seconds
+        }
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    static func videoID(of track: GGMusicTrack) -> String? {
+        guard let externalURL = track.externalURL, let components = URLComponents(string: externalURL),
+              let host = components.host?.lowercased() else { return nil }
+        let id: String?
+        if host == "youtu.be" {
+            id = components.path.split(separator: "/").first.map(String.init)
+        } else if ["music.youtube.com", "www.youtube.com", "youtube.com"].contains(host) {
+            id = components.queryItems?.first(where: { $0.name == "v" })?.value
+        } else {
+            return nil
+        }
+        guard let id, id.count == 11, self.isVideoIdentifier(id) else { return nil }
+        return id
+    }
+
+    /// YouTube Music rows without a resolved length, used for exact-recording
+    /// checks before any player request is made.
+    static func rawMusicSearch(_ query: String) -> Signal<[GGMusicTrack], NoError> {
+        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        guard !query.isEmpty else { return .single([]) }
+        let payload: [String: Any] = [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
+            "query": query
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload),
+              let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else { return .single([]) }
+        let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
+                                       allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
+        return self.fetch(request)
+        |> map { $0.flatMap(Self.musicResults) ?? [] }
+        |> then(.single([]))
+        |> take(1)
     }
 
     static func searchPlaylists(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
@@ -86,7 +165,9 @@ enum GGMusicSongSearch {
             }
             let details = columns.dropFirst().first.flatMap(Self.label) ?? ""
             let parts = details.components(separatedBy: " • ")
-            let performer = parts.first { !$0.isEmpty && $0 != "Song" && $0 != "Video" } ?? ""
+            // A search for an artist's own songs omits the artist column and shows
+            // "Song • 3:20" instead; the length is not an artist name.
+            let performer = parts.first { !$0.isEmpty && $0 != "Song" && $0 != "Video" && Self.duration($0) == nil } ?? ""
             let fixedColumns = (row["fixedColumns"] as? [[String: Any]] ?? []).compactMap {
                 let column = $0["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any]
                 return Self.label(column?["text"])

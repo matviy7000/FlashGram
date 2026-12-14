@@ -120,6 +120,15 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
     var canFindFullAudio: Bool { return self.hasServiceAudioMetadata && self.duration > 0 }
     var recording: Recording? { return Recording(title: self.title, performer: self.performer) }
 
+    /// A service row can be stored before its length is known (YouTube Music's
+    /// search rows carry the play count, not the duration). Filling it in keeps
+    /// the row's identity so playlists holding it keep their offline copies.
+    func withDuration(_ duration: Int) -> GGMusicTrack? {
+        guard let externalURL, (1 ... 604_800).contains(duration), duration != self.duration else { return nil }
+        return GGMusicTrack(url: externalURL, title: self.title, performer: self.performer, duration: duration,
+                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
+    }
+
     func recordingMatch(_ candidate: GGMusicTrack) -> GGMusicRecordingMatch? {
         // A linked local copy can inherit the playlist's ISRC. Its inherited
         // metadata is not independent evidence about the downloaded bytes.

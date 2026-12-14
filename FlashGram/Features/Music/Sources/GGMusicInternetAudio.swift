@@ -14,6 +14,9 @@ enum GGMusicInternetAudio {
         var duration: Int? = nil
         var isrc: String? = nil
         var match: GGMusicRecordingMatch? = nil
+        /// Set when the bytes are a YouTube rendition that has to be fetched in
+        /// ranges; `url` is then only the first of many signed URLs.
+        var stream: GGMusicYouTubeAudio.Stream? = nil
     }
 
     /// Until the library accepts the track, the temporary offline copy belongs to
@@ -159,6 +162,9 @@ enum GGMusicInternetAudio {
     }
 
     static func download(_ source: Source, for track: GGMusicTrack, directory: URL, expectedDuration: Int?) -> Signal<Prepared?, NoError> {
+        if source.stream != nil {
+            return GGMusicYouTubeAudio.download(source, for: track, directory: directory, expectedDuration: expectedDuration)
+        }
         let temp = FileManager.default.temporaryDirectory
         let stage = temp.appendingPathComponent(UUID().uuidString)
         let audioFile = temp.appendingPathComponent(UUID().uuidString).appendingPathExtension(source.fileExtension)

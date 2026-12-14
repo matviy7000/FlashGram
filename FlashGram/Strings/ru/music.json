@@ -82,6 +82,7 @@
   "music.serviceImportFailed": "Не удалось импортировать треки по этой ссылке.",
   "music.serviceImportLimit": "Ответ сервиса превысил лимит размера.",
   "music.shuffle": "Перемешать",
+  "music.similarRecordings": "Точная запись недоступна. Выберите похожий трек:",
   "music.sleepTimer": "Таймер сна",
   "music.songAddedToPlaylist": "Добавлено в «{name}»",
   "music.songAlreadyAdded": "Эта песня уже есть в плейлисте.",
