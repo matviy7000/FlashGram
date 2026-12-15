@@ -9346,11 +9346,6 @@ public enum GGStrings {
                 return GGLocalization.shared.format("menu.root.footer", [("version", version)])
             }
 
-            /// Clear media cache
-            public static var mediaCache: Swift.String {
-                return GGLocalization.shared.string("menu.root.mediaCache")
-            }
-
             /// Freed {size}
             public static func mediaCacheCleared(size: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.root.mediaCacheCleared", [("size", size)])
@@ -10171,11 +10166,6 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.playlistMinutes", [("minutes", minutes)])
         }
 
-        /// Playlist name
-        public static var playlistName: Swift.String {
-            return GGLocalization.shared.string("music.playlistName")
-        }
-
         /// Playlists
         public static var playlists: Swift.String {
             return GGLocalization.shared.string("music.playlists")
@@ -10311,16 +10301,6 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.songAddedToPlaylist", [("name", name)])
         }
 
-        /// This song is already in the playlist.
-        public static var songAlreadyAdded: Swift.String {
-            return GGLocalization.shared.string("music.songAlreadyAdded")
-        }
-
-        /// This track couldn’t be played. Try another result.
-        public static var songPreviewFailed: Swift.String {
-            return GGLocalization.shared.string("music.songPreviewFailed")
-        }
-
         /// Couldn’t search for songs. Check your connection and try again.
         public static var songSearchFailed: Swift.String {
             return GGLocalization.shared.string("music.songSearchFailed")
@@ -10329,11 +10309,6 @@ public enum GGStrings {
         /// Song title or artist
         public static var songSearchPlaceholder: Swift.String {
             return GGLocalization.shared.string("music.songSearchPlaceholder")
-        }
-
-        /// Use Spotify to download this music for offline listening.
-        public static var spotifyDownloadsUnavailable: Swift.String {
-            return GGLocalization.shared.string("music.spotifyDownloadsUnavailable")
         }
 
         /// Appearance style
@@ -11486,11 +11461,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.addToLibrary")
         }
 
-        /// Advanced settings
-        public static var advancedOptions: Swift.String {
-            return GGLocalization.shared.string("signingManager.advancedOptions")
-        }
-
         /// Analysis checks archive integrity and inventories code. A detected signature is not a verified signature; installation state is unknown.
         public static var analysisNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.analysisNotice")
@@ -11504,31 +11474,6 @@ public enum GGStrings {
         /// Could not obtain device attestation headers from the Anisette server. Check the Anisette URL or try another preset.
         public static var anisetteError: Swift.String {
             return GGLocalization.shared.string("signingManager.anisetteError")
-        }
-
-        /// Default uses SideStore’s macOS Anisette v3 server. You can switch to any self-hosted Anisette v3 server URL on your Mac or VPS at any time.
-        public static var anisetteNotice: Swift.String {
-            return GGLocalization.shared.string("signingManager.anisetteNotice")
-        }
-
-        /// Public Presets
-        public static var anisettePresets: Swift.String {
-            return GGLocalization.shared.string("signingManager.anisettePresets")
-        }
-
-        /// Reset Local Anisette Identity
-        public static var anisetteResetIdentity: Swift.String {
-            return GGLocalization.shared.string("signingManager.anisetteResetIdentity")
-        }
-
-        /// Anisette Server
-        public static var anisetteSectionTitle: Swift.String {
-            return GGLocalization.shared.string("signingManager.anisetteSectionTitle")
-        }
-
-        /// Server URL
-        public static var anisetteServerURL: Swift.String {
-            return GGLocalization.shared.string("signingManager.anisetteServerURL")
         }
 
         /// Weekly Free Team quota reached ({used}/{limit} App IDs in 7 days). Wait for expiration reset or enable Strip App Extensions.
@@ -11589,11 +11534,6 @@ public enum GGStrings {
         /// Apple trust and revocation
         public static var appleTrust: Swift.String {
             return GGLocalization.shared.string("signingManager.appleTrust")
-        }
-
-        /// Apple authentication, 2FA and provisioning are not connected yet. This build does not collect your Apple password.
-        public static var appleUnavailable: Swift.String {
-            return GGLocalization.shared.string("signingManager.appleUnavailable")
         }
 
         /// Application identifier
@@ -11684,11 +11624,6 @@ public enum GGStrings {
         /// Certificates in chain (unverified)
         public static var certificateChain: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateChain")
-        }
-
-        /// The development certificate is ready to use.
-        public static var certificateCreatedNotice: Swift.String {
-            return GGLocalization.shared.string("signingManager.certificateCreatedNotice")
         }
 
         /// Certificate Details
@@ -11826,11 +11761,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.derEntitlementsNotice")
         }
 
-        /// Developer Profile
-        public static var developerProfile: Swift.String {
-            return GGLocalization.shared.string("signingManager.developerProfile")
-        }
-
         /// Done
         public static var done: Swift.String {
             return GGLocalization.shared.string("signingManager.done")
@@ -11891,6 +11821,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.expired")
         }
 
+        /// Expires in
+        public static var expiresIn: Swift.String {
+            return GGLocalization.shared.string("signingManager.expiresIn")
+        }
+
         /// Expiring Soon
         public static var expiringSoon: Swift.String {
             return GGLocalization.shared.string("signingManager.expiringSoon")
@@ -11899,6 +11834,11 @@ public enum GGStrings {
         /// {days} d left
         public static func expiryBadge(days: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("signingManager.expiryBadge", [("days", days)])
+        }
+
+        /// {count} days
+        public static func expiryDays(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.plural("signingManager.expiryDays", count: count, [])
         }
 
         /// Local Signing Material Expiry
@@ -12061,6 +12001,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installationUnavailable")
         }
 
+        /// Installed
+        public static var installed: Swift.String {
+            return GGLocalization.shared.string("signingManager.installed")
+        }
+
         /// Installing…
         public static var installingApp: Swift.String {
             return GGLocalization.shared.string("signingManager.installingApp")
@@ -12214,11 +12159,6 @@ public enum GGStrings {
         /// Local Library
         public static var localStorage: Swift.String {
             return GGLocalization.shared.string("signingManager.localStorage")
-        }
-
-        /// Use FlashGramResign on Mac with your Apple provisioning profiles to sign or renew an IPA. Import the signed IPA here to install it on the paired device.
-        public static var macSigningNotice: Swift.String {
-            return GGLocalization.shared.string("signingManager.macSigningNotice")
         }
 
         /// An executable or its embedded signature has a malformed or unsupported structure.
@@ -12386,11 +12326,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.profileDetails")
         }
 
-        /// The provisioning profile does not include this iPhone.
-        public static var profileDeviceError: Swift.String {
-            return GGLocalization.shared.string("signingManager.profileDeviceError")
-        }
-
         /// Profile expiry (unverified)
         public static var profileExpiry: Swift.String {
             return GGLocalization.shared.string("signingManager.profileExpiry")
@@ -12451,11 +12386,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.profiles")
         }
 
-        /// Apple Personal Team provisioning failed. Check Anisette server, certificate, device UDID, or 7-day App ID quota.
-        public static var provisioningFailed: Swift.String {
-            return GGLocalization.shared.string("signingManager.provisioningFailed")
-        }
-
         /// Provisioning with Apple…
         public static var provisioningProgress: Swift.String {
             return GGLocalization.shared.string("signingManager.provisioningProgress")
@@ -12464,6 +12394,11 @@ public enum GGStrings {
         /// Refresh Teams & Devices
         public static var refreshAccountTeams: Swift.String {
             return GGLocalization.shared.string("signingManager.refreshAccountTeams")
+        }
+
+        /// Refresh All
+        public static var refreshAll: Swift.String {
+            return GGLocalization.shared.string("signingManager.refreshAll")
         }
 
         /// Refresh Local Reminders
@@ -12614,11 +12549,6 @@ public enum GGStrings {
         /// Signing…
         public static var signingProgress: Swift.String {
             return GGLocalization.shared.string("signingManager.signingProgress")
-        }
-
-        /// Signing is not connected yet. A compatible signer, per-bundle provisioning and independent output verification are required first.
-        public static var signingUnavailable: Swift.String {
-            return GGLocalization.shared.string("signingManager.signingUnavailable")
         }
 
         /// Not enough free space for a protected copy, executable analysis and the safety reserve.
@@ -12860,13 +12790,6 @@ public enum GGStrings {
             }
         }
 
-        public enum Language {
-            /// Translation language
-            public static var title: Swift.String {
-                return GGLocalization.shared.string("translation.language.title")
-            }
-        }
-
         public enum Menu {
             /// Translate before sending
             public static var beforeSending: Swift.String {
@@ -12997,16 +12920,6 @@ public enum GGStrings {
             /// Add language
             public static var addLanguage: Swift.String {
                 return GGLocalization.shared.string("translation.send.addLanguage")
-            }
-
-            /// Translation language for this chat
-            public static var chatLanguage: Swift.String {
-                return GGLocalization.shared.string("translation.send.chatLanguage")
-            }
-
-            /// Translate to…
-            public static var chooseLanguage: Swift.String {
-                return GGLocalization.shared.string("translation.send.chooseLanguage")
             }
 
             /// Translation languages

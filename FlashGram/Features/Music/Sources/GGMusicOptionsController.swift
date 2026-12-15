@@ -55,7 +55,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let palette = self.dark ? (GGFlashState.shared.variant.palette ?? self.style.flashVariant.palette) : nil
+        let palette = self.dark ? self.style.flashVariant.palette : nil
         let accent = palette.map { UIColor(rgb: $0.accent) } ?? self.style.accent(dark: self.dark)
         let surface = self.dark ? UIColor(white: 0.045, alpha: 1) : UIColor(white: 0.97, alpha: 1)
         let rowColor = palette.map { UIColor(rgb: $0.raised) } ?? UIColor(white: self.dark ? 0.13 : 1, alpha: 1)

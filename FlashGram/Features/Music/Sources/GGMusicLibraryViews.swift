@@ -470,10 +470,20 @@ final class GGMusicTrackCell: UITableViewCell {
     let subtitle = UILabel()
     let duration = UILabel()
     let more = UIButton(type: .system)
+    /// Everything drawn for the row (card surface, artwork, labels, controls)
+    /// lives here so the whole row can slide right over the play-next reveal.
+    let swipeContainer = UIView()
+    private let row = UIStackView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         self.clipsToBounds = true
+        self.backgroundColor = .clear
+        self.contentView.backgroundColor = .clear
+        self.backgroundConfiguration = .clear()
+        self.swipeContainer.backgroundColor = .clear
+        self.swipeContainer.clipsToBounds = true
+        self.swipeContainer.layer.cornerCurve = .continuous
         self.cover.layer.cornerRadius = 8
         self.name.font = .preferredFont(forTextStyle: .body)
         self.name.adjustsFontForContentSizeCategory = true
@@ -487,24 +497,41 @@ final class GGMusicTrackCell: UITableViewCell {
         let labels = UIStackView(arrangedSubviews: [self.name, self.subtitle])
         labels.axis = .vertical
         labels.spacing = 2
-        let row = UIStackView(arrangedSubviews: [self.cover, labels, self.duration, self.more])
-        row.alignment = .center
-        row.spacing = 12
-        self.contentView.addSubview(row)
-        row.translatesAutoresizingMaskIntoConstraints = false
+        self.row.axis = .horizontal
+        self.row.alignment = .center
+        self.row.spacing = 12
+        for view in [self.cover, labels, self.duration, self.more] {
+            self.row.addArrangedSubview(view)
+        }
+        self.swipeContainer.addSubview(self.row)
+        self.contentView.addSubview(self.swipeContainer)
+        self.row.translatesAutoresizingMaskIntoConstraints = false
+        self.swipeContainer.translatesAutoresizingMaskIntoConstraints = false
         let moreWidth = self.more.widthAnchor.constraint(equalToConstant: 38)
         moreWidth.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 7),
-            row.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -7),
+            self.swipeContainer.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 12),
+            self.swipeContainer.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -12),
+            self.swipeContainer.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 3),
+            self.swipeContainer.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -3),
+            self.row.leadingAnchor.constraint(equalTo: self.swipeContainer.leadingAnchor, constant: 4),
+            self.row.trailingAnchor.constraint(equalTo: self.swipeContainer.trailingAnchor, constant: -4),
+            self.row.topAnchor.constraint(equalTo: self.swipeContainer.topAnchor, constant: 4),
+            self.row.bottomAnchor.constraint(equalTo: self.swipeContainer.bottomAnchor, constant: -4),
             self.cover.widthAnchor.constraint(equalToConstant: 48),
             self.cover.heightAnchor.constraint(equalToConstant: 48),
             moreWidth,
             self.more.heightAnchor.constraint(equalToConstant: 44)
         ])
         self.separatorInset.left = 76
+    }
+
+    func applyLibrarySurface(background: UIColor, borderColor: UIColor?, borderWidth: CGFloat) {
+        self.swipeContainer.backgroundColor = background
+        self.swipeContainer.layer.cornerRadius = 16
+        self.swipeContainer.layer.cornerCurve = .continuous
+        self.swipeContainer.layer.borderWidth = borderWidth
+        self.swipeContainer.layer.borderColor = borderColor?.cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

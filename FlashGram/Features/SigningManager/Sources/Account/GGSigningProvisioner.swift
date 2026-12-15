@@ -118,11 +118,66 @@ enum GGSigningProvisioner {
         guard self.isValidUDID(deviceUDID) else {
             throw GGSigningProvisioningError.invalidDeviceUDID
         }
-        guard let account = accountStorage.loadAccount() else {
+        guard var account = accountStorage.loadAccount() else {
             throw GGSigningProvisioningError.notSignedIn
         }
+        let initialPreferences = accountStorage.loadPreferences()
+        let anisette = GGSigningAnisette(configuration: initialPreferences.anisetteConfiguration, storage: accountStorage)
+        var didRefreshToken = false
+        if account.canRefreshAppToken, Date().timeIntervalSince(account.updatedAt) > 600 {
+            if let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
+                for: account,
+                cancellation: cancellation
+            ) {
+                account = refreshed
+                didRefreshToken = true
+                try? accountStorage.saveAccount(refreshed)
+            }
+        }
+
+        while true {
+            do {
+                return try await self.provisionOnce(
+                    targets: targets,
+                    deviceUDID: deviceUDID,
+                    deviceName: deviceName,
+                    isIPad: isIPad,
+                    minimumExpiry: minimumExpiry,
+                    revokeCertificateID: revokeCertificateID,
+                    materialsRoot: materialsRoot,
+                    account: account,
+                    accountStorage: accountStorage,
+                    anisette: anisette,
+                    cancellation: cancellation,
+                    onMaterialChange: onMaterialChange
+                )
+            } catch GGSigningProvisioningError.unauthorized where !didRefreshToken && account.canRefreshAppToken {
+                didRefreshToken = true
+                guard let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
+                    for: account,
+                    cancellation: cancellation
+                ) else {
+                    throw GGSigningProvisioningError.unauthorized
+                }
+                account = refreshed
+                try? accountStorage.saveAccount(refreshed)
+            }
+        }
+    }
+
+    private static func provisionOnce(targets: [GGSigningProvisioningBundleTarget],
+                                      deviceUDID: String,
+                                      deviceName: String,
+                                      isIPad: Bool,
+                                      minimumExpiry: Date?,
+                                      revokeCertificateID: String?,
+                                      materialsRoot: URL,
+                                      account: GGSigningAppleAccount,
+                                      accountStorage: GGSigningAccountStorage,
+                                      anisette: GGSigningAnisette,
+                                      cancellation: GGSigningCancellation,
+                                      onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)?) async throws -> GGSigningProvisioningOutcome {
         var preferences = accountStorage.loadPreferences()
-        let anisette = GGSigningAnisette(configuration: preferences.anisetteConfiguration, storage: accountStorage)
         let portal = GGSigningApplePortal(anisette: anisette)
 
         do {

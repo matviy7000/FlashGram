@@ -22,6 +22,7 @@ swift_library(
         "//submodules/AccountContext:AccountContext",
         # GHOST: Swiftgram-parity settings (W5-SG)
         "//FlashGram/Features/Shared:GGFeaturesShared",
+        "//FlashGram/GGCore:GGCore",
         "//submodules/AppLockState:AppLockState",
         "//submodules/PasscodeCore",
     ],

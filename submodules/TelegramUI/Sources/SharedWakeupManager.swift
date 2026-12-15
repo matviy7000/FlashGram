@@ -367,9 +367,17 @@ public final class SharedWakeupManager {
             strongSelf.updateBackgroundProcessingTaskStateFromPendingStoryUploads()
         })
         #endif
+
+        if supportsBackgroundDelivery {
+            self.backgroundDeliveryAudio = FlashGramBackgroundAudio(audioSession: mediaManager.audioSession, playbackChanged: { [weak self] in
+                self?.checkTasks()
+            })
+            self.checkTasks()
+        }
     }
     
     deinit {
+        self.backgroundDeliveryAudio?.setEnabled(false)
         self.accountSettingsDisposable?.dispose()
         self.inForegroundDisposable?.dispose()
         self.hasActiveAudioSessionDisposable?.dispose()

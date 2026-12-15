@@ -51,6 +51,7 @@ final class FlashGramBackgroundAudio: NSObject, AVAudioPlayerDelegate {
         if enabled {
             self.holder = self.audioSession.push(params: ManagedAudioSessionClientParams(
                 audioSessionType: .play(mixWithOthers: true),
+                restartsAudioOnActivation: true,
                 fallbackPlayback: true,
                 manualActivate: { [weak self] control in
                     control.setupAndActivate { _ in
@@ -59,7 +60,7 @@ final class FlashGramBackgroundAudio: NSObject, AVAudioPlayerDelegate {
                                 return
                             }
                             self.control = control
-                            self.startPlayback()
+                            self.startPlayback(forceRestart: true)
                             self.schedulePlaybackCheck()
                         }
                     }
@@ -93,19 +94,26 @@ final class FlashGramBackgroundAudio: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func startPlayback() {
-        if self.player == nil {
-            do {
-                let player = try AVAudioPlayer(data: Self.loopData, fileTypeHint: AVFileType.wav.rawValue)
-                player.delegate = self
-                player.numberOfLoops = -1
-                self.player = player
-            } catch {
-                Logger.shared.log("BackgroundDelivery", "Could not prepare audio: \(error)")
+    private func startPlayback(forceRestart: Bool = false) {
+        if let existing = self.player {
+            if !forceRestart && (existing.isPlaying || existing.play()) {
+                self.isPlaying = true
                 return
             }
+            existing.delegate = nil
+            existing.stop()
+            self.player = nil
         }
-        self.isPlaying = self.player?.isPlaying == true || self.player?.play() == true
+        do {
+            let player = try AVAudioPlayer(data: Self.loopData, fileTypeHint: AVFileType.wav.rawValue)
+            player.delegate = self
+            player.numberOfLoops = -1
+            self.player = player
+            self.isPlaying = player.play()
+        } catch {
+            Logger.shared.log("BackgroundDelivery", "Could not prepare audio: \(error)")
+            self.isPlaying = false
+        }
     }
 
     private func stopPlayback() {
@@ -347,11 +355,19 @@ final class FlashGramBackgroundNotifier {
         content.title = "FlashGram"
         content.body = presentationData.strings.Watch_MessageView_Title
         if self.settings.displayNameOnLockscreen && !self.isLocked && id.peerId.namespace != Namespaces.Peer.SecretChat {
-            let originalSender = id.peerId.isReplies ? message.forwardInfo?.author.map(EnginePeer.init) : nil
-            if let sender = originalSender ?? rawMessage.effectiveAuthor.map(EnginePeer.init) ?? peer,
-               !sender.id.isReplies,
-               sender.restrictionText(platform: "ios", contentSettings: contentSettings) == nil {
-                content.title = sender.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+            let titlePeer: EnginePeer?
+            if id.peerId.isReplies {
+                let sourcePeer = rawMessage.sourceReference.flatMap { message.peers[$0.messageId.peerId] }.map(EnginePeer.init)
+                titlePeer = message.forwardInfo?.author.map(EnginePeer.init)
+                    ?? rawMessage.effectiveAuthor.map(EnginePeer.init)
+                    ?? sourcePeer
+            } else {
+                titlePeer = peer ?? rawMessage.effectiveAuthor.map(EnginePeer.init)
+            }
+            if let titlePeer,
+               !titlePeer.id.isReplies,
+               titlePeer.restrictionText(platform: "ios", contentSettings: contentSettings) == nil {
+                content.title = titlePeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
             }
         }
         if sound != .none && decision != .silent {
@@ -365,7 +381,16 @@ final class FlashGramBackgroundNotifier {
             "messageId.namespace": id.namespace,
             "messageId.id": id.id,
         ]
-        if let threadId = message.threadId {
+        let includesThreadId: Bool
+        switch peer {
+        case let .channel(channel):
+            includesThreadId = channel.isForumOrMonoForum
+        case let .user(user):
+            includesThreadId = user.isForumOrMonoForum || user.id == context.account.peerId
+        default:
+            includesThreadId = false
+        }
+        if includesThreadId, let threadId = message.threadId {
             content.userInfo["threadId"] = threadId
         }
         self.center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] error in

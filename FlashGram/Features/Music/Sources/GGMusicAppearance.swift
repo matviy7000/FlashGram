@@ -1,6 +1,7 @@
 import UIKit
 import GGCore
 import Display
+import GGAppearanceSettings
 
 enum GGMusicThemeStyle: String, Codable, CaseIterable, GGSettingValue {
     case flashGram, reverseFlash, appleMusic, spotify, deezer, youtubeMusic, soundCloud
@@ -146,12 +147,15 @@ enum GGMusicAppearance {
     }
 
     static var current: GGMusicThemeStyle {
+        let activeFlash = GGAppearanceSnapshot.current.flashVariant
         if self.followsFlash.value {
-            switch GGFlashState.shared.variant {
+            switch activeFlash {
             case .flash: return .flashGram
             case .reverseFlash: return .reverseFlash
             case .off: break
             }
+        } else if activeFlash == .reverseFlash, self.style.value == .flashGram {
+            return .reverseFlash
         }
         return self.style.value
     }

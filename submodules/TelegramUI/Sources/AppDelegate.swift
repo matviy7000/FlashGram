@@ -540,10 +540,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let baseAppBundleId = Bundle.main.bundleIdentifier!
         let appGroupName = "group.\(baseAppBundleId)"
         let isSideloadBuild = Bundle.main.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true
-        let supportsBackgroundDelivery = isSideloadBuild
-            && (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("fetch") == true
+        let backgroundModes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        let supportsBackgroundDelivery = isSideloadBuild && backgroundModes.contains("audio")
         let backgroundTaskIdentifiers = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        if supportsBackgroundDelivery {
+        if supportsBackgroundDelivery && backgroundModes.contains("fetch") {
             self.registerFlashGramBackgroundRefresh(identifiers: backgroundTaskIdentifiers)
         }
         let storageURL: URL
@@ -1292,7 +1292,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     |> map {
                         $0.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? .defaultSettings
                     },
-                    isLocked: appLockContext.isCurrentlyLocked,
+                    isLocked: appLockContext.isPasscodeLocked,
                     presentationData: { [weak sharedContext] in sharedContext?.currentPresentationData.with { $0 } }
                 )
             }
@@ -3279,8 +3279,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             let didLand: (ViewController?) -> Void = { landedController in
                 // An in-place topic switch reports before swapping the notification's topic in, or without switching:
                 // the topic on screen is still the one left open, so the hold waits for the chat to leave.
-                if let chat = landedController as? ChatControllerImpl, !chat.isShowingHistory(peerId: peerId, threadId: threadId) {
-                    return
+                if let chat = landedController as? ChatControllerImpl {
+                    let expectedThreadId: Int64?
+                    if let channel = chat.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, !channel.isForumOrMonoForum {
+                        expectedThreadId = nil
+                    } else {
+                        expectedThreadId = threadId
+                    }
+                    if !chat.isShowingHistory(peerId: peerId, threadId: expectedThreadId) {
+                        return
+                    }
                 }
                 chatReadHold?.landed(on: landedController)
             }

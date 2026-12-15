@@ -3,6 +3,7 @@ import ZIPFoundation
 
 struct GGSigningSelfApplication: Sendable {
     let bundleURL: URL
+    let displayName: String
     let bundleIdentifier: String
     let version: String
     let build: String
@@ -16,6 +17,17 @@ struct GGSigningSelfApplication: Sendable {
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return nil }
         self.bundleURL = bundle.bundleURL.resolvingSymlinksInPath()
+        let rawDisplayName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawName = (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let rawDisplayName, !rawDisplayName.isEmpty {
+            self.displayName = rawDisplayName
+        } else if let rawName, !rawName.isEmpty {
+            self.displayName = rawName
+        } else {
+            self.displayName = self.bundleURL.deletingPathExtension().lastPathComponent
+        }
         self.bundleIdentifier = identifier
         self.version = version
         self.build = build

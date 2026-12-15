@@ -7,12 +7,20 @@ import UIKit
 
 public enum GGSigningManagerModule {
     private static var registered = false
+    private static var activeControllers = 0
 
     public static func register() {
         assert(Thread.isMainThread)
         guard !self.registered else { return }
         self.registered = true
         MainActor.assumeIsolated { GGSigningAutomaticRenewal.shared.register() }
+        MainActor.assumeIsolated {
+            GGAppLockHooks.sustainsPresentation.register({
+                MainActor.assumeIsolated {
+                    return GGSigningManagerModule.activeControllers > 0
+                }
+            })
+        }
         let section = GGMenuSectionID("signingManager.entry")
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: section, screen: .category(.more), order: 900))
         GGMenuRegistry.register(GGMenuRow(
@@ -31,14 +39,14 @@ public enum GGSigningManagerModule {
     }
 
     @MainActor private static func makeController(dark: Bool) -> UIViewController {
+        GGSigningManagerModule.activeControllers += 1
         let controller = GGSigningManagerController(rootView: GGSigningManagerView(model: .shared)) {
+            GGSigningManagerModule.activeControllers = max(0, GGSigningManagerModule.activeControllers - 1)
             GGSigningViewModel.shared.close()
             GGSigningMaterialsViewModel.shared.close()
-            GGSigningAccountViewModel.shared.cancelOperation()
         }
         controller.modalPresentationStyle = .fullScreen
         controller.overrideUserInterfaceStyle = dark ? .dark : .light
         return controller
     }
-
 }

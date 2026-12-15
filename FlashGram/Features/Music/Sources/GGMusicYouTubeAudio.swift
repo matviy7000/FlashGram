@@ -135,7 +135,14 @@ enum GGMusicYouTubeAudio {
         } else {
             return nil
         }
-        let artist = referenceCredits.artists.isDisjoint(with: candidateCredits.artists) ? 0 : 1
+        // A service row without an artist is matched by title alone; when both
+        // sides carry credits they still have to share at least one artist.
+        let artist: Int
+        if referenceCredits.artists.isEmpty || candidateCredits.artists.isEmpty {
+            artist = 0
+        } else {
+            artist = referenceCredits.artists.isDisjoint(with: candidateCredits.artists) ? 0 : 1
+        }
         var difference: Double?
         if reference.duration > 0, candidate.duration > 0 {
             let delta = abs(Double(reference.duration - candidate.duration))
@@ -181,8 +188,10 @@ enum GGMusicYouTubeAudio {
     private static func creditsMatch(_ reference: GGMusicTrack.Recording, _ candidate: GGMusicTrack.Recording) -> Bool {
         let referenceParts = self.credits(reference)
         let candidateParts = self.credits(candidate)
-        guard !referenceParts.artists.isEmpty, !candidateParts.artists.isEmpty,
-              referenceParts.title == candidateParts.title else { return false }
+        guard referenceParts.title == candidateParts.title else { return false }
+        // A row without an artist credit is compared by its title; when both
+        // sides name artists they still have to describe the same credit set.
+        if referenceParts.artists.isEmpty || candidateParts.artists.isEmpty { return true }
         return referenceParts.artists == candidateParts.artists
     }
 

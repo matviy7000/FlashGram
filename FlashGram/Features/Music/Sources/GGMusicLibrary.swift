@@ -23,7 +23,9 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
             let label = audioLabels.first { bareTitle.lowercased().hasSuffix($0) }
             self.title = searchKey(label.map { String(bareTitle.dropLast($0.count)) } ?? bareTitle)
             self.performer = searchKey(performer)
-            guard !self.title.isEmpty, !self.performer.isEmpty else { return nil }
+            // Service and YouTube Music rows can omit the artist; the title is
+            // still enough to search and compare them.
+            guard !self.title.isEmpty else { return nil }
         }
     }
 
@@ -114,7 +116,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
 
     var hasServiceAudioMetadata: Bool {
         guard let externalURL else { return false }
-        return self.title != externalURL && !self.performer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return self.title != externalURL && !self.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// A Spotify import or a YouTube Music row can arrive without a length: the

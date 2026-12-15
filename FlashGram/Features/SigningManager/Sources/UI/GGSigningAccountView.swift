@@ -5,11 +5,9 @@ import SwiftUI
 @MainActor
 struct GGSigningAccountView: View {
     @ObservedObject var accountModel: GGSigningAccountViewModel
-    @ObservedObject var materials = GGSigningMaterialsViewModel.shared
     @State private var email = ""
     @State private var password = ""
     @State private var twoFactorCode = ""
-    @State private var serverURLDraft = ""
     @State private var confirmSignOut = false
 
     var body: some View {
@@ -17,16 +15,10 @@ struct GGSigningAccountView: View {
             if let account = accountModel.account {
                 self.signedInSection(account: account)
                 self.teamsAndDevicesSection
+            } else if accountModel.twoFactorChallenge != nil {
+                self.twoFactorSection
             } else {
                 self.signInSection
-            }
-            self.anisetteSection
-            Section {
-                NavigationLink {
-                    GGSigningMaterialsView(model: materials, showAccountLink: false)
-                } label: {
-                    Label(GGStrings.SigningManager.localMaterials, systemImage: "key.viewfinder")
-                }
             }
         }
         .listStyle(.insetGrouped)
@@ -34,13 +26,6 @@ struct GGSigningAccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             accountModel.load()
-            serverURLDraft = accountModel.preferences.serverURLString
-        }
-        .sheet(isPresented: Binding(
-            get: { accountModel.twoFactorChallenge != nil },
-            set: { if !$0 { accountModel.dismissTwoFactor() } }
-        )) {
-            self.twoFactorSheet
         }
         .confirmationDialog(GGStrings.SigningManager.appleSignOutConfirm, isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button(GGStrings.SigningManager.appleSignOut, role: .destructive) {
@@ -179,96 +164,53 @@ struct GGSigningAccountView: View {
     }
 
     @ViewBuilder
-    private var anisetteSection: some View {
-        Section(header: Text(GGStrings.SigningManager.anisetteSectionTitle),
-                footer: Text(GGStrings.SigningManager.anisetteNotice)) {
-            TextField(GGStrings.SigningManager.anisetteServerURL, text: $serverURLDraft)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit {
-                    accountModel.updateAnisetteServerURL(serverURLDraft)
-                    serverURLDraft = accountModel.preferences.serverURLString
-                }
+    private var twoFactorSection: some View {
+        Section(header: Text(GGStrings.SigningManager.twoFactorTitle)) {
+            Text(accountModel.twoFactorChallenge?.method == .sms
+                 ? GGStrings.SigningManager.twoFactorPromptSMS
+                 : GGStrings.SigningManager.twoFactorPromptDevice)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
 
-            if serverURLDraft.trimmingCharacters(in: .whitespacesAndNewlines) != accountModel.preferences.serverURLString {
-                Button(GGStrings.SigningManager.done) {
-                    accountModel.updateAnisetteServerURL(serverURLDraft)
-                    serverURLDraft = accountModel.preferences.serverURLString
-                }
-            }
+            TextField(GGStrings.SigningManager.twoFactorCodePlaceholder, text: $twoFactorCode)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.title3.monospaced())
+                .disabled(accountModel.isBusy)
 
-            Menu {
-                ForEach(GGSigningAnisetteConfiguration.knownServers, id: \.url.absoluteString) { preset in
-                    Button(preset.name) {
-                        serverURLDraft = preset.url.absoluteString
-                        accountModel.updateAnisetteServerURL(preset.url.absoluteString)
-                    }
-                }
-            } label: {
-                Label(GGStrings.SigningManager.anisettePresets, systemImage: "server.rack")
+            if let error = accountModel.errorMessage {
+                Text(error).font(.footnote).foregroundColor(.red)
             }
-
-            Button(GGStrings.SigningManager.anisetteResetIdentity) {
-                accountModel.resetAnisetteIdentity()
-            }
-            .disabled(accountModel.isBusy)
         }
-    }
 
-    @ViewBuilder
-    private var twoFactorSheet: some View {
-        NavigationView {
-            Form {
-                Section {
-                    Text(accountModel.twoFactorChallenge?.method == .sms
-                         ? GGStrings.SigningManager.twoFactorPromptSMS
-                         : GGStrings.SigningManager.twoFactorPromptDevice)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    TextField(GGStrings.SigningManager.twoFactorCodePlaceholder, text: $twoFactorCode)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                        .font(.title3.monospaced())
-                        .disabled(accountModel.isBusy)
-
-                    if let error = accountModel.errorMessage {
-                        Text(error).font(.footnote).foregroundColor(.red)
-                    }
-                }
-
-                Section {
-                    if accountModel.isBusy {
-                        HStack {
-                            ProgressView()
-                            Text(GGStrings.SigningManager.appleSigningIn)
-                        }
-                    } else {
-                        Button(GGStrings.SigningManager.twoFactorSubmit) {
-                            let submitted = twoFactorCode
-                            twoFactorCode = ""
-                            accountModel.submitTwoFactorCode(submitted)
-                        }
-                        .disabled(twoFactorCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 6)
-
-                        Button(GGStrings.SigningManager.twoFactorSendSMS) {
-                            accountModel.requestSMSCode()
-                        }
-                    }
-                }
-            }
-            .navigationTitle(GGStrings.SigningManager.twoFactorTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+        Section {
+            if accountModel.isBusy {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(GGStrings.SigningManager.appleSigningIn)
+                    Spacer()
                     Button(GGStrings.SigningManager.cancel) {
                         twoFactorCode = ""
                         accountModel.dismissTwoFactor()
                     }
                 }
+            } else {
+                Button(GGStrings.SigningManager.twoFactorSubmit) {
+                    let submitted = twoFactorCode
+                    twoFactorCode = ""
+                    accountModel.submitTwoFactorCode(submitted)
+                }
+                .disabled(twoFactorCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 6)
+
+                Button(GGStrings.SigningManager.twoFactorSendSMS) {
+                    accountModel.requestSMSCode()
+                }
+
+                Button(GGStrings.SigningManager.cancel, role: .destructive) {
+                    twoFactorCode = ""
+                    accountModel.dismissTwoFactor()
+                }
             }
         }
-        .navigationViewStyle(.stack)
     }
 }

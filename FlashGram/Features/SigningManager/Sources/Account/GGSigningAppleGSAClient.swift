@@ -13,13 +13,26 @@ enum GGSigningAppleAuthError: Error, Equatable {
 }
 
 /// A signed-in Apple account as the portal needs it. The `authToken` is Apple's
-/// short-lived Grand Slam token for the Xcode service; the password is never
-/// stored, so a portal rejection means the user signs in again.
+/// short-lived Grand Slam token for the Xcode service; the SRP/GSA session
+/// tokens (`idmsToken`, `sessionKey`, `continuation`) allow silent `apptokens`
+/// renewal without ever storing the user's password.
 struct GGSigningAppleAccount: Codable, Equatable, Sendable {
     let username: String
     let dsid: String
     let authToken: String
     let updatedAt: Date
+    var idmsToken: String? = nil
+    var sessionKey: Data? = nil
+    var continuation: Data? = nil
+
+    var canRefreshAppToken: Bool {
+        guard let idmsToken, !idmsToken.isEmpty,
+              let sessionKey, !sessionKey.isEmpty,
+              let continuation, !continuation.isEmpty else {
+            return false
+        }
+        return true
+    }
 }
 
 struct GGSigningAppleTwoFactorChallenge: Equatable, Sendable {
@@ -139,6 +152,53 @@ actor GGSigningAppleGSAClient {
         }
         self.pending = nil
         return try await self.run(cancellation: cancellation)
+    }
+
+    /// Mints a fresh `com.apple.gs.xcode.auth` token from the persisted GSA session
+    /// without storing or re-asking for the Apple ID password.
+    func refreshAppToken(for account: GGSigningAppleAccount,
+                         cancellation: GGSigningCancellation) async throws -> GGSigningAppleAccount {
+        guard let idmsToken = account.idmsToken, !idmsToken.isEmpty,
+              let sessionKey = account.sessionKey, !sessionKey.isEmpty,
+              let continuation = account.continuation, !continuation.isEmpty else {
+            throw GGSigningAppleAuthError.requiresTwoFactor
+        }
+        try cancellation.check()
+        let anisetteData = try await self.anisette.headers(cancellation: cancellation)
+        let context = GGSigningAppleSRP(username: account.username, password: "")
+        context.dsid = account.dsid
+        context.adoptSessionKey(sessionKey)
+        let app = Self.appTokenApp
+        guard let checksum = context.makeChecksum(appName: app) else {
+            throw GGSigningAppleAuthError.handshake
+        }
+        let tokenResponse = try await self.send([
+            "app": [app],
+            "c": continuation,
+            "checksum": checksum,
+            "cpd": Self.clientData(anisetteData),
+            "o": "apptokens",
+            "t": idmsToken,
+            "u": account.dsid
+        ], anisetteData: anisetteData, cancellation: cancellation)
+        guard let encryptedToken = tokenResponse["et"] as? Data,
+              let tokenData = GGSigningAppleCrypto.decryptAESGCM(encryptedToken, key: sessionKey),
+              let tokenPlist = try? PropertyListSerialization.propertyList(from: tokenData, format: nil) as? [String: Any],
+              let apps = tokenPlist["t"] as? [String: Any],
+              let entry = apps[app] as? [String: Any],
+              let token = entry["token"] as? String, !token.isEmpty else {
+            throw GGSigningAppleAuthError.handshake
+        }
+        let nextContinuation = (tokenResponse["c"] as? Data) ?? continuation
+        return GGSigningAppleAccount(
+            username: account.username,
+            dsid: account.dsid,
+            authToken: token,
+            updatedAt: Date(),
+            idmsToken: idmsToken,
+            sessionKey: sessionKey,
+            continuation: nextContinuation
+        )
     }
 
     /// Requests a 6-digit SMS fallback code when the user doesn't have their
@@ -261,7 +321,10 @@ actor GGSigningAppleGSAClient {
         }
         self.pending = nil
         return .authenticated(GGSigningAppleAccount(username: username, dsid: dsid,
-                                                    authToken: token, updatedAt: Date()))
+                                                    authToken: token, updatedAt: Date(),
+                                                    idmsToken: idmsToken,
+                                                    sessionKey: sessionKey,
+                                                    continuation: continuation))
     }
 
     // MARK: - Transport

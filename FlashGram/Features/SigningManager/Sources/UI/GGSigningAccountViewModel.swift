@@ -90,6 +90,7 @@ final class GGSigningAccountViewModel: ObservableObject {
             do {
                 let anisette = GGSigningAnisette(configuration: config, storage: store)
                 let gsa = GGSigningAppleGSAClient(anisette: anisette)
+                self.activeGSAClient = gsa
                 let outcome = try await gsa.signIn(username: username, password: password, cancellation: cancellation)
                 try cancellation.check()
                 switch outcome {
@@ -98,10 +99,10 @@ final class GGSigningAccountViewModel: ObservableObject {
                     self.twoFactorChallenge = nil
                     try await self.completeSignIn(authenticatedAccount, store: store, anisette: anisette, cancellation: cancellation)
                 case let .twoFactor(challenge):
-                    self.activeGSAClient = gsa
                     self.twoFactorChallenge = challenge
                 }
             } catch {
+                self.activeGSAClient = nil
                 guard (error as? GGSigningError) != .cancelled, (try? cancellation.check()) != nil else { return }
                 self.errorMessage = GGSigningUI.accountErrorText(error)
             }
@@ -285,17 +286,53 @@ final class GGSigningAccountViewModel: ObservableObject {
                                 cancellation: GGSigningCancellation) async throws {
         try store.saveAccount(authenticatedAccount)
         self.account = authenticatedAccount
-        try await self.syncPortalMetadata(account: authenticatedAccount, store: store, anisette: anisette, cancellation: cancellation)
+        do {
+            try await self.syncPortalMetadata(account: authenticatedAccount, store: store, anisette: anisette, cancellation: cancellation)
+        } catch {
+            if (error as? GGSigningError) != .cancelled, (try? cancellation.check()) != nil {
+                self.errorMessage = GGSigningUI.accountErrorText(error)
+            }
+        }
         GGSigningAutomaticRenewal.shared.materialsDidChange()
     }
 
-    private func syncPortalMetadata(account: GGSigningAppleAccount,
+    private func syncPortalMetadata(account initialAccount: GGSigningAppleAccount,
                                     store: GGSigningAccountStorage,
                                     anisette: GGSigningAnisette,
                                     cancellation: GGSigningCancellation) async throws {
+        var account = initialAccount
+        var didRefreshToken = false
+        if account.canRefreshAppToken, Date().timeIntervalSince(account.updatedAt) > 600 {
+            if let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
+                for: account,
+                cancellation: cancellation
+            ) {
+                account = refreshed
+                didRefreshToken = true
+                try? store.saveAccount(refreshed)
+                self.account = refreshed
+            }
+        }
+
         let portal = GGSigningApplePortal(anisette: anisette)
-        let dev = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
-        let fetchedTeams = try await portal.fetchTeams(account: account, cancellation: cancellation)
+        var dev: GGSigningAppleDeveloper?
+        let fetchedTeams: [GGSigningAppleTeam]
+        do {
+            dev = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
+            fetchedTeams = try await portal.fetchTeams(account: account, cancellation: cancellation)
+        } catch GGSigningApplePortalError.unauthorized where !didRefreshToken && account.canRefreshAppToken {
+            guard let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
+                for: account,
+                cancellation: cancellation
+            ) else {
+                throw GGSigningApplePortalError.unauthorized
+            }
+            account = refreshed
+            try? store.saveAccount(refreshed)
+            self.account = refreshed
+            dev = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
+            fetchedTeams = try await portal.fetchTeams(account: account, cancellation: cancellation)
+        }
         try cancellation.check()
 
         var prefs = store.loadPreferences()

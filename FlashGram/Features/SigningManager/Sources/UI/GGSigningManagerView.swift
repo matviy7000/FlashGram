@@ -13,7 +13,31 @@ struct GGSigningManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var fileImport: GGSigningImportPresentation?
-    @State private var showRenewalDevice = false
+    @State private var signingRequest: GGSigningManagerRequest?
+    @State private var confirmCurrentInstallation = false
+
+    private enum GGSigningManagerRequest: Identifiable {
+        case expiring
+        case all
+        case currentApplication
+        case application(UUID)
+
+        var id: String {
+            switch self {
+            case .expiring: return "expiring"
+            case .all: return "all"
+            case .currentApplication: return "current"
+            case .application(let id): return id.uuidString
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .currentApplication, .application: return GGStrings.SigningManager.refreshSingleApp
+            case .expiring, .all: return GGStrings.SigningManager.resignApplications
+            }
+        }
+    }
 
     var body: some View {
         NavigationView {
@@ -49,17 +73,29 @@ struct GGSigningManagerView: View {
                         }.padding(.vertical, 4)
                     }
                 }
-                Section(header: Text(GGStrings.SigningManager.applications), footer: Text(GGStrings.SigningManager.analysisNotice)) {
-                    if let current = model.currentApplication {
-                        NavigationLink {
-                            GGSigningSelfApplicationView(model: model, current: current)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(GGStrings.SigningManager.currentApplication, systemImage: "bolt.circle.fill").font(.headline)
-                                Text(GGStrings.SigningManager.versionBuild(version: current.version, build: current.build))
-                                    .font(.caption).foregroundColor(.secondary)
+                Section(header: HStack(spacing: 8) {
+                    Text(GGStrings.SigningManager.installed)
+                        .font(.subheadline.weight(.semibold))
+                        .textCase(nil)
+                    Spacer()
+                    if !model.listedApplications.isEmpty || model.currentApplication != nil {
+                        Button(GGStrings.SigningManager.refreshAll) {
+                            if model.listedApplications.isEmpty,
+                               model.currentApplication != nil,
+                               GGSigningOnDeviceInstaller.isAvailable,
+                               model.pairingDeviceID != nil {
+                                self.confirmCurrentInstallation = true
+                            } else {
+                                self.requestSigning(.all)
                             }
                         }
+                        .font(.subheadline.weight(.semibold))
+                        .textCase(nil)
+                        .disabled(!model.canChooseFile)
+                    }
+                }, footer: Text(GGStrings.SigningManager.analysisNotice)) {
+                    if let current = model.currentApplication {
+                        self.currentApplicationRow(current)
                     }
                     if model.applications.isEmpty, model.currentApplication == nil {
                         VStack(alignment: .leading, spacing: 8) {
@@ -68,11 +104,7 @@ struct GGSigningManagerView: View {
                         }.padding(.vertical, 8)
                     }
                     ForEach(model.listedApplications) { application in
-                        NavigationLink {
-                            GGSigningApplicationView(model: model, id: application.id)
-                        } label: {
-                            GGSigningApplicationCard(application: application, icon: model.icons[application.id], revision: model.revisions[application.id])
-                        }
+                        self.installedApplicationRow(application)
                     }
                     if !model.ready && !model.isBusy {
                         Button(GGStrings.SigningManager.retry) { model.load() }
@@ -91,11 +123,6 @@ struct GGSigningManagerView: View {
                                 .lineLimit(1)
                         }
                     }
-                    NavigationLink {
-                        GGSigningMaterialsView(model: materials)
-                    } label: {
-                        Label(GGStrings.SigningManager.developerProfile, systemImage: "person.crop.circle.badge.checkmark")
-                    }
                     if GGSigningOnDeviceInstaller.isAvailable {
                         Button(action: self.addPairing) {
                             Label(model.hasDevicePairing ? GGStrings.SigningManager.replacePairing : GGStrings.SigningManager.importPairing,
@@ -104,7 +131,7 @@ struct GGSigningManagerView: View {
                     }
                     let expiringCount = model.expiringApplications.count
                     if expiringCount > 0 {
-                        Button { self.showRenewalDevice = true } label: {
+                        Button { self.requestSigning(.expiring) } label: {
                             Label(GGStrings.SigningManager.localSigningRenewExpiring(count: expiringCount), systemImage: "arrow.clockwise")
                         }.disabled(!model.canChooseFile)
                     }
@@ -148,12 +175,12 @@ struct GGSigningManagerView: View {
         }
         .navigationViewStyle(.stack)
         .modifier(GGSigningImportPresenter(presentation: $fileImport))
-        .sheet(isPresented: $showRenewalDevice) {
-            GGSigningDeviceForm(title: GGStrings.SigningManager.resignApplications,
+        .sheet(item: $signingRequest) { request in
+            GGSigningDeviceForm(title: request.title,
                                 deviceUDID: accountModel.suggestedDeviceUDID(pairingUDID: model.pairingDeviceID),
                                 registeredDevices: accountModel.devices) { device in
-                self.showRenewalDevice = false
-                model.renewExpiringSignatures(deviceUDID: device)
+                self.signingRequest = nil
+                self.performSigning(request, deviceUDID: device)
             }
         }
         .sheet(item: $model.certificateRevocationPrompt) { prompt in
@@ -179,6 +206,13 @@ struct GGSigningManagerView: View {
         } message: {
             Text(model.errorMessage ?? model.successMessage ?? "")
         }
+        .confirmationDialog(GGStrings.SigningManager.currentApplicationConfirm, isPresented: $confirmCurrentInstallation, titleVisibility: .visible) {
+            Button(GGStrings.SigningManager.currentApplicationRenew) {
+                guard let device = model.pairingDeviceID else { return }
+                model.refreshCurrentApplication(install: true, deviceUDID: device)
+            }
+            Button(GGStrings.SigningManager.cancel, role: .cancel) {}
+        }
         .onAppear { model.load(); model.updatePairingStatus(); materials.load(); accountModel.load(); reminders.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: GGSigningAutomaticRenewal.didRenew)) { _ in model.load(); materials.load() }
         .onChange(of: scenePhase) { phase in
@@ -186,7 +220,6 @@ struct GGSigningManagerView: View {
             if phase == .background {
                 model.cancel()
                 materials.close()
-                accountModel.cancelOperation()
             } else if phase == .active {
                 model.load()
                 model.updatePairingStatus()
@@ -194,6 +227,74 @@ struct GGSigningManagerView: View {
                 accountModel.load()
                 reminders.refresh()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func currentApplicationRow(_ current: GGSigningSelfApplication) -> some View {
+        let expiry = model.currentApplicationExpiry
+        HStack(alignment: .center, spacing: 10) {
+            NavigationLink {
+                GGSigningSelfApplicationView(model: model, current: current)
+            } label: {
+                GGSigningInstalledRowContent(current: current, icon: model.currentApplicationIcon)
+            }
+            .buttonStyle(.plain)
+            if let expiry {
+                GGSigningInstalledExpiryAction(expiry: expiry) {
+                    if GGSigningOnDeviceInstaller.isAvailable, model.pairingDeviceID != nil {
+                        self.confirmCurrentInstallation = true
+                    } else {
+                        self.requestSigning(.currentApplication)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(!model.canChooseFile)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func installedApplicationRow(_ application: GGSigningApplication) -> some View {
+        let expiry = model.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
+        HStack(alignment: .center, spacing: 10) {
+            NavigationLink {
+                GGSigningApplicationView(model: model, id: application.id)
+            } label: {
+                GGSigningInstalledRowContent(application: application, icon: model.icons[application.id])
+            }
+            .buttonStyle(.plain)
+            if let expiry {
+                GGSigningInstalledExpiryAction(expiry: expiry) {
+                    self.requestSigning(.application(application.id))
+                }
+                .buttonStyle(.borderless)
+                .disabled(!model.canChooseFile)
+            }
+        }
+    }
+
+    private func requestSigning(_ request: GGSigningManagerRequest) {
+        let suggested = accountModel.suggestedDeviceUDID(pairingUDID: model.pairingDeviceID)
+        if !suggested.isEmpty {
+            self.performSigning(request, deviceUDID: suggested)
+        } else {
+            self.signingRequest = request
+        }
+    }
+
+    private func performSigning(_ request: GGSigningManagerRequest, deviceUDID: String) {
+        switch request {
+        case .expiring:
+            model.renewExpiringSignatures(deviceUDID: deviceUDID)
+        case .all:
+            model.renewAllSignatures(deviceUDID: deviceUDID)
+        case .currentApplication:
+            let canInstall = GGSigningOnDeviceInstaller.isAvailable
+                && model.pairingDeviceID?.caseInsensitiveCompare(deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            model.refreshCurrentApplication(install: canInstall, deviceUDID: deviceUDID)
+        case .application(let id):
+            model.signLocally(id: id, deviceUDID: deviceUDID)
         }
     }
 
@@ -235,7 +336,7 @@ private struct GGSigningSelfApplicationView: View {
                 GGSigningField(title: GGStrings.SigningManager.bundleIdentifier, value: current.bundleIdentifier)
                 Text(GGStrings.SigningManager.versionBuild(version: current.version, build: current.build))
                 GGSigningField(title: GGStrings.SigningManager.signatureExpiry,
-                               value: current.expiresAt?.formatted(date: .abbreviated, time: .shortened) ?? GGStrings.SigningManager.unknown)
+                               value: (model.currentApplicationExpiry ?? current.expiresAt)?.formatted(date: .abbreviated, time: .shortened) ?? GGStrings.SigningManager.unknown)
             }
             if let operation = model.operation, operation == .provisioning || operation == .signing || operation == .exporting {
                 Section {
@@ -271,11 +372,6 @@ private struct GGSigningSelfApplicationView: View {
                             .lineLimit(1)
                     }
                 }
-                NavigationLink {
-                    GGSigningMaterialsView(model: .shared)
-                } label: {
-                    Label(GGStrings.SigningManager.developerProfile, systemImage: "person.crop.circle.badge.checkmark")
-                }
             }
         }
         .listStyle(.insetGrouped)
@@ -295,6 +391,83 @@ private struct GGSigningSelfApplicationView: View {
                 model.refreshCurrentApplication(install: true, deviceUDID: device)
             }
             Button(GGStrings.SigningManager.cancel, role: .cancel) {}
+        }
+    }
+}
+
+@MainActor
+private struct GGSigningInstalledRowContent: View {
+    let title: String
+    let subtitle: String
+    let icon: UIImage?
+
+    init(application: GGSigningApplication, icon: UIImage?) {
+        self.title = application.mainBundle?.name ?? application.originalFilename
+        self.subtitle = application.mainBundle?.bundleIdentifier ?? application.originalFilename
+        self.icon = icon
+    }
+
+    init(current: GGSigningSelfApplication, icon: UIImage?) {
+        self.title = current.displayName
+        self.subtitle = current.bundleIdentifier
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Group {
+                if let icon {
+                    Image(uiImage: icon).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "app.dashed").font(.system(size: 26)).foregroundColor(.secondary)
+                }
+            }
+            .frame(width: 46, height: 46)
+            .background(Color(UIColor.tertiarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+@MainActor
+private struct GGSigningInstalledExpiryAction: View {
+    let expiry: Date
+    let action: () -> Void
+
+    var body: some View {
+        let remaining = expiry.timeIntervalSinceNow
+        if remaining.isFinite, abs(remaining) < Double(Int32.max) {
+            let days = max(0, Int(ceil(remaining / 86_400)))
+            let tint: Color = days <= 1 ? .orange : .accentColor
+            VStack(alignment: .trailing, spacing: 5) {
+                Text(GGStrings.SigningManager.expiresIn)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                Button(action: action) {
+                    Text(days == 0 ? GGStrings.SigningManager.expired.uppercased() : GGStrings.SigningManager.expiryDays(count: days).uppercased())
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(tint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(tint.opacity(0.16), in: Capsule())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(GGStrings.SigningManager.refreshSingleApp)
+            }
         }
     }
 }
@@ -737,8 +910,6 @@ private struct GGSigningSettingsView: View {
                             .lineLimit(1)
                     }
                 }
-                GGSigningField(title: GGStrings.SigningManager.anisetteSectionTitle,
-                               value: accountModel.preferences.serverURLString)
             }
             Section(header: Text(GGStrings.SigningManager.localStorage)) {
                 Text(GGStrings.SigningManager.storageNotice)

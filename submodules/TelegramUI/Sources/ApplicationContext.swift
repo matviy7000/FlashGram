@@ -983,8 +983,18 @@ final class AuthorizedApplicationContext {
                         return
                     }
                     
+                    let opensReplyThread: Bool
+                    switch peer {
+                    case let .channel(channel):
+                        opensReplyThread = channel.isForumOrMonoForum
+                    case let .user(user):
+                        opensReplyThread = user.isForumOrMonoForum || user.id == self.context.account.peerId
+                    default:
+                        opensReplyThread = false
+                    }
+
                     let chatLocation: NavigateToChatControllerParams.Location
-                    if let threadId = threadId {
+                    if opensReplyThread, let threadId = threadId {
                         chatLocation = .replyThread(ChatReplyThreadMessage(
                             peerId: peerId, threadId: threadId, channelMessageId: nil, isChannelPost: false, isForumPost: true, isMonoforumPost: false, maxMessage: nil, maxReadIncomingMessageId: nil, maxReadOutgoingMessageId: nil, unreadCount: 0, initialFilledHoles: IndexSet(), initialAnchor: .automatic, isNotAvailable: false
                         ))

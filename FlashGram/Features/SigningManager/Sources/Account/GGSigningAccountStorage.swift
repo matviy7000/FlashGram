@@ -79,6 +79,7 @@ struct GGSigningAccountStorage: Sendable {
     /// The only files this store will read or write. A fixed allow-list makes
     /// path traversal impossible even if a name is ever built from input.
     enum File: String, CaseIterable, Sendable {
+        case account = "account.json"
         case anisette = "anisette.json"
         case session = "session.json"
         case preferences = "preferences.json"
@@ -197,10 +198,17 @@ struct GGSigningAccountStorage: Sendable {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data, data.count <= Self.byteLimit else {
-            return nil
+        if status == errSecSuccess,
+           let data = result as? Data,
+           data.count <= Self.byteLimit,
+           let decoded = try? JSONDecoder().decode(GGSigningAppleAccount.self, from: data) {
+            return decoded
         }
-        return try? JSONDecoder().decode(GGSigningAppleAccount.self, from: data)
+        if let fallback = try? self.read(.account),
+           let decoded = try? JSONDecoder().decode(GGSigningAppleAccount.self, from: fallback) {
+            return decoded
+        }
+        return nil
     }
 
     func saveAccount(_ account: GGSigningAppleAccount) throws {
@@ -210,23 +218,35 @@ struct GGSigningAccountStorage: Sendable {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             kSecValueData as String: encoded
         ]
+        var keychainSaved = false
         let status = SecItemUpdate(Self.keychainQuery as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            let addQuery = Self.keychainQuery.merging(attributes) { _, new in new }
-            guard SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess else {
-                throw GGSigningAccountStorageError.unavailable
+        if status == errSecSuccess {
+            keychainSaved = true
+        } else {
+            if status != errSecItemNotFound {
+                _ = SecItemDelete(Self.keychainQuery as CFDictionary)
             }
-        } else if status != errSecSuccess {
+            let addQuery = Self.keychainQuery.merging(attributes) { _, new in new }
+            if SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess {
+                keychainSaved = true
+            }
+        }
+        let fileSaved = (try? self.write(encoded, to: .account)) != nil
+        guard keychainSaved || fileSaved else {
             throw GGSigningAccountStorageError.unavailable
         }
     }
 
     func clearAccount() throws {
         let status = SecItemDelete(Self.keychainQuery as CFDictionary)
-        if status != errSecSuccess && status != errSecItemNotFound {
-            throw GGSigningAccountStorageError.unavailable
-        }
+        try? self.remove(.account)
         try? self.remove(.session)
+        let missingEntitlement: OSStatus = -34018
+        if status != errSecSuccess && status != errSecItemNotFound && status != missingEntitlement {
+            if FileManager.default.fileExists(atPath: self.url(for: .account).path) {
+                throw GGSigningAccountStorageError.unavailable
+            }
+        }
     }
 
     private static var keychainQuery: [String: Any] {

@@ -53,8 +53,8 @@ final class GGMusicSettingsController: ViewController {
         let data = self.context.sharedContext.currentPresentationData.with { $0 }
         let dark = data.theme.overallDarkAppearance
         let style = GGMusicAppearance.current
-        let flash = GGFlashStormView.currentVariant
-        let variant = dark ? (flash == .off ? style.flashVariant : flash) : .off
+        let flash = GGAppearanceSnapshot.current.flashVariant
+        let variant = dark ? (GGMusicAppearance.followsFlash.value ? (flash == .off ? style.flashVariant : flash) : style.flashVariant) : .off
         let surface = GGFlashStormView.fallbackColor(for: variant)?.withAlphaComponent(0.80)
             ?? (dark ? UIColor(white: 0.13, alpha: 1) : data.theme.list.itemBlocksBackgroundColor)
         let text = data.theme.list.itemPrimaryTextColor

@@ -9,6 +9,7 @@ import AccountContext
 import TelegramPresentationData
 import PasscodeUI
 import GGFeaturesShared // GHOST: Swiftgram-parity settings (W5-SG)
+import GGCore
 import TelegramUIPreferences
 import ImageBlur
 import FastBlur
@@ -267,6 +268,7 @@ public final class AppLockContextImpl: AppLockContext {
                         if let rootViewController = strongSelf.rootController {
                             if let _ = rootViewController.presentedViewController as? UIActivityViewController {
                             } else if let _ = rootViewController.presentedViewController as? PKPaymentAuthorizationViewController {
+                            } else if GGAppLockHooks.shouldSustainPresentation() {
                             } else {
                                 rootViewController.dismiss(animated: false, completion: nil)
                             }
@@ -292,6 +294,7 @@ public final class AppLockContextImpl: AppLockContext {
                     if let rootViewController = strongSelf.rootController {
                         if let _ = rootViewController.presentedViewController as? UIActivityViewController {
                         } else if let _ = rootViewController.presentedViewController as? PKPaymentAuthorizationViewController {
+                        } else if GGAppLockHooks.shouldSustainPresentation() {
                         } else {
                             rootViewController.dismiss(animated: false, completion: nil)
                         }

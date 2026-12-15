@@ -92,3 +92,26 @@ public enum GGCore {
         GGMigrations.runPending()
     }
 }
+
+/// Policies of the app lock that Ghostgram zones extend. Points are registered from
+/// `GG<Zone>Shared.register()`; AppLock only asks.
+public enum GGAppLockHooks {
+    /// Policy (any `true`): a presentation on screen is kept while the app locks or shows the
+    /// covering view. Asked on the main thread right before AppLock would dismiss the root
+    /// controller's presentation; register it for screens whose in-flight work must survive a lock
+    /// (an out-of-process Apple ID 2FA prompt above Signing Manager).
+    public static let sustainsPresentation = GGHookPoint<() -> Bool>("applock.sustainsPresentation")
+
+    /// `false` while the point is empty (upstream behavior: the presentation is dismissed).
+    public static func shouldSustainPresentation() -> Bool {
+        if GGAppLockHooks.sustainsPresentation.isEmpty {
+            return false
+        }
+        for handler in GGAppLockHooks.sustainsPresentation.handlers {
+            if handler() {
+                return true
+            }
+        }
+        return false
+    }
+}

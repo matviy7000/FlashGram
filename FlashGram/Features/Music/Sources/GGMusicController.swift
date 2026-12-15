@@ -529,8 +529,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     @discardableResult
     private func updateStorm(dark: Bool, style: GGMusicThemeStyle) -> GGFlashThemeVariant {
         let appearance = GGAppearanceSnapshot.current
-        let variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
-        self.storm.configure(active: dark && !self.isFullPlayer, animate: self.isVisible && appearance.flashAnimations,
+        let variant: GGFlashThemeVariant
+        if GGMusicAppearance.followsFlash.value {
+            variant = appearance.flashVariant == .off ? style.flashVariant : appearance.flashVariant
+        } else {
+            variant = style.flashVariant
+        }
+        self.storm.configure(active: dark && !self.isFullPlayer && variant != .off,
+                             animate: self.isVisible && appearance.flashAnimations,
                              variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
                              showsCity: appearance.showsStormCity)
         return dark ? variant : .off
@@ -1012,6 +1018,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         // shifted, and must not keep the reveal of the row it replaced.
         cell.contentView.layer.removeAllAnimations()
         cell.contentView.transform = .identity
+        if let trackCell = cell as? GGMusicTrackCell {
+            trackCell.swipeContainer.layer.removeAllAnimations()
+            trackCell.swipeContainer.transform = .identity
+        }
         for subview in cell.subviews where subview is GGMusicPlayNextReveal {
             subview.removeFromSuperview()
         }
@@ -1128,6 +1138,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         case let .playlist(playlist) where self.usesLibraryLayout:
             let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
             cell.backgroundColor = .clear
+            self.applyLibrarySurface(to: cell)
             cell.cover.layer.cornerRadius = min(14, GGMusicAppearance.current.artworkRadius * 0.58)
             cell.cover.display(playlist.tracks, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
             cell.name.text = playlist.title
@@ -1151,10 +1162,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
     }
 
+    private func applyLibrarySurface(to cell: GGMusicTrackCell) {
+        guard self.usesLibraryLayout else {
+            cell.applyLibrarySurface(background: .clear, borderColor: nil, borderWidth: 0)
+            return
+        }
+        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        let dark = data.theme.overallDarkAppearance
+        let style = GGMusicAppearance.current
+        let palette = dark ? style.flashVariant.palette : nil
+        let background = dark ? style.playerBackground(dark: true).withAlphaComponent(0.88) : data.theme.list.itemBlocksBackgroundColor
+        let border = palette.map { UIColor(rgb: $0.border, alpha: 0.38) } ?? style.accent(dark: dark).withAlphaComponent(0.24)
+        cell.applyLibrarySurface(background: background, borderColor: dark ? border : nil, borderWidth: dark ? UIScreenPixel : 0)
+    }
+
     private func trackCell(in table: UITableView, at index: IndexPath, track: GGMusicTrack, colors: PresentationThemeList,
                            accent: UIColor, selected: Bool?, offline: Bool, inQueue: Bool) -> GGMusicTrackCell {
         let cell = table.dequeueReusableCell(withIdentifier: "track-artwork", for: index) as! GGMusicTrackCell
         cell.backgroundColor = .clear
+        self.applyLibrarySurface(to: cell)
         cell.cover.layer.cornerRadius = min(14, GGMusicAppearance.current.artworkRadius * 0.58)
         cell.cover.display([track], context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor)
         cell.name.text = track.title
@@ -1216,6 +1242,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     /// icon in the active Flash or Reverse Flash palette; crossing the commit
     /// threshold lights the strip and pops the icon, and releasing springs the
     /// row smoothly back into place without any text overlay.
+    private func playNextTranslatedView(for cell: UITableViewCell) -> UIView {
+        return (cell as? GGMusicTrackCell)?.swipeContainer ?? cell.contentView
+    }
+
     @objc private func handlePlayNextSwipe(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
@@ -1224,8 +1254,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             gesture.setTranslation(.zero, in: self.table)
             self.swipedTrack = (indexPath, track)
             guard let cell = self.table.cellForRow(at: indexPath) else { return }
-            cell.contentView.layer.removeAllAnimations()
-            cell.contentView.transform = .identity
+            let translated = self.playNextTranslatedView(for: cell)
+            translated.layer.removeAllAnimations()
+            translated.transform = .identity
             for subview in cell.subviews where subview is GGMusicPlayNextReveal {
                 subview.removeFromSuperview()
             }
@@ -1245,11 +1276,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             guard self.swipedTrack != nil, let cell = self.revealedCell, let reveal = self.revealView else { return }
             let translation = gesture.translation(in: self.table).x
             let offset = Self.playNextSwipeOffset(translation)
+            let translated = self.playNextTranslatedView(for: cell)
             if UIAccessibility.isReduceMotionEnabled {
-                cell.contentView.transform = .identity
+                translated.transform = .identity
                 reveal.alpha = min(0.94, max(0, offset / Self.playNextArmOffset))
             } else {
-                cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
+                translated.transform = CGAffineTransform(translationX: offset, y: 0)
                 reveal.setOffset(offset)
             }
             if !self.revealFired, offset >= Self.playNextArmOffset {
@@ -1302,8 +1334,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     private func clearPlayNextSwipe() {
-        self.revealedCell?.contentView.layer.removeAllAnimations()
-        self.revealedCell?.contentView.transform = .identity
+        if let cell = self.revealedCell {
+            cell.contentView.layer.removeAllAnimations()
+            cell.contentView.transform = .identity
+            if let trackCell = cell as? GGMusicTrackCell {
+                trackCell.swipeContainer.layer.removeAllAnimations()
+                trackCell.swipeContainer.transform = .identity
+            }
+        }
         self.revealView?.removeFromSuperview()
         self.revealedCell = nil
         self.revealView = nil
@@ -1316,8 +1354,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             reveal?.removeFromSuperview()
             return
         }
+        let translated = self.playNextTranslatedView(for: cell)
         if UIAccessibility.isReduceMotionEnabled {
-            cell.contentView.transform = .identity
+            translated.transform = .identity
             UIView.animate(withDuration: 0.16, animations: {
                 reveal?.alpha = 0
             }, completion: { _ in
@@ -1329,7 +1368,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         // lockstep with zero gap and no negative excursion past the left edge.
         reveal?.fadeOutIconForSettle(triggered: triggered)
         let animator = UIViewPropertyAnimator(duration: triggered ? 0.40 : 0.30, dampingRatio: 0.95) {
-            cell.contentView.transform = .identity
+            translated.transform = .identity
             reveal?.settleToRest()
         }
         animator.isUserInteractionEnabled = true
@@ -1537,12 +1576,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     fileprivate var visibleNavigation: NavigationController? {
-        guard self.isVisible, let navigation = self.navigationController as? NavigationController else { return nil }
+        guard let navigation = self.navigationController as? NavigationController else { return nil }
         let active = self.activeRootController
-        if active === self || (active as? TabBarController)?.currentController === self {
-            return navigation
-        }
-        return nil
+        // The Now Playing sheet is pushed modally above the list: the list leaves
+        // the view hierarchy and stops reporting visible, but it still owns the
+        // navigation and must let an in-flight lookup start playback. Switching
+        // to another tab (or pushing an unrelated screen) still revokes this.
+        guard active === self || (active as? TabBarController)?.currentController === self else { return nil }
+        return navigation
     }
 
     func importServicePlaylist(_ link: GGMusicServiceLink, target: String?, title: String? = nil) {
@@ -1801,6 +1842,27 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         self.emptyCreateButton.configuration = emptyAction
         self.emptyCreateButton.accessibilityHint = GGStrings.Music.emptyLibrary
         self.emptyCreateButton.isHidden = !self.session.playlists.isEmpty
+        let style = GGMusicAppearance.current
+        let gradientColors: [CGColor]
+        let shadowColor: CGColor
+        switch style {
+        case .reverseFlash:
+            gradientColors = [UIColor(rgb: 0x965909).cgColor, UIColor(rgb: 0xe39a1c).cgColor]
+            shadowColor = UIColor(rgb: 0xf0af35).cgColor
+        case .flashGram:
+            gradientColors = [UIColor(rgb: 0xbb191d).cgColor, UIColor(rgb: 0xf36215).cgColor]
+            shadowColor = UIColor(rgb: 0xf97618).cgColor
+        default:
+            let darkAccent = style.accent(dark: true)
+            let lightAccent = style.accent(dark: false)
+            gradientColors = [lightAccent.cgColor, darkAccent.cgColor]
+            shadowColor = darkAccent.cgColor
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.emptyCreateGradient.colors = gradientColors
+        self.emptyCreateButton.layer.shadowColor = shadowColor
+        CATransaction.commit()
     }
 
     override func loadDisplayNode() {
@@ -2044,11 +2106,19 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 && UIApplication.shared.applicationState == .active
         }
         let action = self.session.libraryAction()
-        guard self.session.consume(action) else { return }
-        self.session.startDownloads([track], action: action) { [weak self] available in
+        if !self.session.isDownloading, self.session.consume(action) {
+            self.session.startDownloads([track], action: action) { [weak self] available in
+                guard let self, mayPlay() else { return }
+                if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
+                else { self.offerSimilarRecordings(for: track) }
+            }
+            return
+        }
+        // A running batch download or a stale library snapshot must not swallow
+        // the tap: resolve and play this recording directly instead.
+        self.session.playRecording(track, mayStart: mayPlay) { [weak self] started in
             guard let self, mayPlay() else { return }
-            if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
-            else { self.offerSimilarRecordings(for: track) }
+            if !started { self.offerSimilarRecordings(for: track) }
         }
     }
 

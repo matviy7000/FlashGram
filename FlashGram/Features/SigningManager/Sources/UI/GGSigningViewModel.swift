@@ -75,6 +75,44 @@ final class GGSigningViewModel: ObservableObject {
         guard let current = self.currentApplication else { return self.applications }
         return self.applications.filter { $0.originalFilename != GGSigningSelfApplication.archiveName || !current.matches($0) }
     }
+    var currentApplicationExpiry: Date? {
+        guard let current = self.currentApplication else { return nil }
+        let matchedRevisionExpiry = self.applications
+            .first(where: { $0.originalFilename == GGSigningSelfApplication.archiveName && current.matches($0) })
+            .flatMap { self.revisions[$0.id]?.expiresAt }
+        switch (current.expiresAt, matchedRevisionExpiry) {
+        case let (lhs?, rhs?): return max(lhs, rhs)
+        case let (lhs?, nil): return lhs
+        case let (nil, rhs?): return rhs
+        case (nil, nil): return nil
+        }
+    }
+    var currentApplicationIcon: UIImage? {
+        guard let current = self.currentApplication else { return nil }
+        if let matched = self.applications.first(where: { $0.originalFilename == GGSigningSelfApplication.archiveName && current.matches($0) }),
+           let storedIcon = self.icons[matched.id] {
+            return storedIcon
+        }
+        let bundle = Bundle(url: current.bundleURL) ?? .main
+        if let icons = bundle.infoDictionary?["CFBundleIcons"] as? [String: Any] {
+            if let alternate = UIApplication.shared.alternateIconName,
+               let alternateIcons = icons["CFBundleAlternateIcons"] as? [String: Any],
+               let alternateEntry = alternateIcons[alternate] as? [String: Any],
+               let files = alternateEntry["CFBundleIconFiles"] as? [String],
+               let name = files.last,
+               let image = UIImage(named: name, in: bundle, compatibleWith: nil) {
+                return image
+            }
+            if let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+               let files = primary["CFBundleIconFiles"] as? [String],
+               let name = files.last,
+               let image = UIImage(named: name, in: bundle, compatibleWith: nil) {
+                return image
+            }
+        }
+        return UIImage(named: "AppIcon60x60", in: bundle, compatibleWith: nil)
+            ?? UIImage(named: GGFlashState.shared.variant.emblemImageName)
+    }
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
         return self.applications.compactMap { application in
@@ -331,8 +369,9 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func signLocally(id: UUID, deviceUDID: String, revokeCertificateID: String? = nil) {
-        guard self.applications.contains(where: { $0.id == id }) else { return }
-        self.signLocally([(id, self.revisions[id]?.expiresAt)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
+        guard let application = self.applications.first(where: { $0.id == id }) else { return }
+        let expiry = self.revisions[id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
+        self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: false)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
     }
 
     func refreshCurrentApplication(install: Bool, deviceUDID: String, revokeCertificateID: String? = nil) {
@@ -511,12 +550,36 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func renewExpiringSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
-        self.signLocally(self.expiringApplications.map { ($0.id, $0.expiry) }, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
+        let requests = self.expiringApplications.map { LocalSigningRequest(id: $0.id, expiry: $0.expiry, preserveInstalledIdentity: false) }
+        self.signLocally(requests, includeCurrent: false, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
     }
 
-    private func signLocally(_ requests: [(id: UUID, expiry: Date?)], deviceUDID: String, batch: Bool, revokeCertificateID: String? = nil) {
+    func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
+        let requests = self.listedApplications.map { application -> LocalSigningRequest in
+            let expiry = self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
+            return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: false)
+        }
+        if requests.isEmpty, self.currentApplication != nil {
+            let trimmed = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
+            let canInstall = GGSigningOnDeviceInstaller.isAvailable
+                && self.pairingDeviceID?.caseInsensitiveCompare(trimmed) == .orderedSame
+            self.refreshCurrentApplication(install: canInstall, deviceUDID: trimmed, revokeCertificateID: revokeCertificateID)
+            return
+        }
+        self.signLocally(requests, includeCurrent: self.currentApplication != nil, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
+    }
+
+    private struct LocalSigningRequest: Sendable {
+        let id: UUID
+        let expiry: Date?
+        let preserveInstalledIdentity: Bool
+    }
+
+    private func signLocally(_ requests: [LocalSigningRequest], includeCurrent: Bool = false, deviceUDID: String, batch: Bool, revokeCertificateID: String? = nil) {
         let device = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard self.canChooseFile, !requests.isEmpty else { return }
+        let current = includeCurrent ? self.currentApplication : nil
+        let currentExpiry = includeCurrent ? self.currentApplicationExpiry : nil
+        guard self.canChooseFile, !requests.isEmpty || current != nil else { return }
         guard Self.validDeviceIdentifier(device) else {
             self.errorMessage = GGStrings.SigningManager.localSigningDeviceRequired
             return
@@ -526,17 +589,27 @@ final class GGSigningViewModel: ObservableObject {
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
-                    self?.signLocally(requests, deviceUDID: device, batch: batch, revokeCertificateID: chosenID)
+                    self?.signLocally(requests, includeCurrent: includeCurrent, deviceUDID: device, batch: batch, revokeCertificateID: chosenID)
                 }
             },
             perform: { [weak self] cancellation in
                 guard let self else { throw GGSigningError.cancelled }
-                let prep = try await self.runOnWorker { storage -> (root: URL, targets: [GGSigningProvisioningBundleTarget], minimumExpiry: Date?) in
+                let prep = try await self.runOnWorker { storage -> (root: URL, resolvedRequests: [LocalSigningRequest], importedCurrent: GGSigningApplication?, targets: [GGSigningProvisioningBundleTarget], minimumExpiry: Date?) in
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
+                    var resolvedRequests = requests
+                    var importedCurrent: GGSigningApplication?
+                    if let current {
+                        let imported = try concrete.importInstalledApplication(current, cancellation: cancellation, progress: { _ in })
+                        importedCurrent = imported
+                        let exp = currentExpiry ?? imported.mainBundle?.profile?.expirationDate ?? current.expiresAt
+                        if !resolvedRequests.contains(where: { $0.id == imported.id }) {
+                            resolvedRequests.insert(LocalSigningRequest(id: imported.id, expiry: exp, preserveInstalledIdentity: true), at: 0)
+                        }
+                    }
                     var mergedTargets: [GGSigningProvisioningBundleTarget] = []
                     var seenBundleIDs = Set<String>()
                     var latestExpiry: Date?
-                    for request in requests {
+                    for request in resolvedRequests {
                         if let exp = request.expiry {
                             latestExpiry = latestExpiry.map { max($0, exp) } ?? exp
                         }
@@ -546,7 +619,7 @@ final class GGSigningViewModel: ObservableObject {
                             }
                         }
                     }
-                    return (concrete.root, mergedTargets, latestExpiry)
+                    return (concrete.root, resolvedRequests, importedCurrent, mergedTargets, latestExpiry)
                 }
 
                 try await self.maybeProvision(
@@ -563,21 +636,24 @@ final class GGSigningViewModel: ObservableObject {
                 self.operation = .signing
                 let baseProgress = max(self.progress, 0.25)
                 self.progress = baseProgress
-                return try await self.runOnWorker { storage -> ([UUID: GGSigningLocalRevision], Int, Error?, Bool) in
+                let resolvedRequests = prep.resolvedRequests
+                let importedCurrent = prep.importedCurrent
+                return try await self.runOnWorker { storage -> (GGSigningApplication?, [UUID: GGSigningLocalRevision], Int, Error?, Bool) in
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
                     var completed: [UUID: GGSigningLocalRevision] = [:]
                     var failures = 0
                     var firstError: Error?
-                    for (index, request) in requests.enumerated() {
+                    for (index, request) in resolvedRequests.enumerated() {
                         guard (try? cancellation.check()) != nil else { break }
                         do {
                             completed[request.id] = try concrete.signLocally(
                                 id: request.id,
                                 deviceUDID: device,
                                 laterThan: request.expiry,
+                                preservingInstalledIdentity: request.preserveInstalledIdentity,
                                 cancellation: cancellation
                             ) { fraction in
-                                let stepProgress = (Double(index) + fraction) / Double(requests.count)
+                                let stepProgress = (Double(index) + fraction) / Double(max(1, resolvedRequests.count))
                                 DispatchQueue.main.async {
                                     guard self.cancellation === cancellation else { return }
                                     self.progress = max(self.progress, baseProgress + stepProgress * (1.0 - baseProgress))
@@ -590,11 +666,14 @@ final class GGSigningViewModel: ObservableObject {
                         }
                     }
                     if completed.isEmpty, let firstError { throw firstError }
-                    return (completed, failures, firstError, (try? cancellation.check()) == nil)
+                    return (importedCurrent, completed, failures, firstError, (try? cancellation.check()) == nil)
                 }
             },
             completed: { result in
-                let (completed, failures, firstError, cancelled) = result
+                let (importedCurrent, completed, failures, firstError, cancelled) = result
+                if let importedCurrent {
+                    self.remember(importedCurrent)
+                }
                 self.revisions.merge(completed) { _, revision in revision }
                 guard !cancelled else { return }
                 if batch {
