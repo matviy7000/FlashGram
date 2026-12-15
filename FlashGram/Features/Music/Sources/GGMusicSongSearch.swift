@@ -191,11 +191,15 @@ enum GGMusicSongSearch {
     /// song query, and for some songs it is the only row that carries the
     /// official upload. An album, playlist or artist card opens a browse page
     /// instead of a video, so only cards naming a video are read as tracks.
+    /// A card that names a music video is skipped: the video has its own intro
+    /// and outro, so its length differs from the song the service row knows.
     private static func musicCard(_ card: [String: Any]) -> GGMusicTrack? {
         let watch = (card["onTap"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
         let details = Self.label(card["subtitle"]) ?? ""
         let parts = details.components(separatedBy: " • ")
         guard let kind = parts.first, kind == "Song" || kind == "Video" else { return nil }
+        let music = ((watch?["watchEndpointMusicSupportedConfigs"] as? [String: Any])?["watchEndpointMusicConfig"] as? [String: Any])?["musicVideoType"] as? String
+        guard music != "MUSIC_VIDEO_TYPE_OMV" else { return nil }
         // The subtitle is "Song • Artist • 1:30"; an artist run can join several
         // credits with " & ", which the recording keys split the same way.
         let performer = parts.dropFirst().first { !$0.isEmpty && Self.duration($0) == nil } ?? ""

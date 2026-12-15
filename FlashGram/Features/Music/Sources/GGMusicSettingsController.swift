@@ -209,8 +209,14 @@ private final class GGMusicStylePreview: UIView {
         self.accent = accent
         self.waveform = waveform
         super.init(frame: .zero)
-        self.backgroundColor = UIColor(white: 0.06, alpha: 1)
+        // The strip is a miniature player. On a nearly black card its black
+        // background had no visible boundary, so it is plated in its style's
+        // accent: every preview reads as one player, tinted like its style.
+        self.backgroundColor = UIColor(white: 0.05, alpha: 1).mixedWith(accent, alpha: 0.16)
         self.layer.cornerRadius = 5
+        self.layer.cornerCurve = .continuous
+        self.layer.borderWidth = 1
+        self.layer.borderColor = accent.withAlphaComponent(0.42).cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -484,7 +484,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.panel.addSubview(self.playbackTools)
         self.seek.isHidden = !self.isFullPlayer
         self.rhythm.isHidden = !self.isFullPlayer
-        self.buttons[0].isHidden = !self.isFullPlayer
+        self.buttons[0].isHidden = false
         self.panel.addSubview(self.controls)
         self.refresh()
     }
@@ -963,6 +963,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.playerTitle.frame = CGRect(x: 60, y: 8, width: titleWidth, height: 22)
         self.playerArtist.frame = CGRect(x: 60, y: 31, width: titleWidth, height: 17)
         self.miniArtwork.frame = CGRect(x: 12, y: 9, width: 41, height: 41)
+        // The mini player keeps the previous button too, beside play and next.
         self.openPlayerButton.frame = CGRect(x: 0, y: 0, width: max(0, panelWidth - 96), height: panelHeight)
         self.controls.frame = CGRect(x: max(0, panelWidth - 92), y: 6, width: 88, height: 46)
     }

@@ -225,6 +225,33 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertNotNil(service.recordingMatch(song))
     }
 
+    func testYouTubeSearchSkipsTheOfficialVideoCard() throws {
+        // "Dai Dai" search: the Top Result is the official music video (4:01).
+        // The song itself ("Dai Dai • Song • Shakira & Burna Boy", 3:43) is a
+        // separate row; adopting the video's length made the saved track run
+        // minutes longer than the recording on Spotify.
+        let video: [String: Any] = ["musicCardShelfRenderer": [
+            "title": ["runs": [["text": "Dai Dai"]]],
+            "subtitle": ["runs": [["text": "Video"], ["text": " • "], ["text": "Shakira & Burna Boy"],
+                                  ["text": " • "], ["text": "1.5B views"], ["text": " • "], ["text": "4:01"]]],
+            "onTap": ["watchEndpoint": ["videoId": "fcnDmrtj6Sk",
+                                        "watchEndpointMusicSupportedConfigs": ["watchEndpointMusicConfig": ["musicVideoType": "MUSIC_VIDEO_TYPE_OMV"]]]],
+        ]]
+        let song: [String: Any] = ["musicResponsiveListItemRenderer": [
+            "overlay": ["musicItemThumbnailOverlayRenderer": ["content": ["musicPlayButtonRenderer": [
+                "playNavigationEndpoint": ["watchEndpoint": ["videoId": "lFQdcPTTzSg"]],
+            ]]]],
+            "flexColumns": [
+                ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Dai Dai"]]]]],
+                ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Song • Shakira & Burna Boy"]]]]],
+                ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "1.9B plays"]]]]],
+            ],
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: ["contents": [video, song]])
+        let results = try XCTUnwrap(GGMusicSongSearch.musicResults(data))
+        XCTAssertEqual(results.map(\.sourceKey), ["https://music.youtube.com/watch?v=lFQdcPTTzSg"])
+    }
+
     func testYouTubePlayerResponseYieldsOnlyTheExactAACStream() throws {
         let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
                                    title: "Fíxture Song", performer: "Fixture Artist", duration: 200)
