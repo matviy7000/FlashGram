@@ -47,26 +47,100 @@ enum GGMusicYouTubeAudio {
 
     // MARK: - Lookup
 
+    /// The exact rendition is preferred, but a service row whose exact upload
+    /// is not on YouTube Music still plays: the closest row of the same song is
+    /// used only when no verified recording exists. The row itself is chosen by
+    /// title, artist and length, so an unrelated video is not picked.
     static func lookup(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
-        guard track.canFindFullAudio else { return .single(nil) }
+        guard track.canSearchFullAudio else { return .single(nil) }
         if let videoID = GGMusicSongSearch.videoID(of: track) {
-            return self.source(videoID: videoID, matching: track)
+            return self.source(videoID: videoID, matching: track, lenient: track.duration <= 0)
             |> timeout(9.0, queue: .mainQueue(), alternate: .single(nil))
             |> then(.single(nil))
             |> take(1)
         }
-        return self.verifiedVideo(track.title + " " + track.performer, matching: track)
-        |> mapToSignal { videoID -> Signal<GGMusicInternetAudio.Source?, NoError> in
-            if let videoID { return self.source(videoID: videoID, matching: track) }
-            return self.verifiedVideo(track.title, matching: track)
+        let verified: Signal<String?, NoError>
+        if track.duration > 0 {
+            verified = self.verifiedVideo(track.title + " " + track.performer, matching: track)
             |> mapToSignal { videoID in
-                guard let videoID else { return .single(nil) }
-                return self.source(videoID: videoID, matching: track)
+                guard let videoID else { return self.verifiedVideo(track.title, matching: track) }
+                return .single(videoID)
+            }
+        } else {
+            // A row without a length cannot be verified by length; the
+            // best-effort search below is the only way it can play.
+            verified = .single(nil)
+        }
+        return verified
+        |> mapToSignal { videoID -> Signal<GGMusicInternetAudio.Source?, NoError> in
+            if let videoID { return self.source(videoID: videoID, matching: track, lenient: false) }
+            return self.bestVideo(track.title + " " + track.performer, matching: track)
+            |> mapToSignal { videoID in
+                if let videoID { return self.source(videoID: videoID, matching: track, lenient: true) }
+                return self.bestVideo(track.title, matching: track)
+                |> mapToSignal { videoID in
+                    guard let videoID else { return .single(nil) }
+                    return self.source(videoID: videoID, matching: track, lenient: true)
+                }
             }
         }
-        |> timeout(13.0, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(40.0, queue: .mainQueue(), alternate: .single(nil))
         |> then(.single(nil))
         |> take(1)
+    }
+
+    /// The closest song row when the exact recording is missing. A remix, live
+    /// version or cover is a different recording, so the title has to name the
+    /// same song and the length, when both sides know it, has to be close.
+    private static func bestVideo(_ query: String, matching track: GGMusicTrack) -> Signal<String?, NoError> {
+        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        guard !query.isEmpty else { return .single(nil) }
+        return GGMusicSongSearch.search(query)
+        |> map { rows -> String? in
+            var seen = Set<String>()
+            var best: (videoID: String, score: Int, difference: Double)?
+            for row in rows ?? [] {
+                guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
+                      let candidate = self.candidateScore(reference: track, candidate: row) else { continue }
+                let score = candidate.title * 2 + candidate.artist
+                let difference = candidate.difference ?? .infinity
+                if let current = best {
+                    if score > current.score || (score == current.score && difference < current.difference) {
+                        best = (videoID, score, difference)
+                    }
+                } else {
+                    best = (videoID, score, difference)
+                }
+            }
+            return best?.videoID
+        }
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    private static func candidateScore(reference: GGMusicTrack, candidate: GGMusicTrack)
+        -> (title: Int, artist: Int, difference: Double?)? {
+        guard let referenceRecording = reference.recording, let candidateRecording = candidate.recording else { return nil }
+        let referenceCredits = self.credits(referenceRecording)
+        let candidateCredits = self.credits(candidateRecording)
+        guard !referenceCredits.title.isEmpty else { return nil }
+        let title: Int
+        if referenceCredits.title == candidateCredits.title {
+            title = 2
+        } else if candidateCredits.title.hasPrefix(referenceCredits.title + " ")
+            || candidateCredits.title.contains(" " + referenceCredits.title) {
+            title = 1
+        } else {
+            return nil
+        }
+        let artist = referenceCredits.artists.isDisjoint(with: candidateCredits.artists) ? 0 : 1
+        var difference: Double?
+        if reference.duration > 0, candidate.duration > 0 {
+            let delta = abs(Double(reference.duration - candidate.duration))
+            guard delta <= max(20, Double(reference.duration) * 0.25) else { return nil }
+            difference = delta
+        }
+        return (title, artist, difference)
     }
 
     /// The video whose YouTube Music row is the same recording as `track`.
@@ -120,8 +194,8 @@ enum GGMusicYouTubeAudio {
             }
             return (tokens.joined(separator: " "), [])
         }
-        let title = split(recording.title)
-        let performer = recording.performer.split(separator: " ").map(String.init)
+        let title = split(recording.title.lowercased())
+        let performer = recording.performer.lowercased().split(separator: " ").map(String.init)
         return (title.core, Set(performer + title.featured))
     }
 
@@ -135,7 +209,7 @@ enum GGMusicYouTubeAudio {
     /// Non-exact rows with the same artist or a related title, for the
     /// "exact recording not found" alert. They are never substituted silently.
     static func suggestions(_ track: GGMusicTrack) -> Signal<[GGMusicTrack], NoError> {
-        guard track.duration > 0, let reference = track.recording else { return .single([]) }
+        guard track.canSearchFullAudio, let reference = track.recording else { return .single([]) }
         return GGMusicSongSearch.rawMusicSearch(track.title + " " + track.performer)
         |> map { rows -> [GGMusicTrack] in
             var seen = Set<String>()
@@ -168,11 +242,12 @@ enum GGMusicYouTubeAudio {
         |> take(1)
     }
 
-    private static func source(videoID: String, matching track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+    private static func source(videoID: String, matching track: GGMusicTrack,
+                               lenient: Bool) -> Signal<GGMusicInternetAudio.Source?, NoError> {
         return self.player(videoID: videoID)
         |> map { details in
             guard let details else { return nil }
-            return self.source(details, videoID: videoID, matching: track)
+            return self.source(details, videoID: videoID, matching: track, lenient: lenient)
         }
     }
 
@@ -182,19 +257,22 @@ enum GGMusicYouTubeAudio {
     /// service row names and is rejected here.
     static func source(from data: Data, videoID: String, matching track: GGMusicTrack) -> GGMusicInternetAudio.Source? {
         guard let details = self.details(from: data) else { return nil }
-        return self.source(details, videoID: videoID, matching: track)
+        return self.source(details, videoID: videoID, matching: track, lenient: false)
     }
 
-    private static func source(_ details: Details, videoID: String, matching track: GGMusicTrack) -> GGMusicInternetAudio.Source? {
-        guard let format = self.bestFormat(in: details.formats),
-              let score = GGMusicRecordingMatch.score(reference: track, recording: track.recording,
-                                                      duration: Double(details.duration), isrc: nil) else { return nil }
+    private static func source(_ details: Details, videoID: String, matching track: GGMusicTrack,
+                               lenient: Bool) -> GGMusicInternetAudio.Source? {
+        guard let format = self.bestFormat(in: details.formats) else { return nil }
+        let score = GGMusicRecordingMatch.score(reference: track, recording: track.recording,
+                                                duration: Double(details.duration), isrc: nil)
+        guard lenient || track.duration <= 0 || score != nil else { return nil }
         let stream = Stream(videoID: videoID, itag: format.itag, length: format.contentLength,
                             fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
         return GGMusicInternetAudio.Source(url: format.url, fileExtension: format.fileExtension,
                                            filename: self.filename(track.title, extension: format.fileExtension),
                                            allowsURL: { self.allows($0, mediaID: format.mediaID) },
-                                           duration: details.duration, isrc: nil, match: score, stream: stream)
+                                           duration: details.duration, isrc: nil, match: score, lenient: lenient,
+                                           stream: stream)
     }
 
     private static func filename(_ title: String, extension fileExtension: String) -> String {
@@ -338,7 +416,8 @@ enum GGMusicYouTubeAudio {
                                                                         catalogTrack: track,
                                                                         expectedDuration: expectedDuration ?? source.duration,
                                                                         internetFilename: source.filename,
-                                                                        expectedISRC: source.isrc)
+                                                                        expectedISRC: source.isrc,
+                                                                        verifiesRecording: !source.lenient)
                     if lease.isActive {
                         subscriber.putNext(GGMusicInternetAudio.Prepared(track: imported, directory: directory))
                     }

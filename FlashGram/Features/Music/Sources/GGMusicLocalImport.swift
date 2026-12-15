@@ -9,9 +9,13 @@ enum GGMusicLocalImport {
         case noCatalogMatch
     }
 
+    /// `verifiesRecording` is false for a best-effort download: an upload of the
+    /// requested song that is a few seconds longer, or whose tags name the
+    /// uploading channel instead of the artist, still plays. The file must be
+    /// playable audio either way.
     static func prepare(_ url: URL, directory: URL, lease: GGMusicFileLease, catalogTrack: GGMusicTrack? = nil,
                         expectedDuration: Int? = nil, internetFilename: String? = nil,
-                        expectedISRC: String? = nil,
+                        expectedISRC: String? = nil, verifiesRecording: Bool = true,
                         matchCatalog: ((GGMusicTrack.Recording?, Double, String?) -> GGMusicTrack?)? = nil) async throws -> GGMusicTrack {
         guard url.isFileURL, lease.isActive else { throw Failure.invalidAudio }
         let accessed = url.startAccessingSecurityScopedResource()
@@ -30,16 +34,17 @@ enum GGMusicLocalImport {
         let (playable, protected) = try await asset.load(.isPlayable, .hasProtectedContent)
         guard playable, !protected, !audioTracks.isEmpty,
               videoTracks.isEmpty, duration.isFinite, duration > 0, duration <= 604_800 else { throw Failure.invalidAudio }
-        if let expectedDuration, abs(duration - Double(expectedDuration)) > GGMusicRecordingMatch.durationTolerance(Double(expectedDuration)) {
+        if verifiesRecording, let expectedDuration,
+           abs(duration - Double(expectedDuration)) > GGMusicRecordingMatch.durationTolerance(Double(expectedDuration)) {
             throw Failure.invalidAudio
         }
         let tags = (try? await asset.load(.metadata)) ?? []
         let identifier = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .id3MetadataInternationalStandardRecordingCode).first
         let isrc = GGMusicRecordingMatch.normalizeISRC(try? await identifier?.load(.stringValue))
-        if let advertised = expectedISRC ?? catalogTrack?.isrc, let isrc, advertised != isrc {
+        if verifiesRecording, let advertised = expectedISRC ?? catalogTrack?.isrc, let isrc, advertised != isrc {
             throw Failure.noCatalogMatch
         }
-        let verifyDownloadedTags = internetFilename != nil && expectedDuration != nil
+        let verifyDownloadedTags = verifiesRecording && internetFilename != nil && expectedDuration != nil
         let target: GGMusicTrack?
         if matchCatalog != nil || verifyDownloadedTags {
             let metadata = try await asset.load(.commonMetadata)
@@ -51,8 +56,10 @@ enum GGMusicLocalImport {
                 guard let matching = matchCatalog(recording, duration, isrc) else { throw Failure.noCatalogMatch }
                 target = matching
             } else {
-                if let catalogTrack, let recording, GGMusicRecordingMatch.score(reference: catalogTrack, recording: recording,
-                                                                                 duration: duration, isrc: isrc) == nil {
+                let advertisesRecording = (catalogTrack?.duration ?? 0) > 0 || catalogTrack?.isrc != nil
+                if let catalogTrack, advertisesRecording, let recording,
+                   GGMusicRecordingMatch.score(reference: catalogTrack, recording: recording,
+                                               duration: duration, isrc: isrc) == nil {
                     throw Failure.noCatalogMatch
                 }
                 target = catalogTrack

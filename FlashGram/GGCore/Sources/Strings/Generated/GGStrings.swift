@@ -9996,16 +9996,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.downloadAudioLink")
         }
 
-        /// Selected: {count}. Known size: {size}; the actual size may be larger. Download these Telegram tracks for offline listening?
-        public static func downloadConfirm(count: Swift.Int, size: Swift.String) -> Swift.String {
-            return GGLocalization.shared.format("music.downloadConfirm", [("count", Swift.String(count)), ("size", size)])
-        }
-
-        /// FlashGram will look for full recordings in Telegram and for downloads enabled by artists on Audius. Audius receives the song title and artist. Selected: {cou...
-        public static func downloadFullAudioConfirm(count: Swift.Int) -> Swift.String {
-            return GGLocalization.shared.format("music.downloadFullAudioConfirm", [("count", Swift.String(count))])
-        }
-
         /// Downloads: {done}/{total} · Failed: {failed}
         public static func downloadProgress(done: Swift.String, total: Swift.String, failed: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.downloadProgress", [("done", done), ("total", total), ("failed", failed)])
@@ -10044,11 +10034,6 @@ public enum GGStrings {
         /// Follow Flash theme
         public static var followFlashTheme: Swift.String {
             return GGLocalization.shared.string("music.followFlashTheme")
-        }
-
-        /// Nothing is selected by default. Select all shown or mark individual tracks. Import does not download audio.
-        public static var importInfo: Swift.String {
-            return GGLocalization.shared.string("music.importInfo")
         }
 
         /// Import selected ({count})
@@ -10091,11 +10076,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.lyrics")
         }
 
-        /// Find lyrics for this track? Its title and artist will be sent to LRCLIB.
-        public static var lyricsConsent: Swift.String {
-            return GGLocalization.shared.string("music.lyricsConsent")
-        }
-
         /// Lyrics unavailable
         public static var lyricsUnavailable: Swift.String {
             return GGLocalization.shared.string("music.lyricsUnavailable")
@@ -10111,7 +10091,7 @@ public enum GGStrings {
             return GGLocalization.shared.format("music.matchAudioFilesResult", [("matched", matched), ("skipped", skipped)])
         }
 
-        /// Could not load a full recording. You can attach an audio file or use a direct audio link.
+        /// Could not play this track.
         public static var networkAudioUnavailable: Swift.String {
             return GGLocalization.shared.string("music.networkAudioUnavailable")
         }
@@ -10149,11 +10129,6 @@ public enum GGStrings {
         /// Finding and saving recordings · {done}/{total}
         public static func offlineSourceSearch(done: Swift.String, total: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.offlineSourceSearch", [("done", done), ("total", total)])
-        }
-
-        /// A full recording could not be confirmed for {count} tracks. Open a track’s menu to attach an audio file or download from an audio link.
-        public static func offlineSourcesUnavailable(count: Swift.Int) -> Swift.String {
-            return GGLocalization.shared.format("music.offlineSourcesUnavailable", [("count", Swift.String(count))])
         }
 
         /// OK
@@ -10326,11 +10301,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.shuffle")
         }
 
-        /// The exact recording is unavailable. Choose a similar track:
-        public static var similarRecordings: Swift.String {
-            return GGLocalization.shared.string("music.similarRecordings")
-        }
-
         /// Sleep timer
         public static var sleepTimer: Swift.String {
             return GGLocalization.shared.string("music.sleepTimer")
@@ -10366,11 +10336,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.spotifyDownloadsUnavailable")
         }
 
-        /// Read the public Spotify playlist to show tracks you can select. Spotify receives your IP address and browser information. Import saves links and does not dow...
-        public static var spotifyImportConsent: Swift.String {
-            return GGLocalization.shared.string("music.spotifyImportConsent")
-        }
-
         /// Appearance style
         public static var styleHeading: Swift.String {
             return GGLocalization.shared.string("music.styleHeading")
@@ -10399,11 +10364,6 @@ public enum GGStrings {
         /// Up next
         public static var upNext: Swift.String {
             return GGLocalization.shared.string("music.upNext")
-        }
-
-        /// Read the public YouTube playlist to show tracks you can select. YouTube receives your IP address and browser information. Import saves track links.
-        public static var youtubeImportConsent: Swift.String {
-            return GGLocalization.shared.string("music.youtubeImportConsent")
         }
     }
 

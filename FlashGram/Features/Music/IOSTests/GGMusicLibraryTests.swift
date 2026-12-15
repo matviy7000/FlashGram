@@ -30,6 +30,10 @@ final class GGMusicLibraryTests: GGMusicTestCase {
                                    title: "Fíxture Song", performer: "FIXTURE ARTIST", duration: 61,
                                    artworkURL: "https://i.scdn.co/image/example")
             XCTAssertTrue(song.canFindFullAudio)
+            let withoutLength = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
+                                            title: "Fíxture Song", performer: "FIXTURE ARTIST", duration: 0)
+            XCTAssertTrue(withoutLength.canSearchFullAudio)
+            XCTAssertFalse(withoutLength.canFindFullAudio)
             let preview = try GGMusicFixtures.changed(source, ["duration": 30])
             let unknownLength = try GGMusicFixtures.changed(source, ["duration": 0])
             XCTAssertNil(song.withChannelAudio(preview))

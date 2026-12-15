@@ -46,18 +46,21 @@ private final class GGMusicScreenNode: ASDisplayNode {
 }
 
 /// The strip a row uncovers while it follows the finger to the right: the
-/// action the swipe performs, dimmed by how far the row has been pulled.
+/// action the swipe performs sits exposed behind the shifted row.
 private final class GGMusicPlayNextReveal: UIView {
+    /// Spotify's queue action is a solid green with a white glyph; the strip is
+    /// the only colour on the row, so the gesture reads at a glance.
+    static let color = UIColor(red: 0.11, green: 0.73, blue: 0.33, alpha: 1)
     private let icon = UIImageView()
 
     init(tint: UIColor) {
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.isAccessibilityElement = false
-        self.backgroundColor = tint.withAlphaComponent(0.16)
-        self.icon.image = UIImage(systemName: "text.line.first.and.arrowtriangle.forward",
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-        self.icon.tintColor = tint
+        self.backgroundColor = Self.color
+        self.icon.image = UIImage(systemName: "text.badge.plus",
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        self.icon.tintColor = .white
         self.icon.contentMode = .scaleAspectFit
         self.icon.isAccessibilityElement = false
         self.addSubview(self.icon)
@@ -68,15 +71,15 @@ private final class GGMusicPlayNextReveal: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        self.icon.frame = CGRect(x: 22, y: (self.bounds.height - 24) / 2, width: 24, height: 24)
+        self.icon.frame = CGRect(x: 22, y: (self.bounds.height - 26) / 2, width: 26, height: 26)
     }
 
     /// `progress` is 0 at rest and 1 once the row has travelled its full
     /// unstretched distance, so the icon grows into place as the row moves.
     func update(_ progress: CGFloat) {
         let progress = min(1, max(0, progress))
-        self.alpha = min(1, progress * 1.7)
-        let scale = 0.72 + 0.28 * progress
+        self.alpha = progress
+        let scale = 0.8 + 0.2 * progress
         self.icon.transform = CGAffineTransform(scaleX: scale, y: scale)
     }
 }
@@ -157,6 +160,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     var allowsPlayer: Bool { return true }
     fileprivate var playerArtwork: UIView? { return nil }
     fileprivate var isFullPlayer: Bool { return false }
+    /// The row a just-opened player shows before playback reports its own item.
+    fileprivate var fallbackTrack: GGMusicTrack? { return nil }
     fileprivate var usesLibraryLayout: Bool { return false }
     fileprivate var playbackPlaylistID: String? { return nil }
     fileprivate var showsSearchField: Bool { return !self.isFullPlayer }
@@ -512,11 +517,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     fileprivate var hasPlayerHeaderGlow: Bool { return false }
 
+    /// The row the screen shows: a just-opened player shows the tapped row at
+    /// once; once a different item starts, or the user moves through the queue,
+    /// the playback state wins.
+    fileprivate var displayedTrack: GGMusicTrack? {
+        let state = self.session.playerState
+        let queue = self.session.queueState
+        let stateTrack = (state?.item as? GGMusicPlaybackItem)?.track ?? (queue?.item as? GGMusicPlaybackItem)?.track
+        let fallbackTrack = self.fallbackTrack.flatMap { track -> GGMusicTrack? in
+            let requested = self.session.requestedTrack
+            return requested == nil || requested?.sourceKey == track.sourceKey ? track : nil
+        }
+        return fallbackTrack ?? stateTrack ?? self.session.requestedTrack
+    }
+
     private func updatePlayer() {
         guard self.allowsPlayer else { return }
         let state = self.session.playerState
         let queue = self.session.queueState
-        let track = (state?.item as? GGMusicPlaybackItem)?.track ?? (queue?.item as? GGMusicPlaybackItem)?.track ?? self.session.requestedTrack
+        let track = self.displayedTrack
         var text = track?.title ?? ""
         if queue?.loading == true { text = GGStrings.Music.loading + " · " + text }
         else if queue?.playedToEnd == true && queue?.item == nil { text = GGStrings.Music.unavailable + " · " + text }
@@ -683,7 +702,29 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     @objc private func openNowPlaying() {
         guard self.currentTrack != nil else { return }
-        (self.navigationController as? NavigationController)?.pushViewController(GGMusicNowPlayingController(session: self.session))
+        self.presentNowPlaying()
+    }
+
+    /// The player is a sheet over the list, not a pushed screen: the list stays
+    /// alive under it and is uncovered again as the sheet is pulled down.
+    func presentNowPlaying(_ track: GGMusicTrack? = nil) {
+        guard self.allowsPlayer, self.isVisible, let root = self.view.window?.rootViewController,
+              root.presentedViewController == nil, self.presentedViewController == nil else { return }
+        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        let player = GGMusicNowPlayingController(session: self.session, displayTrack: track)
+        // The sheet owns the whole screen; the screen's own header carries the
+        // controls, so the navigation bar would only add a second one.
+        player.displayNavigationBar = false
+        let navigation = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: data.theme))
+        navigation.setViewControllers([player], animated: false)
+        navigation.modalPresentationStyle = .pageSheet
+        if let sheet = navigation.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = false
+            sheet.preferredCornerRadius = 20
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
+        }
+        self.present(navigation, animated: true)
     }
 
     @objc private func chooseEqualizer() {
@@ -706,10 +747,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     func openLyrics(_ track: GGMusicTrack) {
-        self.confirm(title: GGStrings.Music.lyrics, text: GGStrings.Music.lyricsConsent) { [weak self] _ in
-            guard let self else { return }
-            (self.navigationController as? NavigationController)?.pushViewController(GGMusicLyricsController(session: self.session, track: track))
-        }
+        (self.navigationController as? NavigationController)?.pushViewController(GGMusicLyricsController(session: self.session, track: track))
     }
     @objc private func playerAction(_ button: UIButton) {
         switch button.tag {
@@ -1021,6 +1059,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                 // Nothing moves: the strip above the untouched row is the cue.
                 cell.addSubview(reveal)
             } else {
+                self.preparePlayNextRow(cell)
                 cell.insertSubview(reveal, belowSubview: cell.contentView)
             }
             self.revealedCell = cell
@@ -1079,11 +1118,31 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     private func clearPlayNextSwipe() {
         self.revealedCell?.contentView.transform = .identity
+        if let cell = self.revealedCell { self.resetPlayNextRow(cell) }
         self.revealView?.removeFromSuperview()
         self.revealedCell = nil
         self.revealView = nil
         self.revealFired = false
         self.swipedTrack = nil
+    }
+
+    /// The row becomes a card of its own while it is pulled aside, so its left
+    /// edge is rounded like the rest of the list's cards rather than staying a
+    /// full-width bar.
+    private func preparePlayNextRow(_ cell: UITableViewCell) {
+        let colors = self.session.context.sharedContext.currentPresentationData.with { $0.theme.list }
+        cell.contentView.backgroundColor = colors.itemBlocksBackgroundColor
+        cell.contentView.layer.cornerRadius = 12
+        cell.contentView.layer.cornerCurve = .continuous
+        cell.contentView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        cell.contentView.clipsToBounds = true
+    }
+
+    private func resetPlayNextRow(_ cell: UITableViewCell) {
+        cell.contentView.backgroundColor = .clear
+        cell.contentView.layer.cornerRadius = 0
+        cell.contentView.layer.maskedCorners = []
+        cell.contentView.clipsToBounds = false
     }
 
     private func settlePlayNextSwipe(cell: UITableViewCell?, reveal: GGMusicPlayNextReveal?, triggered: Bool) {
@@ -1111,6 +1170,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             reveal?.alpha = 0
         }, completion: { _ in
             reveal?.removeFromSuperview()
+            self.resetPlayNextRow(cell)
         })
     }
 
@@ -1233,21 +1293,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.native(alert)
     }
 
+    /// Downloading is the action the button names; it starts at once instead of
+    /// asking again in a dialog.
     func confirmDownload(_ tracks: [GGMusicTrack]) {
         let tracks = tracks.filter(self.isOfflineDownloadCandidate)
         guard !tracks.isEmpty else { return }
-        let text: String
-        if tracks.contains(where: \.hasServiceAudioMetadata) {
-            text = GGStrings.Music.downloadFullAudioConfirm(count: tracks.count)
-        } else {
-            let knownBytes = tracks.reduce(Int64(0)) { total, track in
-                let (sum, overflow) = total.addingReportingOverflow(max(0, track.file?.size ?? 0))
-                return overflow ? Int64.max : sum
-            }
-            let size = ByteCountFormatter.string(fromByteCount: knownBytes, countStyle: .file)
-            text = GGStrings.Music.downloadConfirm(count: tracks.count, size: size)
-        }
-        self.confirm(title: GGStrings.Music.downloadSelected, text: text) { [weak self] action in self?.session.startDownloads(tracks, action: action) }
+        let action = self.session.libraryAction()
+        guard self.session.consume(action) else { return }
+        self.session.startDownloads(tracks, action: action)
     }
 
     fileprivate func isOfflineDownloadCandidate(_ track: GGMusicTrack) -> Bool {
@@ -1276,6 +1329,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             UIApplication.shared.applicationState == .active && self?.visibleNavigation != nil
         }
         guard mayStart() else { return }
+        if !next { self.presentNowPlaying(track) }
         self.session.playRecording(track, next: next, mayStart: mayStart) { [weak self] started in
             guard mayStart() else { return }
             if started {
@@ -1286,39 +1340,40 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
     }
 
-    /// The exact recording is missing or could not be fetched. Offer what is
-    /// available instead, but only as an explicit choice: a live version, remix
-    /// or cover must never replace the track the service row names.
+    /// The exact recording could not be found or fetched. The lookup already
+    /// falls back to the closest upload of the same song; when even that is
+    /// missing, a short toast says so without stopping the list with a dialog.
     func offerSimilarRecordings(for track: GGMusicTrack) {
-        let mayPresent = { [weak self] in
-            guard let self else { return false }
-            return self.visibleNavigation != nil && UIApplication.shared.applicationState == .active
-        }
-        guard mayPresent() else { return }
-        self.variants.set((GGMusicYouTubeAudio.suggestions(track) |> deliverOnMainQueue).start(next: { [weak self] rows in
-            guard let self, mayPresent() else { return }
-            guard !rows.isEmpty else {
-                self.error(GGStrings.Music.networkAudioUnavailable)
-                return
-            }
-            let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
-            let options = rows.map { row -> GGMusicOption in
-                let title = row.performer.isEmpty
-                    ? "\(row.title) · \(Self.playerTime(Double(row.duration)))"
-                    : "\(row.performer) — \(row.title) · \(Self.playerTime(Double(row.duration)))"
-                return GGMusicOption(title: title, icon: "music.note") { [weak self] in
-                    guard let self else { return }
-                    let start = { [weak self] in
-                        UIApplication.shared.applicationState == .active && self?.visibleNavigation != nil
-                    }
-                    self.session.playRecording(row, mayStart: start) { [weak self] started in
-                        guard !started, mayPresent() else { return }
-                        self?.error(GGStrings.Music.networkAudioUnavailable)
-                    }
-                }
-            }
-            self.native(GGMusicOptionsController(title: GGStrings.Music.similarRecordings, options: options, dark: dark))
-        }))
+        self.toast(GGStrings.Music.networkAudioUnavailable)
+    }
+
+    /// A non-blocking message at the bottom of the screen.
+    func toast(_ message: String) {
+        guard self.isVisible, !message.isEmpty else { return }
+        let view = self.displayNode.view
+        self.playNextFeedback?.removeFromSuperview()
+        let label = UILabel()
+        label.text = message
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.textColor = .white
+        label.textAlignment = .center
+        label.numberOfLines = 3
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.78)
+        label.layer.cornerRadius = 16
+        label.layer.cornerCurve = .continuous
+        label.clipsToBounds = true
+        label.isUserInteractionEnabled = false
+        label.isAccessibilityElement = false
+        let width = max(0, min(view.bounds.width - 32, label.intrinsicContentSize.width + 32))
+        let height = max(36, min(96, label.sizeThatFits(CGSize(width: width - 24, height: .greatestFiniteMagnitude)).height + 16))
+        label.frame = CGRect(x: (view.bounds.width - width) / 2, y: view.bounds.height - height - 96, width: width, height: height)
+        label.autoresizingMask = [.flexibleTopMargin, .flexibleWidth]
+        view.addSubview(label)
+        self.playNextFeedback = label
+        UIAccessibility.post(notification: .announcement, argument: message)
+        UIView.animate(withDuration: 0.18, delay: 2.2, options: [.allowUserInteraction], animations: {
+            label.alpha = 0
+        }, completion: { _ in label.removeFromSuperview() })
     }
 
     private var visibleNavigation: NavigationController? {
@@ -1338,20 +1393,18 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         } else {
             return
         }
-        let consent = link.isSpotifyPlaylist ? GGStrings.Music.spotifyImportConsent : GGStrings.Music.youtubeImportConsent
+        // Opening the public list is the action the user chose; no consent
+        // sheet stands between the link and its tracks.
+        guard let navigation = self.visibleNavigation else { return }
         let libraryAction = self.session.libraryAction()
-        let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
-        let confirm = GGMusicOption(title: GGStrings.Music.addLink, icon: "link.badge.plus") { [weak self] in
-            guard let self, let navigation = self.visibleNavigation else { return }
-            guard self.session.consume(libraryAction), let continuation = self.session.continueAfterNavigation(libraryAction) else {
-                self.error(GGStrings.Music.unavailable)
-                return
-            }
-            navigation.pushViewController(GGMusicImportController(
-                session: self.session, source: source, target: target, libraryAction: continuation
-            ))
+        guard self.session.consume(libraryAction),
+              let continuation = self.session.continueAfterNavigation(libraryAction) else {
+            self.error(GGStrings.Music.unavailable)
+            return
         }
-        self.native(GGMusicOptionsController(title: GGStrings.Music.addLink, options: [confirm], dark: dark, content: .message(consent)))
+        navigation.pushViewController(GGMusicImportController(
+            session: self.session, source: source, target: target, libraryAction: continuation
+        ))
     }
 
     func findSongs(in playlistId: String? = nil) {
@@ -1370,9 +1423,6 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         if state.total > 0 {
             lines.append(GGStrings.Music.downloadProgress(done: String(state.finished), total: String(state.total), failed: String(state.failed)))
         }
-        if self.session.unavailableOfflineTracks > 0 {
-            lines.append(GGStrings.Music.offlineSourcesUnavailable(count: self.session.unavailableOfflineTracks))
-        }
         return lines.joined(separator: "\n")
     }
 
@@ -1383,11 +1433,19 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
     private let placeholder = UIImage(systemName: "music.note")
     private let artwork = UIImageView()
     private let artworkRequest = MetaDisposable()
-    private lazy var artworkDismiss = UIPanGestureRecognizer(target: self, action: #selector(self.dismissFromArtwork(_:)))
-    private var artworkItem: GGMusicPlaybackItem?
+    private let displayTrack: GGMusicTrack?
+    private var artworkKey: String?
     override var screenTitle: String { return GGStrings.Music.nowPlaying }
     fileprivate override var playerArtwork: UIView? { return self.artwork }
     fileprivate override var isFullPlayer: Bool { return true }
+    fileprivate override var fallbackTrack: GGMusicTrack? { return self.displayTrack }
+
+    init(session: GGMusicSession, displayTrack: GGMusicTrack? = nil) {
+        self.displayTrack = displayTrack
+        super.init(session: session)
+    }
+
+    required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadDisplayNode() {
         super.loadDisplayNode()
@@ -1404,40 +1462,7 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         toggle.require(toFail: skip)
         self.artwork.addGestureRecognizer(skip)
         self.artwork.addGestureRecognizer(toggle)
-        self.artworkDismiss.delegate = self
-        self.artworkDismiss.maximumNumberOfTouches = 1
-        self.artwork.addGestureRecognizer(self.artworkDismiss)
-        self.nowPlayingScroll.panGestureRecognizer.require(toFail: self.artworkDismiss)
         self.refresh()
-    }
-
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === self.artworkDismiss else {
-            return super.gestureRecognizerShouldBegin(gestureRecognizer)
-        }
-        let velocity = self.artworkDismiss.velocity(in: self.displayNode.view)
-        return velocity.y > abs(velocity.x) * 1.25
-            && self.nowPlayingScroll.contentOffset.y <= -self.nowPlayingScroll.adjustedContentInset.top + 1
-    }
-
-    @objc private func dismissFromArtwork(_ gesture: UIPanGestureRecognizer) {
-        let view = self.displayNode.view
-        let distance = max(0, gesture.translation(in: view).y)
-        switch gesture.state {
-        case .changed:
-            if !UIAccessibility.isReduceMotionEnabled {
-                self.artwork.transform = CGAffineTransform(translationX: 0, y: distance * 0.45)
-            }
-        case .ended, .cancelled, .failed:
-            if gesture.state == .ended, distance >= 60 || (distance >= 25 && gesture.velocity(in: view).y >= 360) {
-                self.navigationController?.popViewController(animated: true)
-            }
-            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.19) {
-                self.artwork.transform = .identity
-            }
-        default:
-            break
-        }
     }
 
     override func refresh() {
@@ -1447,13 +1472,23 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
     }
 
     fileprivate override func updatePlaybackArtwork() {
+        let track = self.displayedTrack
         let item = self.session.playerState?.item as? GGMusicPlaybackItem
-        guard self.artworkItem !== item else { return }
-        self.artworkItem = item
+        let key = track?.sourceKey
+        guard self.artworkKey != key else { return }
+        self.artworkKey = key
         self.displayArtwork(nil)
-        guard let item else { self.artworkRequest.set(nil); return }
-        self.artworkRequest.set((ggMusicCover(context: self.session.context, item: item) |> deliverOnMainQueue).start(next: { [weak self, weak item] image in
-            guard let self, let item, self.artworkItem === item else { return }
+        guard let track else { self.artworkRequest.set(nil); return }
+        // The tapped row can carry its own service artwork before playback has
+        // published an item; once the item exists its album art is preferred.
+        let request: Signal<UIImage?, NoError>
+        if let item, item.track.sourceKey == track.sourceKey {
+            request = ggMusicCover(context: self.session.context, item: item)
+        } else {
+            request = GGMusicArtwork.image(track: track, context: self.session.context)
+        }
+        self.artworkRequest.set((request |> deliverOnMainQueue).start(next: { [weak self] image in
+            guard let self, self.artworkKey == key else { return }
             self.displayArtwork(image)
         }))
     }
@@ -1838,6 +1873,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
     }
 
     private func playImported(_ track: GGMusicTrack, shuffled: Bool = false) {
+        self.session.preview(track)
         let id = self.playbackRequest
         let mayPlay = { [weak self] in
             guard let self else { return false }
@@ -1893,6 +1929,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 self.playbackRequest = UUID()
                 if track.externalURL != nil { self.playImported(track) }
                 else { self.session.play(track, in: self.id) }
+                self.presentNowPlaying(track)
             }
         case let .action(id, _, _):
             switch id {
@@ -1945,7 +1982,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             }
             self.session.startDownloads([track], action: action, mode: .direct(source)) { [weak self] available in
                 guard let self, available == nil, self.navigationController?.topViewController === self else { return }
-                self.error(GGStrings.Music.networkAudioUnavailable)
+                self.toast(GGStrings.Music.networkAudioUnavailable)
             }
         }
     }
@@ -2409,7 +2446,8 @@ final class GGMusicImportController: GGMusicScreen {
     fileprivate override func makeSections() -> [GGMusicSection] {
         let tracks = self.tracks.filter { self.matches($0.title + " " + $0.performer) }
         var info = GGStrings.Music.scanProgress(found: String(self.tracks.count), total: String(self.total))
-        info += "\n" + (self.scanning ? GGStrings.Music.loading : self.complete ? GGStrings.Music.importInfo : GGStrings.Music.scanIncomplete)
+        if self.scanning { info += "\n" + GGStrings.Music.loading }
+        else if !self.complete { info += "\n" + GGStrings.Music.scanIncomplete }
         var actions: [GGMusicRow] = [
             .action("all", GGStrings.Music.selectAll, !tracks.isEmpty),
             .action("none", GGStrings.Music.clearSelection, !self.selected.isEmpty),

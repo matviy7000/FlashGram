@@ -14,6 +14,10 @@ enum GGMusicInternetAudio {
         var duration: Int? = nil
         var isrc: String? = nil
         var match: GGMusicRecordingMatch? = nil
+        /// A best-effort rendition found by title when the exact recording is
+        /// not on YouTube Music. Its tags and length may differ from the service
+        /// row, so the import must not reject it for that.
+        var lenient: Bool = false
         /// Set when the bytes are a YouTube rendition that has to be fetched in
         /// ranges; `url` is then only the first of many signed URLs.
         var stream: GGMusicYouTubeAudio.Stream? = nil
@@ -183,7 +187,8 @@ enum GGMusicInternetAudio {
                     }
                     let imported = try? await GGMusicLocalImport.prepare(audioFile, directory: directory, lease: lease,
                                                                          catalogTrack: track, expectedDuration: expectedDuration ?? source.duration,
-                                                                         internetFilename: source.filename, expectedISRC: source.isrc)
+                                                                         internetFilename: source.filename, expectedISRC: source.isrc,
+                                                                         verifiesRecording: !source.lenient)
                     let prepared = imported.map { Prepared(track: $0, directory: directory) }
                     if lease.isActive { subscriber.putNext(prepared) }
                     subscriber.putCompletion()

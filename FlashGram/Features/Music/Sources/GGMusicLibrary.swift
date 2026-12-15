@@ -117,6 +117,10 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         return self.title != externalURL && !self.performer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// A Spotify import or a YouTube Music row can arrive without a length: the
+    /// page that produced it did not render one. The length is then resolved
+    /// together with the audio, so the missing number must not block the lookup.
+    var canSearchFullAudio: Bool { return self.hasServiceAudioMetadata }
     var canFindFullAudio: Bool { return self.hasServiceAudioMetadata && self.duration > 0 }
     var recording: Recording? { return Recording(title: self.title, performer: self.performer) }
 

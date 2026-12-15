@@ -160,6 +160,13 @@ final class GGMusicSession {
         self.startPlayback(track, tracks: saved.tracks, playlistId: id, shuffled: shuffled)
     }
 
+    /// Shows a row in the player before its recording has been found, so opening
+    /// the player on tap has a title and cover instead of the previous song.
+    func preview(_ track: GGMusicTrack) {
+        self.requestedTrack = track
+        self.changed()
+    }
+
     func playNext(_ track: GGMusicTrack, from playlistID: String?) -> Bool {
         let playlist = playlistID.flatMap { id in self.playlists.first { $0.id == id } }
         let queue = self.activeQueue
@@ -290,6 +297,8 @@ final class GGMusicSession {
         }
         let request = MetaDisposable()
         self.serviceLookup.set(request)
+        // The player shows the row the user chose while the recording is being found.
+        self.requestedTrack = track
         self.changed(rows: true)
         guard self.serviceLookupId == id else { return }
         request.set((lookup |> then(.single(nil)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self, weak queue] result in
@@ -460,10 +469,11 @@ final class GGMusicSession {
     }
 
     private func matchRecording(_ track: GGMusicTrack, channelTracks: [GGMusicTrack], directory: URL) -> Signal<OfflineAudio?, NoError> {
-        guard track.canFindFullAudio else { return .single(nil) }
+        guard track.canSearchFullAudio else { return .single(nil) }
         func download(_ source: GGMusicInternetAudio.Source?) -> Signal<OfflineAudio?, NoError> {
             guard let source else { return .single(nil) }
-            return GGMusicInternetAudio.download(source, for: track, directory: directory, expectedDuration: track.duration)
+            return GGMusicInternetAudio.download(source, for: track, directory: directory,
+                                                 expectedDuration: track.duration > 0 ? track.duration : nil)
             |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         }
         func choose(_ channel: ChannelRecording?, _ internet: GGMusicInternetAudio.Source?) -> Signal<OfflineAudio?, NoError> {
