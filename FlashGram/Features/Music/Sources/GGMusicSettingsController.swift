@@ -2,6 +2,7 @@ import UIKit
 import AsyncDisplayKit
 import Display
 import GGCore
+import GGAppearanceSettings
 import TelegramPresentationData
 import AccountContext
 
