@@ -54,7 +54,9 @@ enum GGMusicYouTubeAudio {
     static func lookup(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
         guard track.canSearchFullAudio else { return .single(nil) }
         if let videoID = GGMusicSongSearch.videoID(of: track) {
-            return self.source(videoID: videoID, matching: track, lenient: track.duration <= 0)
+            // The row already names the exact video, so its length must not
+            // veto playback when the service reported a different one.
+            return self.source(videoID: videoID, matching: track, lenient: true)
             |> timeout(9.0, queue: .mainQueue(), alternate: .single(nil))
             |> then(.single(nil))
             |> take(1)
