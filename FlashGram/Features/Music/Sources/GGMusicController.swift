@@ -1485,7 +1485,7 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         if let item, item.track.sourceKey == track.sourceKey {
             request = ggMusicCover(context: self.session.context, item: item)
         } else {
-            request = GGMusicArtwork.image(track: track, context: self.session.context)
+            request = GGMusicArtwork.image(track, context: self.session.context)
         }
         self.artworkRequest.set((request |> deliverOnMainQueue).start(next: { [weak self] image in
             guard let self, self.artworkKey == key else { return }
