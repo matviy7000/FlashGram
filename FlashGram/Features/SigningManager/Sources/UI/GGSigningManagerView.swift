@@ -8,6 +8,7 @@ import UIKit
 struct GGSigningManagerView: View {
     @ObservedObject var model: GGSigningViewModel
     @ObservedObject var materials = GGSigningMaterialsViewModel.shared
+    @ObservedObject var accountModel = GGSigningAccountViewModel.shared
     @ObservedObject var reminders = GGSigningExpiryReminders.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -39,7 +40,7 @@ struct GGSigningManagerView: View {
                                 ProgressView()
                                 Text(GGSigningUI.operationText(operation)).font(.subheadline)
                             }
-                            if operation == .importing || operation == .signing {
+                            if operation == .importing || operation == .provisioning || operation == .signing {
                                 ProgressView(value: model.progress)
                                 Button(GGStrings.SigningManager.cancel) { model.cancel() }
                             } else if operation == .exporting || operation == .installing {
@@ -78,8 +79,17 @@ struct GGSigningManagerView: View {
                     }
                 }
                 Section(footer: Text(GGStrings.SigningManager.localSigningNotice)) {
-                    Link(destination: URL(string: "https://developer.apple.com/account/")!) {
-                        Label(GGStrings.SigningManager.appleSignIn, systemImage: "person.crop.circle")
+                    NavigationLink {
+                        GGSigningAccountView(accountModel: accountModel)
+                    } label: {
+                        HStack {
+                            Label(GGStrings.SigningManager.appleAccountTitle, systemImage: "person.badge.key.fill")
+                            Spacer()
+                            Text(accountModel.account?.username ?? GGStrings.SigningManager.appleSignInButton)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     NavigationLink {
                         GGSigningMaterialsView(model: materials)
@@ -139,9 +149,16 @@ struct GGSigningManagerView: View {
         .navigationViewStyle(.stack)
         .modifier(GGSigningImportPresenter(presentation: $fileImport))
         .sheet(isPresented: $showRenewalDevice) {
-            GGSigningDeviceForm(title: GGStrings.SigningManager.resignApplications, deviceUDID: model.pairingDeviceID) { device in
+            GGSigningDeviceForm(title: GGStrings.SigningManager.resignApplications,
+                                deviceUDID: accountModel.suggestedDeviceUDID(pairingUDID: model.pairingDeviceID),
+                                registeredDevices: accountModel.devices) { device in
                 self.showRenewalDevice = false
                 model.renewExpiringSignatures(deviceUDID: device)
+            }
+        }
+        .sheet(item: $model.certificateRevocationPrompt) { prompt in
+            GGSigningCertificateRevocationSheet(prompt: prompt) {
+                model.certificateRevocationPrompt = nil
             }
         }
         .sheet(isPresented: Binding(get: { model.selectedIPA != nil }, set: { if !$0 { model.discardPending() } })) {
@@ -156,23 +173,25 @@ struct GGSigningManagerView: View {
                 .interactiveDismissDisabled(true)
         }
         .alert(model.errorMessage == nil ? GGStrings.SigningManager.title : GGStrings.SigningManager.errorTitle,
-               isPresented: Binding(get: { (model.errorMessage != nil || model.successMessage != nil) && model.selectedIPA == nil && model.export == nil },
+               isPresented: Binding(get: { (model.errorMessage != nil || model.successMessage != nil) && model.selectedIPA == nil && model.export == nil && model.certificateRevocationPrompt == nil },
                                     set: { if !$0 { model.errorMessage = nil; model.successMessage = nil } })) {
             Button(GGStrings.SigningManager.ok, role: .cancel) { model.errorMessage = nil; model.successMessage = nil }
         } message: {
             Text(model.errorMessage ?? model.successMessage ?? "")
         }
-        .onAppear { model.load(); model.updatePairingStatus(); materials.load(); reminders.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: GGSigningAutomaticRenewal.didRenew)) { _ in model.load() }
+        .onAppear { model.load(); model.updatePairingStatus(); materials.load(); accountModel.load(); reminders.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: GGSigningAutomaticRenewal.didRenew)) { _ in model.load(); materials.load() }
         .onChange(of: scenePhase) { phase in
             // No claim of unattended signing or continuous iOS background execution.
             if phase == .background {
                 model.cancel()
                 materials.close()
+                accountModel.cancelOperation()
             } else if phase == .active {
                 model.load()
                 model.updatePairingStatus()
                 materials.load()
+                accountModel.load()
                 reminders.refresh()
             }
         }
@@ -205,6 +224,7 @@ struct GGSigningManagerView: View {
 @MainActor
 private struct GGSigningSelfApplicationView: View {
     @ObservedObject var model: GGSigningViewModel
+    @ObservedObject var accountModel = GGSigningAccountViewModel.shared
     let current: GGSigningSelfApplication
     @State private var showDeviceForm = false
     @State private var confirmInstallation = false
@@ -217,10 +237,10 @@ private struct GGSigningSelfApplicationView: View {
                 GGSigningField(title: GGStrings.SigningManager.signatureExpiry,
                                value: current.expiresAt?.formatted(date: .abbreviated, time: .shortened) ?? GGStrings.SigningManager.unknown)
             }
-            if let operation = model.operation, operation == .signing || operation == .exporting {
+            if let operation = model.operation, operation == .provisioning || operation == .signing || operation == .exporting {
                 Section {
                     Text(GGSigningUI.operationText(operation))
-                    if operation == .signing { ProgressView(value: model.progress) }
+                    if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
                     Button(GGStrings.SigningManager.cancel) { model.cancel() }
                 }
             }
@@ -240,6 +260,18 @@ private struct GGSigningSelfApplicationView: View {
                     Label(GGStrings.SigningManager.exportOriginal, systemImage: "doc.badge.arrow.up")
                 }.disabled(!model.canChooseFile)
                 NavigationLink {
+                    GGSigningAccountView(accountModel: accountModel)
+                } label: {
+                    HStack {
+                        Label(GGStrings.SigningManager.appleAccountTitle, systemImage: "person.badge.key.fill")
+                        Spacer()
+                        Text(accountModel.account?.username ?? GGStrings.SigningManager.appleSignInButton)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                NavigationLink {
                     GGSigningMaterialsView(model: .shared)
                 } label: {
                     Label(GGStrings.SigningManager.developerProfile, systemImage: "person.crop.circle.badge.checkmark")
@@ -250,7 +282,9 @@ private struct GGSigningSelfApplicationView: View {
         .navigationTitle(GGStrings.SigningManager.currentApplication)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showDeviceForm) {
-            GGSigningDeviceForm(title: GGStrings.SigningManager.currentApplicationExport, deviceUDID: model.pairingDeviceID) { device in
+            GGSigningDeviceForm(title: GGStrings.SigningManager.currentApplicationExport,
+                                deviceUDID: accountModel.suggestedDeviceUDID(pairingUDID: model.pairingDeviceID),
+                                registeredDevices: accountModel.devices) { device in
                 showDeviceForm = false
                 model.refreshCurrentApplication(install: false, deviceUDID: device)
             }
@@ -363,6 +397,7 @@ private struct GGSigningImportReview: View {
 @MainActor
 private struct GGSigningApplicationView: View {
     @ObservedObject var model: GGSigningViewModel
+    @ObservedObject var accountModel = GGSigningAccountViewModel.shared
     let id: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemoval = false
@@ -377,10 +412,10 @@ private struct GGSigningApplicationView: View {
             if let application {
                 let revision = model.revisions[id]
                 let canUseRevision = (revision?.expiresAt ?? .distantPast) > Date()
-                if let operation = model.operation, operation == .signing || operation == .installing {
+                if let operation = model.operation, operation == .provisioning || operation == .signing || operation == .installing {
                     Section {
                         Text(GGSigningUI.operationText(operation))
-                        if operation == .signing { ProgressView(value: model.progress) }
+                        if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
                         Button(GGStrings.SigningManager.cancel) { model.cancel() }
                     }
                 }
@@ -468,7 +503,9 @@ private struct GGSigningApplicationView: View {
         }
         .sheet(isPresented: $showDeviceForm) {
             let title = model.revisions[id] == nil ? GGStrings.SigningManager.localSigningAction : GGStrings.SigningManager.refreshSingleApp
-            GGSigningDeviceForm(title: title, deviceUDID: model.pairingDeviceID) { device in
+            GGSigningDeviceForm(title: title,
+                                deviceUDID: accountModel.suggestedDeviceUDID(pairingUDID: model.pairingDeviceID),
+                                registeredDevices: accountModel.devices) { device in
                 self.showDeviceForm = false
                 model.signLocally(id: id, deviceUDID: device)
             }
@@ -510,12 +547,14 @@ private struct GGSigningHistoryView: View {
 @MainActor
 private struct GGSigningDeviceForm: View {
     let title: String
+    let registeredDevices: [GGSigningAppleDevice]
     let submit: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var deviceUDID: String
 
-    init(title: String, deviceUDID: String?, submit: @escaping (String) -> Void) {
+    init(title: String, deviceUDID: String?, registeredDevices: [GGSigningAppleDevice] = [], submit: @escaping (String) -> Void) {
         self.title = title
+        self.registeredDevices = registeredDevices
         self.submit = submit
         self._deviceUDID = State(initialValue: deviceUDID ?? "")
     }
@@ -527,6 +566,26 @@ private struct GGSigningDeviceForm: View {
                     TextField("UDID", text: $deviceUDID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                }
+                if !registeredDevices.isEmpty {
+                    Section(header: Text(GGStrings.SigningManager.registeredDevices)) {
+                        ForEach(registeredDevices) { device in
+                            Button {
+                                deviceUDID = device.udid
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(device.name).foregroundColor(.primary)
+                                        Text(device.udid).font(.caption.monospaced()).foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    if deviceUDID.caseInsensitiveCompare(device.udid) == .orderedSame {
+                                        Image(systemName: "checkmark").foregroundColor(.accentColor)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Section {
                     Button(self.title) { self.submit(self.deviceUDID) }
@@ -541,6 +600,73 @@ private struct GGSigningDeviceForm: View {
                 }
             }
         }.navigationViewStyle(.stack)
+    }
+}
+
+@MainActor
+private struct GGSigningCertificateRevocationSheet: View {
+    let prompt: GGSigningViewModel.CertificateRevocationPrompt
+    let onCancel: () -> Void
+    @State private var selectedID: String
+
+    init(prompt: GGSigningViewModel.CertificateRevocationPrompt, onCancel: @escaping () -> Void) {
+        self.prompt = prompt
+        self.onCancel = onCancel
+        self._selectedID = State(initialValue: prompt.certificates.first?.id ?? "")
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section(footer: Text(GGStrings.SigningManager.certificateRevokeNotice)) {
+                    Text(GGStrings.SigningManager.certificateLimitError)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                Section(header: Text(GGStrings.SigningManager.certificates)) {
+                    ForEach(prompt.certificates) { cert in
+                        let certTitle = cert.machineName.map { "\(cert.name) — \($0)" } ?? cert.name
+                        Button {
+                            selectedID = cert.id
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(certTitle)
+                                        .foregroundColor(.primary)
+                                    if let exp = cert.expirationDate {
+                                        Text(exp.formatted(date: .abbreviated, time: .omitted))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if selectedID == cert.id {
+                                    Image(systemName: "checkmark.circle.fill").foregroundColor(.accentColor)
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button(GGStrings.SigningManager.revokeAndContinue, role: .destructive) {
+                        let chosen = selectedID
+                        let retry = prompt.retry
+                        onCancel()
+                        retry(chosen)
+                    }
+                    .disabled(selectedID.isEmpty)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(GGStrings.SigningManager.certificateManager)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(GGStrings.SigningManager.cancel) { onCancel() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 }
 
@@ -594,9 +720,26 @@ private struct GGSigningBundleView: View {
 private struct GGSigningSettingsView: View {
     @ObservedObject var reminders = GGSigningExpiryReminders.shared
     @ObservedObject var renewal = GGSigningAutomaticRenewal.shared
+    @ObservedObject var accountModel = GGSigningAccountViewModel.shared
 
     var body: some View {
         List {
+            Section(header: Text(GGStrings.SigningManager.accountSectionTitle)) {
+                NavigationLink {
+                    GGSigningAccountView(accountModel: accountModel)
+                } label: {
+                    HStack {
+                        Label(GGStrings.SigningManager.appleAccountTitle, systemImage: "person.badge.key.fill")
+                        Spacer()
+                        Text(accountModel.account?.username ?? GGStrings.SigningManager.noAccount)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                GGSigningField(title: GGStrings.SigningManager.anisetteSectionTitle,
+                               value: accountModel.preferences.serverURLString)
+            }
             Section(header: Text(GGStrings.SigningManager.localStorage)) {
                 Text(GGStrings.SigningManager.storageNotice)
                 Text(GGStrings.SigningManager.archiveLimits).font(.footnote).foregroundColor(.secondary)

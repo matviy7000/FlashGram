@@ -11506,6 +11506,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.absent")
         }
 
+        /// Apple ID & Provisioning
+        public static var accountSectionTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.accountSectionTitle")
+        }
+
         /// Apple ID session expired or access denied. Sign in again in Developer Profile.
         public static var accountUnauthorizedError: Swift.String {
             return GGLocalization.shared.string("signingManager.accountUnauthorizedError")
@@ -11536,9 +11541,49 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.analyzing")
         }
 
+        /// Could not obtain device attestation headers from the Anisette server. Check the Anisette URL or try another preset.
+        public static var anisetteError: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteError")
+        }
+
+        /// Default uses SideStore’s macOS Anisette v3 server. You can switch to any self-hosted Anisette v3 server URL on your Mac or VPS at any time.
+        public static var anisetteNotice: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteNotice")
+        }
+
+        /// Public Presets
+        public static var anisettePresets: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisettePresets")
+        }
+
+        /// Reset Local Anisette Identity
+        public static var anisetteResetIdentity: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteResetIdentity")
+        }
+
+        /// Anisette Server
+        public static var anisetteSectionTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteSectionTitle")
+        }
+
+        /// Server URL
+        public static var anisetteServerURL: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteServerURL")
+        }
+
         /// Weekly Free Team quota reached ({used}/{limit} App IDs in 7 days). Wait for expiration reset or enable Strip App Extensions.
         public static func appIDQuotaExceededError(used: Swift.String, limit: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("signingManager.appIDQuotaExceededError", [("used", used), ("limit", limit)])
+        }
+
+        /// Apple ID Account
+        public static var appleAccountTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleAccountTitle")
+        }
+
+        /// Your password is verified directly with Apple using SRP-6a and is never stored or sent to the Anisette server.
+        public static var appleAuthNotice: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleAuthNotice")
         }
 
         /// For a free Personal Team, create the development profiles in Xcode. Import the Apple Development certificate with its private key (.p12) and the profiles bel...
@@ -11546,9 +11591,39 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.appleDeveloperMaterials")
         }
 
+        /// Apple ID (Email)
+        public static var appleIDEmail: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleIDEmail")
+        }
+
+        /// Password
+        public static var appleIDPassword: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleIDPassword")
+        }
+
         /// Sign in on Apple Developer
         public static var appleSignIn: Swift.String {
             return GGLocalization.shared.string("signingManager.appleSignIn")
+        }
+
+        /// Sign In with Apple ID
+        public static var appleSignInButton: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleSignInButton")
+        }
+
+        /// Sign Out
+        public static var appleSignOut: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleSignOut")
+        }
+
+        /// Sign out of this Apple ID? Imported local certificates and profiles stay in the Keychain until removed.
+        public static var appleSignOutConfirm: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleSignOutConfirm")
+        }
+
+        /// Signing in to Apple…
+        public static var appleSigningIn: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleSigningIn")
         }
 
         /// Apple trust and revocation
@@ -11589,6 +11664,26 @@ public enum GGStrings {
         /// Archive size
         public static var archiveSize: Swift.String {
             return GGLocalization.shared.string("signingManager.archiveSize")
+        }
+
+        /// This Apple ID is locked by Apple. Unlock it at iforgot.apple.com first.
+        public static var authAccountLocked: Swift.String {
+            return GGLocalization.shared.string("signingManager.authAccountLocked")
+        }
+
+        /// The 6-digit verification code is invalid or expired.
+        public static var authIncorrectCode: Swift.String {
+            return GGLocalization.shared.string("signingManager.authIncorrectCode")
+        }
+
+        /// Incorrect Apple ID or password.
+        public static var authInvalidCredentials: Swift.String {
+            return GGLocalization.shared.string("signingManager.authInvalidCredentials")
+        }
+
+        /// Provision automatically via Apple ID
+        public static var autoProvisionToggle: Swift.String {
+            return GGLocalization.shared.string("signingManager.autoProvisionToggle")
         }
 
         /// Automatically refresh signatures
@@ -12256,6 +12351,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.noProfiles")
         }
 
+        /// No Apple Developer teams were found on this Apple ID. Sign in to developer.apple.com once to accept the Apple Developer Agreement.
+        public static var noTeamsError: Swift.String {
+            return GGLocalization.shared.string("signingManager.noTeamsError")
+        }
+
         /// Not encrypted
         public static var notEncrypted: Swift.String {
             return GGLocalization.shared.string("signingManager.notEncrypted")
@@ -12396,6 +12496,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.provisioningFailed")
         }
 
+        /// Provisioning with Apple…
+        public static var provisioningProgress: Swift.String {
+            return GGLocalization.shared.string("signingManager.provisioningProgress")
+        }
+
+        /// Refresh Teams & Devices
+        public static var refreshAccountTeams: Swift.String {
+            return GGLocalization.shared.string("signingManager.refreshAccountTeams")
+        }
+
         /// Refresh Local Reminders
         public static var refreshExpiryReminders: Swift.String {
             return GGLocalization.shared.string("signingManager.refreshExpiryReminders")
@@ -12404,6 +12514,11 @@ public enum GGStrings {
         /// Refresh this app’s signature
         public static var refreshSingleApp: Swift.String {
             return GGLocalization.shared.string("signingManager.refreshSingleApp")
+        }
+
+        /// Registered Portal Devices
+        public static var registeredDevices: Swift.String {
+            return GGLocalization.shared.string("signingManager.registeredDevices")
         }
 
         /// Time to profile expiry (unverified)
@@ -12474,6 +12589,11 @@ public enum GGStrings {
         /// Reading and checking import…
         public static var reviewingMaterial: Swift.String {
             return GGLocalization.shared.string("signingManager.reviewingMaterial")
+        }
+
+        /// Revoke Certificate & Continue
+        public static var revokeAndContinue: Swift.String {
+            return GGLocalization.shared.string("signingManager.revokeAndContinue")
         }
 
         /// Adding to library…
@@ -12566,9 +12686,49 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.teamIDs")
         }
 
+        /// This app is signed with Team {team}, which is not available on the signed-in Apple ID.
+        public static func teamMismatchError(team: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.teamMismatchError", [("team", team)])
+        }
+
+        /// Signing Team
+        public static var teamSelection: Swift.String {
+            return GGLocalization.shared.string("signingManager.teamSelection")
+        }
+
         /// Signing Manager
         public static var title: Swift.String {
             return GGLocalization.shared.string("signingManager.title")
+        }
+
+        /// 6-digit code
+        public static var twoFactorCodePlaceholder: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorCodePlaceholder")
+        }
+
+        /// Enter the 6-digit verification code shown on your trusted Apple device.
+        public static var twoFactorPromptDevice: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorPromptDevice")
+        }
+
+        /// Enter the 6-digit verification code sent via SMS.
+        public static var twoFactorPromptSMS: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorPromptSMS")
+        }
+
+        /// Send Code via SMS
+        public static var twoFactorSendSMS: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorSendSMS")
+        }
+
+        /// Verify
+        public static var twoFactorSubmit: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorSubmit")
+        }
+
+        /// Two-Factor Authentication
+        public static var twoFactorTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.twoFactorTitle")
         }
 
         /// Unknown

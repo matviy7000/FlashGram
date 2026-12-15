@@ -9,12 +9,27 @@ enum GGSigningCSRError: Error, Equatable {
 struct GGSigningGeneratedCSR {
     let pemString: String
     let privateKey: SecKey
+    let privateKeyData: Data
 }
 
 /// Generates an in-memory RSA-2048 key pair and a PKCS#10 Certificate Signing
 /// Request (PEM) accepted by `ios/submitDevelopmentCSR.action`, using only
 /// Security.framework and deterministic DER encoding.
 enum GGSigningCSR {
+    static func reconstructPrivateKey(from data: Data) throws -> SecKey {
+        var unmanagedError: Unmanaged<CFError>?
+        defer { _ = unmanagedError?.takeRetainedValue() }
+        guard !data.isEmpty, data.count <= 32_768,
+              let key = SecKeyCreateWithData(data as CFData, [
+                  kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+                  kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+                  kSecAttrIsPermanent as String: false
+              ] as CFDictionary, &unmanagedError) else {
+            throw GGSigningCSRError.keyGenerationFailed
+        }
+        return key
+    }
+
     static func generate(commonName: String = "FlashGram",
                          organizationName: String = "FlashGram") throws -> GGSigningGeneratedCSR {
         let attributes: [CFString: Any] = [
@@ -25,6 +40,8 @@ enum GGSigningCSR {
         var unmanagedError: Unmanaged<CFError>?
         defer { _ = unmanagedError?.takeRetainedValue() }
         guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &unmanagedError),
+              let privateKeyData = SecKeyCopyExternalRepresentation(privateKey, &unmanagedError) as Data?,
+              !privateKeyData.isEmpty,
               let publicKey = SecKeyCopyPublicKey(privateKey),
               let publicKeyPKCS1 = SecKeyCopyExternalRepresentation(publicKey, &unmanagedError) as Data?,
               !publicKeyPKCS1.isEmpty else {
@@ -71,7 +88,7 @@ enum GGSigningCSR {
         ))
         let base64 = csrDER.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
         let pem = "-----BEGIN CERTIFICATE REQUEST-----\n\(base64)\n-----END CERTIFICATE REQUEST-----\n"
-        return GGSigningGeneratedCSR(pemString: pem, privateKey: privateKey)
+        return GGSigningGeneratedCSR(pemString: pem, privateKey: privateKey, privateKeyData: privateKeyData)
     }
 
     private static func rdn(oidTail: Int, value: String, printable: Bool) -> [UInt8] {

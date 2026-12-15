@@ -1,0 +1,586 @@
+import CryptoKit
+import Foundation
+import Security
+
+enum GGSigningProvisioningError: Error, Equatable {
+    case notSignedIn
+    case unauthorized
+    case noTeams
+    case teamMismatch(expectedTeamID: String)
+    case invalidDeviceUDID
+    case certificateLimitReached([GGSigningApplePortalCertificate])
+    case certificateIssuancePending
+    case appIDQuotaExceeded
+    case bundleIdentifierUnavailable(String)
+    case invalidBundleIdentifier(String)
+    case anisette(GGSigningAnisetteError)
+    case portal(GGSigningApplePortalError)
+    case material(GGSigningMaterialError)
+}
+
+struct GGSigningProvisioningBundleTarget: Equatable, Sendable {
+    let bundleIdentifier: String
+    let displayName: String
+    let requiredTeamID: String?
+    let appGroups: [String]
+    let interAppAudio: Bool
+}
+
+struct GGSigningProvisioningOutcome: Equatable, Sendable {
+    let team: GGSigningAppleTeam
+    let device: GGSigningAppleDevice
+    let certificateSHA256: String
+    let createdNewCertificate: Bool
+    let importedProfileIDs: [String]
+}
+
+/// Coordinates end-to-end Apple Developer Portal provisioning for an application
+/// (or a batch of applications) and stores the resulting identity and raw CMS
+/// `.mobileprovision` files directly into `GGSigningKeychain` and
+/// `GGSigningProfileStore` so `GGSigningLocalPlan` can sign immediately.
+enum GGSigningProvisioner {
+    static func targets(for application: GGSigningApplication,
+                        inspections: [Data: [GGSigningMachOEntitlementInspection]]) -> [GGSigningProvisioningBundleTarget] {
+        var orderedIDs: [String] = []
+        var byBundleID: [String: GGSigningProvisioningBundleTarget] = [:]
+        for bundle in application.bundles where bundle.kind != .framework {
+            let key = Data((bundle.path + "/" + bundle.executable).utf8)
+            let values = inspections[key]?.first?.entitlements?.values ?? [:]
+            let requiredTeam: String?
+            if case let .string(team)? = values[GGSigningProfileCompatibility.teamIdentifierKey], !team.isEmpty {
+                requiredTeam = team
+            } else {
+                requiredTeam = nil
+            }
+            let groups: [String]
+            if case let .strings(rawGroups)? = values["com.apple.security.application-groups"] {
+                var seen = Set<String>()
+                groups = rawGroups.filter { !$0.isEmpty && seen.insert($0).inserted }
+            } else {
+                groups = []
+            }
+            let interAppAudio: Bool
+            if case .boolean(true)? = values["inter-app-audio"] {
+                interAppAudio = true
+            } else {
+                interAppAudio = false
+            }
+
+            if let existing = byBundleID[bundle.bundleIdentifier] {
+                var seenGroups = Set(existing.appGroups)
+                var mergedGroups = existing.appGroups
+                for group in groups where seenGroups.insert(group).inserted {
+                    mergedGroups.append(group)
+                }
+                byBundleID[bundle.bundleIdentifier] = GGSigningProvisioningBundleTarget(
+                    bundleIdentifier: bundle.bundleIdentifier,
+                    displayName: existing.displayName,
+                    requiredTeamID: existing.requiredTeamID ?? requiredTeam,
+                    appGroups: mergedGroups,
+                    interAppAudio: existing.interAppAudio || interAppAudio
+                )
+            } else {
+                orderedIDs.append(bundle.bundleIdentifier)
+                byBundleID[bundle.bundleIdentifier] = GGSigningProvisioningBundleTarget(
+                    bundleIdentifier: bundle.bundleIdentifier,
+                    displayName: bundle.name,
+                    requiredTeamID: requiredTeam,
+                    appGroups: groups,
+                    interAppAudio: interAppAudio
+                )
+            }
+        }
+        return orderedIDs.compactMap { byBundleID[$0] }
+    }
+
+    static func isValidUDID(_ raw: String) -> Bool {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard (parts.count == 1 && parts[0].utf8.count == 40) ||
+              (parts.count == 2 && parts[0].utf8.count == 8 && parts[1].utf8.count == 16) else { return false }
+        return parts.allSatisfy { part in
+            part.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+        }
+    }
+
+    static func provision(targets: [GGSigningProvisioningBundleTarget],
+                          deviceUDID rawUDID: String,
+                          deviceName: String,
+                          isIPad: Bool = false,
+                          minimumExpiry: Date? = nil,
+                          revokeCertificateID: String? = nil,
+                          materialsRoot: URL,
+                          accountStorage: GGSigningAccountStorage,
+                          cancellation: GGSigningCancellation,
+                          onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)? = nil) async throws -> GGSigningProvisioningOutcome {
+        try cancellation.check()
+        let deviceUDID = rawUDID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard self.isValidUDID(deviceUDID) else {
+            throw GGSigningProvisioningError.invalidDeviceUDID
+        }
+        guard let account = accountStorage.loadAccount() else {
+            throw GGSigningProvisioningError.notSignedIn
+        }
+        var preferences = accountStorage.loadPreferences()
+        let anisette = GGSigningAnisette(configuration: preferences.anisetteConfiguration, storage: accountStorage)
+        let portal = GGSigningApplePortal(anisette: anisette)
+
+        do {
+            let developer = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
+            let teams = try await portal.fetchTeams(account: account, cancellation: cancellation)
+            guard !teams.isEmpty else { throw GGSigningProvisioningError.noTeams }
+
+            let requiredTeams = Array(Set(targets.compactMap(\.requiredTeamID))).sorted()
+            if requiredTeams.count > 1 {
+                throw GGSigningProvisioningError.teamMismatch(expectedTeamID: requiredTeams[0])
+            }
+            let team: GGSigningAppleTeam
+            if let requiredTeamID = requiredTeams.first {
+                guard let matched = teams.first(where: { $0.id == requiredTeamID }) else {
+                    throw GGSigningProvisioningError.teamMismatch(expectedTeamID: requiredTeamID)
+                }
+                team = matched
+            } else if let selectedID = preferences.selectedTeamID,
+                      let matched = teams.first(where: { $0.id == selectedID }) {
+                team = matched
+            } else {
+                team = teams[0]
+            }
+
+            var devices = try await portal.fetchDevices(teamID: team.id, account: account, cancellation: cancellation)
+            let device: GGSigningAppleDevice
+            let deviceWasRegistered: Bool
+            if let existing = devices.first(where: { $0.udid.caseInsensitiveCompare(deviceUDID) == .orderedSame }) {
+                device = existing
+                deviceWasRegistered = false
+            } else {
+                let registered = try await portal.registerDevice(
+                    udid: deviceUDID,
+                    name: deviceName,
+                    isIPad: isIPad,
+                    teamID: team.id,
+                    account: account,
+                    cancellation: cancellation
+                )
+                devices.append(registered)
+                device = registered
+                deviceWasRegistered = true
+            }
+
+            preferences.selectedTeamID = team.id
+            preferences.preferredDeviceUDID = device.udid
+            try? accountStorage.savePreferences(preferences)
+            try? accountStorage.saveMetadata(GGSigningAccountCachedMetadata(
+                username: account.username,
+                developer: developer,
+                teams: teams,
+                devices: devices,
+                updatedAt: Date()
+            ))
+
+            var portalCerts = try await portal.fetchDevelopmentCertificates(
+                teamID: team.id,
+                account: account,
+                cancellation: cancellation
+            )
+            if let revokeID = revokeCertificateID, !revokeID.isEmpty {
+                try await portal.revokeCertificate(
+                    id: revokeID,
+                    teamID: team.id,
+                    account: account,
+                    cancellation: cancellation
+                )
+                portalCerts.removeAll { $0.id == revokeID }
+            }
+
+            let matchedLocalCertID = try await self.findMatchingLocalCertificate(
+                portalCertificates: portalCerts,
+                teamID: team.id,
+                cancellation: cancellation
+            )
+
+            let activeCertID: String
+            let createdNewCertificate: Bool
+            if let matchedLocalCertID {
+                activeCertID = matchedLocalCertID
+                createdNewCertificate = false
+            } else {
+                let issued = try await self.issueAndStoreDevelopmentCertificate(
+                    portal: portal,
+                    existingPortalCertificates: portalCerts,
+                    deviceName: deviceName,
+                    teamID: team.id,
+                    account: account,
+                    cancellation: cancellation
+                )
+                activeCertID = issued.id
+                createdNewCertificate = true
+                onMaterialChange?(.upsert(issued.expirySource))
+            }
+
+            guard !targets.isEmpty else {
+                return GGSigningProvisioningOutcome(
+                    team: team,
+                    device: device,
+                    certificateSHA256: activeCertID,
+                    createdNewCertificate: createdNewCertificate,
+                    importedProfileIDs: []
+                )
+            }
+
+            var appIDs = try await portal.fetchAppIDs(teamID: team.id, account: account, cancellation: cancellation)
+            let needsAppGroups = targets.contains { !$0.appGroups.isEmpty }
+            var portalGroups: [GGSigningAppleAppGroup] = needsAppGroups
+                ? (try await portal.fetchAppGroups(teamID: team.id, account: account, cancellation: cancellation))
+                : []
+
+            var rawProfiles: [Data] = []
+            for target in targets {
+                try cancellation.check()
+                var appID: GGSigningAppleAppID
+                var appIDModified = false
+                if let existing = appIDs.first(where: { $0.bundleIdentifier == target.bundleIdentifier }) {
+                    appID = existing
+                } else {
+                    let created = try await portal.addAppID(
+                        bundleIdentifier: target.bundleIdentifier,
+                        name: target.displayName,
+                        teamID: team.id,
+                        account: account,
+                        cancellation: cancellation
+                    )
+                    appIDs.append(created)
+                    appID = created
+                    appIDModified = true
+                }
+
+                var featureUpdates: [String: Bool] = [:]
+                if !target.appGroups.isEmpty && !appID.enabledFeatures.contains(GGSigningApplePortal.featureAppGroups) {
+                    featureUpdates[GGSigningApplePortal.featureAppGroups] = true
+                }
+                if target.interAppAudio && !appID.enabledFeatures.contains(GGSigningApplePortal.featureInterAppAudio) {
+                    featureUpdates[GGSigningApplePortal.featureInterAppAudio] = true
+                }
+                if !featureUpdates.isEmpty {
+                    appID = try await portal.updateAppIDFeatures(
+                        appID: appID,
+                        features: featureUpdates,
+                        teamID: team.id,
+                        account: account,
+                        cancellation: cancellation
+                    )
+                    if let idx = appIDs.firstIndex(where: { $0.id == appID.id }) {
+                        appIDs[idx] = appID
+                    }
+                    appIDModified = true
+                }
+
+                if !target.appGroups.isEmpty {
+                    var groupPortalIDs: [String] = []
+                    for groupIdentifier in target.appGroups {
+                        if let existingGroup = portalGroups.first(where: { $0.groupIdentifier == groupIdentifier }) {
+                            groupPortalIDs.append(existingGroup.id)
+                        } else {
+                            let createdGroup = try await portal.addAppGroup(
+                                groupIdentifier: groupIdentifier,
+                                name: target.displayName,
+                                teamID: team.id,
+                                account: account,
+                                cancellation: cancellation
+                            )
+                            portalGroups.append(createdGroup)
+                            groupPortalIDs.append(createdGroup.id)
+                        }
+                    }
+                    try await portal.assignAppGroups(
+                        groupPortalIDs,
+                        toAppID: appID.id,
+                        teamID: team.id,
+                        account: account,
+                        cancellation: cancellation
+                    )
+                }
+
+                var profile = try await portal.downloadTeamProvisioningProfile(
+                    appID: appID.id,
+                    teamID: team.id,
+                    account: account,
+                    cancellation: cancellation
+                )
+                let forceRegenerate = createdNewCertificate
+                    || deviceWasRegistered
+                    || appIDModified
+                    || !Self.profileCovers(
+                        profile.rawData,
+                        certificateSHA256: activeCertID,
+                        deviceUDID: device.udid,
+                        appGroups: target.appGroups,
+                        minimumExpiry: minimumExpiry
+                    )
+                if forceRegenerate, !profile.id.isEmpty {
+                    try await portal.deleteProvisioningProfile(
+                        id: profile.id,
+                        teamID: team.id,
+                        account: account,
+                        cancellation: cancellation
+                    )
+                    profile = try await portal.downloadTeamProvisioningProfile(
+                        appID: appID.id,
+                        teamID: team.id,
+                        account: account,
+                        cancellation: cancellation
+                    )
+                }
+                rawProfiles.append(profile.rawData)
+            }
+
+            let importedProfiles = try await self.storeProfiles(
+                rawProfiles,
+                materialsRoot: materialsRoot,
+                cancellation: cancellation
+            )
+            for imported in importedProfiles {
+                onMaterialChange?(.upsert(imported.expirySource))
+            }
+
+            return GGSigningProvisioningOutcome(
+                team: team,
+                device: device,
+                certificateSHA256: activeCertID,
+                createdNewCertificate: createdNewCertificate,
+                importedProfileIDs: importedProfiles.map(\.id)
+            )
+        } catch let error as GGSigningProvisioningError {
+            throw error
+        } catch let error as GGSigningError {
+            throw error
+        } catch let error as GGSigningAnisetteError {
+            throw GGSigningProvisioningError.anisette(error)
+        } catch let error as GGSigningApplePortalError {
+            throw Self.mapPortalError(error)
+        } catch let error as GGSigningMaterialError {
+            throw GGSigningProvisioningError.material(error)
+        } catch {
+            throw GGSigningProvisioningError.portal(.network)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private static func findMatchingLocalCertificate(portalCertificates: [GGSigningApplePortalCertificate],
+                                                     teamID: String,
+                                                     cancellation: GGSigningCancellation) async throws -> String? {
+        guard !portalCertificates.isEmpty else { return nil }
+        let portalHashes = Set(portalCertificates.compactMap { $0.derData.map(GGSigningIdentity.hash) })
+        let portalSerials = Set(portalCertificates.map { Self.normalizeHex($0.serialNumber) }.filter { !$0.isEmpty })
+        return try await self.onWorker {
+            try cancellation.check()
+            let keychain = GGSigningKeychain()
+            let now = Date()
+            let localInfos = try keychain.list().filter { ($0.notValidAfter ?? .distantFuture) > now.addingTimeInterval(300) }
+            for info in localInfos {
+                try cancellation.check()
+                guard let prepared = try? keychain.read(id: info.id) else { continue }
+                let leaf = SecCertificateCopyData(prepared.certificate) as Data
+                let serialMatch: Bool
+                if let serialData = SecCertificateCopySerialNumberData(prepared.certificate, nil) as Data? {
+                    let hex = Self.normalizeHex(serialData.map { String(format: "%02X", $0) }.joined())
+                    serialMatch = !hex.isEmpty && portalSerials.contains(hex)
+                } else {
+                    serialMatch = false
+                }
+                guard portalHashes.contains(info.id) || serialMatch else { continue }
+                if (try? GGSigningDeveloperCertificatePolicy.evaluate(
+                    leaf,
+                    expectedTeam: teamID,
+                    now: now,
+                    cancellation: cancellation,
+                    budget: GGSigningCodeDirectoryBudget()
+                )) != nil {
+                    return info.id
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func issueAndStoreDevelopmentCertificate(portal: GGSigningApplePortal,
+                                                            existingPortalCertificates: [GGSigningApplePortalCertificate],
+                                                            deviceName: String,
+                                                            teamID: String,
+                                                            account: GGSigningAppleAccount,
+                                                            cancellation: GGSigningCancellation) async throws -> GGSigningCertificateInfo {
+        let generated = try await self.onWorker { () -> (pem: String, privateKeyData: Data) in
+            try cancellation.check()
+            let csr = try GGSigningCSR.generate(commonName: "FlashGram", organizationName: "FlashGram")
+            return (csr.pemString, csr.privateKeyData)
+        }
+
+        let submitted: GGSigningApplePortalCertificate
+        do {
+            submitted = try await portal.submitDevelopmentCSR(
+                generated.pem,
+                machineName: "FlashGram (\(deviceName))",
+                teamID: teamID,
+                account: account,
+                cancellation: cancellation
+            )
+        } catch GGSigningApplePortalError.certificateLimitReached {
+            throw GGSigningProvisioningError.certificateLimitReached(existingPortalCertificates)
+        }
+
+        var candidateCerts: [GGSigningApplePortalCertificate] = []
+        if submitted.derData != nil {
+            candidateCerts.append(submitted)
+        }
+        for attempt in 0..<2 {
+            if candidateCerts.contains(where: { $0.derData != nil }) { break }
+            if attempt > 0 {
+                try await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            let fetched = try await portal.fetchDevelopmentCertificates(
+                teamID: teamID,
+                account: account,
+                cancellation: cancellation
+            )
+            candidateCerts.append(contentsOf: fetched)
+        }
+
+        let derCandidates = candidateCerts.compactMap(\.derData)
+        guard !derCandidates.isEmpty else {
+            throw GGSigningProvisioningError.certificateIssuancePending
+        }
+
+        return try await self.onWorker {
+            try cancellation.check()
+            let privateKey = try GGSigningCSR.reconstructPrivateKey(from: generated.privateKeyData)
+            let now = Date()
+            var matchedCert: SecCertificate?
+            var matchedDER: Data?
+            for der in derCandidates {
+                guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { continue }
+                if (try? GGSigningIdentity.verifyKeyPair(certificate: certificate, privateKey: privateKey)) != nil {
+                    matchedCert = certificate
+                    matchedDER = der
+                    break
+                }
+            }
+            guard let certificate = matchedCert, let leafDER = matchedDER else {
+                throw GGSigningProvisioningError.certificateIssuancePending
+            }
+            _ = try GGSigningDeveloperCertificatePolicy.evaluate(
+                leafDER,
+                expectedTeam: teamID,
+                now: now,
+                cancellation: cancellation,
+                budget: GGSigningCodeDirectoryBudget()
+            )
+            let info = try GGSigningIdentity.info(certificate: certificate, privateKey: privateKey, now: now)
+            let prepared = GGSigningPreparedIdentity(
+                certificate: certificate,
+                privateKey: privateKey,
+                chain: [leafDER],
+                info: info
+            )
+            let keychain = GGSigningKeychain()
+            do {
+                try keychain.insert(prepared)
+            } catch GGSigningMaterialError.duplicate {
+                // Already stored under the same SHA-256 leaf fingerprint.
+            }
+            return info
+        }
+    }
+
+    private static func storeProfiles(_ rawProfiles: [Data],
+                                      materialsRoot: URL,
+                                      cancellation: GGSigningCancellation) async throws -> [GGSigningImportedProfile] {
+        return try await self.onWorker {
+            try cancellation.check()
+            let keychain = GGSigningKeychain()
+            let store = GGSigningProfileStore(root: materialsRoot)
+            try store.prepare()
+            let certificates = try keychain.list()
+            let now = Date()
+
+            let existing = try store.list()
+            if existing.count + rawProfiles.count > GGSigningProfileStore.countLimit {
+                for expired in existing where expired.metadata.expirationDate <= now {
+                    try? store.remove(id: expired.id)
+                }
+            }
+
+            var imported: [GGSigningImportedProfile] = []
+            for raw in rawProfiles {
+                try cancellation.check()
+                let reviewed = try store.review(raw, certificates: certificates, now: now)
+                do {
+                    try store.insert(raw, reviewed: reviewed, certificates: certificates)
+                    imported.append(reviewed)
+                } catch GGSigningMaterialError.duplicate {
+                    imported.append(reviewed)
+                }
+            }
+            return imported
+        }
+    }
+
+    private static func profileCovers(_ rawData: Data,
+                                      certificateSHA256: String,
+                                      deviceUDID: String,
+                                      appGroups: [String],
+                                      minimumExpiry: Date?) -> Bool {
+        guard let parsed = try? GGSigningProfileParser.parseContents(rawData) else { return false }
+        let metadata = parsed.metadata
+        guard metadata.developerCertificateSHA256.contains(certificateSHA256) else { return false }
+        let devices = (parsed.properties["ProvisionedDevices"] as? [String]) ?? []
+        guard devices.contains(where: { $0.caseInsensitiveCompare(deviceUDID) == .orderedSame }) else { return false }
+        let threshold = minimumExpiry ?? Date().addingTimeInterval(4 * 86_400)
+        if metadata.expirationDate <= threshold {
+            return false
+        }
+        if !appGroups.isEmpty {
+            guard let rawEntitlements = parsed.properties["Entitlements"] as? [String: Any],
+                  let grantedGroups = rawEntitlements["com.apple.security.application-groups"] as? [String],
+                  appGroups.allSatisfy({ grantedGroups.contains($0) }) else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func normalizeHex(_ value: String) -> String {
+        let upper = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let stripped = upper.drop(while: { $0 == "0" })
+        return stripped.isEmpty ? (upper.isEmpty ? "" : "0") : String(stripped)
+    }
+
+    private static func mapPortalError(_ error: GGSigningApplePortalError) -> GGSigningProvisioningError {
+        switch error {
+        case .unauthorized:
+            return .unauthorized
+        case .noTeams:
+            return .noTeams
+        case .maximumAppIDLimitReached:
+            return .appIDQuotaExceeded
+        case let .bundleIdentifierUnavailable(bundleID):
+            return .bundleIdentifierUnavailable(bundleID)
+        case let .invalidBundleIdentifier(bundleID):
+            return .invalidBundleIdentifier(bundleID)
+        case .invalidDeviceIdentifier:
+            return .invalidDeviceUDID
+        case .certificateLimitReached:
+            return .certificateLimitReached([])
+        default:
+            return .portal(error)
+        }
+    }
+
+    static func onWorker<T: Sendable>(_ work: @Sendable @escaping () throws -> T) async throws -> T {
+        return try await withCheckedThrowingContinuation { continuation in
+            GGSigningLocations.worker.async {
+                continuation.resume(with: Result(catching: work))
+            }
+        }
+    }
+}

@@ -34,6 +34,7 @@ public enum GGSigningManagerModule {
         let controller = GGSigningManagerController(rootView: GGSigningManagerView(model: .shared)) {
             GGSigningViewModel.shared.close()
             GGSigningMaterialsViewModel.shared.close()
+            GGSigningAccountViewModel.shared.cancelOperation()
         }
         controller.modalPresentationStyle = .fullScreen
         controller.overrideUserInterfaceStyle = dark ? .dark : .light

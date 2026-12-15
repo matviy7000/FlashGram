@@ -74,6 +74,7 @@ struct GGSigningApplePortalCertificate: Equatable, Identifiable, Sendable {
     let name: String
     let serialNumber: String
     let machineName: String?
+    let expirationDate: Date?
     let derData: Data?
 }
 
@@ -227,6 +228,7 @@ actor GGSigningApplePortal {
             name: (certRequest["name"] as? String) ?? machineName,
             serialNumber: (certRequest["serialNum"] as? String) ?? "",
             machineName: certRequest["machineName"] as? String,
+            expirationDate: Self.parseDate(certRequest["expirationDate"] ?? certRequest["dateExpire"]),
             derData: nil
         )
     }
@@ -570,12 +572,25 @@ actor GGSigningApplePortal {
         let name = (attributes["name"] as? String) ?? (attributes["displayName"] as? String) ?? ""
         let serial = (attributes["serialNumber"] as? String) ?? (attributes["serialNum"] as? String) ?? ""
         let machineName = attributes["machineName"] as? String
+        let expirationDate = Self.parseDate(attributes["expirationDate"] ?? attributes["dateExpire"])
         let derData = Self.extractDERCertificate(from: attributes)
         if id.isEmpty && serial.isEmpty && derData == nil {
             return nil
         }
         return GGSigningApplePortalCertificate(id: id, name: name, serialNumber: serial,
-                                               machineName: machineName, derData: derData)
+                                               machineName: machineName, expirationDate: expirationDate,
+                                               derData: derData)
+    }
+
+    private static func parseDate(_ raw: Any?) -> Date? {
+        if let date = raw as? Date { return date }
+        guard let text = raw as? String, !text.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let parsed = fractional.date(from: text) { return parsed }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: text)
     }
 
     private static func extractDERCertificate(from attributes: [String: Any]) -> Data? {

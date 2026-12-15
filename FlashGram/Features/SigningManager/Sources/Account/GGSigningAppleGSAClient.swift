@@ -141,6 +141,18 @@ actor GGSigningAppleGSAClient {
         return try await self.run(cancellation: cancellation)
     }
 
+    /// Requests a 6-digit SMS fallback code when the user doesn't have their
+    /// trusted Apple device nearby.
+    func requestSMSCode(cancellation: GGSigningCancellation) async throws -> GGSigningAppleTwoFactorChallenge {
+        guard let pending = self.pending else { throw GGSigningAppleAuthError.requiresTwoFactor }
+        try cancellation.check()
+        let anisetteData = try await self.anisette.headers(cancellation: cancellation)
+        try await self.requestSMS(dsid: pending.dsid, idmsToken: pending.idmsToken,
+                                  anisetteData: anisetteData, cancellation: cancellation)
+        self.pending = Pending(dsid: pending.dsid, idmsToken: pending.idmsToken, method: .sms)
+        return GGSigningAppleTwoFactorChallenge(method: .sms)
+    }
+
     // MARK: - Sign-in
 
     private func run(cancellation: GGSigningCancellation) async throws -> GGSigningAppleAuthOutcome {

@@ -10,15 +10,32 @@ struct GGSigningAccountPreferences: Codable, Equatable, Sendable {
     var clientInfoOverride: String?
     var selectedTeamID: String?
     var preferredDeviceUDID: String?
+    var autoProvision: Bool
 
     init(serverURLString: String = GGSigningAnisetteConfiguration.defaultServer.absoluteString,
          clientInfoOverride: String? = nil,
          selectedTeamID: String? = nil,
-         preferredDeviceUDID: String? = nil) {
+         preferredDeviceUDID: String? = nil,
+         autoProvision: Bool = true) {
         self.serverURLString = serverURLString
         self.clientInfoOverride = clientInfoOverride
         self.selectedTeamID = selectedTeamID
         self.preferredDeviceUDID = preferredDeviceUDID
+        self.autoProvision = autoProvision
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case serverURLString, clientInfoOverride, selectedTeamID, preferredDeviceUDID, autoProvision
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.serverURLString = try container.decodeIfPresent(String.self, forKey: .serverURLString)
+            ?? GGSigningAnisetteConfiguration.defaultServer.absoluteString
+        self.clientInfoOverride = try container.decodeIfPresent(String.self, forKey: .clientInfoOverride)
+        self.selectedTeamID = try container.decodeIfPresent(String.self, forKey: .selectedTeamID)
+        self.preferredDeviceUDID = try container.decodeIfPresent(String.self, forKey: .preferredDeviceUDID)
+        self.autoProvision = try container.decodeIfPresent(Bool.self, forKey: .autoProvision) ?? true
     }
 
     var anisetteConfiguration: GGSigningAnisetteConfiguration {

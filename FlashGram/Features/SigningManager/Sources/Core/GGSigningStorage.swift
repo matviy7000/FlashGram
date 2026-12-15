@@ -309,6 +309,18 @@ final class GGSigningStorage: GGSigningLibraryStore {
         }
     }
 
+    func inspectEntitlements(id: UUID, cancellation: GGSigningCancellation,
+                             progress: (Double) -> Void = { _ in }) throws -> (application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]]) {
+        try cancellation.check()
+        guard let application = try self.load().first(where: { $0.id == id }) else { throw GGSigningError.storage }
+        let directory = self.staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try self.regularLibraryDirectory(self.staging)
+        try Self.directory(directory, withIntermediateDirectories: false)
+        defer { try? self.removeStagingItem(directory) }
+        let inspections = try self.inspectOriginal(application: application, directory: directory, cancellation: cancellation, progress: progress)
+        return (application, inspections)
+    }
+
     /// Reinspect only a private copy whose size/SHA-256 matches the committed
     /// original. Re-run bounded ZIP/CRC/inventory checks, then enforce value
     /// preservation in every slice. Neither the original nor metadata is written.

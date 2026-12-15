@@ -1,7 +1,7 @@
 import Foundation
 import ZIPFoundation
 
-struct GGSigningSelfApplication {
+struct GGSigningSelfApplication: Sendable {
     let bundleURL: URL
     let bundleIdentifier: String
     let version: String

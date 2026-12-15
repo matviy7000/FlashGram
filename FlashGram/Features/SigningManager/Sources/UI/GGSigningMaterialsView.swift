@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 @MainActor
 struct GGSigningMaterialsView: View {
     @ObservedObject var model: GGSigningMaterialsViewModel
+    @ObservedObject var accountModel = GGSigningAccountViewModel.shared
+    var showAccountLink = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var fileImport: GGSigningImportPresentation?
     private enum ImportKind { case certificate, profile }
@@ -13,6 +15,20 @@ struct GGSigningMaterialsView: View {
     var body: some View {
         List {
             Section(footer: Text(GGStrings.SigningManager.appleDeveloperMaterials)) {
+                if showAccountLink {
+                    NavigationLink {
+                        GGSigningAccountView(accountModel: accountModel)
+                    } label: {
+                        HStack {
+                            Label(GGStrings.SigningManager.appleAccountTitle, systemImage: "person.badge.key.fill")
+                            Spacer()
+                            Text(accountModel.account?.username ?? GGStrings.SigningManager.noAccount)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
                 Link(destination: URL(string: "https://developer.apple.com/account/")!) {
                     Label(GGStrings.SigningManager.appleSignIn, systemImage: "person.crop.circle")
                 }
