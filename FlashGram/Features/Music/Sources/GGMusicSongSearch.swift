@@ -153,29 +153,55 @@ enum GGMusicSongSearch {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let contents = root["contents"] else { return nil }
         return self.tracks(in: contents) { dictionary in
-            guard let row = dictionary["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
-            let thumbnail = (row["overlay"] as? [String: Any])?["musicItemThumbnailOverlayRenderer"] as? [String: Any]
-            let content = thumbnail?["content"] as? [String: Any]
-            let button = content?["musicPlayButtonRenderer"] as? [String: Any]
-            let endpoint = button?["playNavigationEndpoint"] as? [String: Any]
-            let watch = endpoint?["watchEndpoint"] as? [String: Any]
-            let item = row["playlistItemData"] as? [String: Any]
-            let columns = (row["flexColumns"] as? [[String: Any]] ?? []).compactMap {
-                ($0["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
+            if let row = dictionary["musicResponsiveListItemRenderer"] as? [String: Any] {
+                return self.musicRow(row)
             }
-            let details = columns.dropFirst().first.flatMap(Self.label) ?? ""
-            let parts = details.components(separatedBy: " • ")
-            // A search for an artist's own songs omits the artist column and shows
-            // "Song • 3:20" instead; the length is not an artist name.
-            let performer = parts.first { !$0.isEmpty && $0 != "Song" && $0 != "Video" && Self.duration($0) == nil } ?? ""
-            let fixedColumns = (row["fixedColumns"] as? [[String: Any]] ?? []).compactMap {
-                let column = $0["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any]
-                return Self.label(column?["text"])
+            if let card = dictionary["musicCardShelfRenderer"] as? [String: Any] {
+                return self.musicCard(card)
             }
-            let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? fixedColumns.lazy.compactMap(Self.duration).first ?? 0
-            return Self.track(id: (watch?["videoId"] as? String) ?? (item?["videoId"] as? String),
-                              title: columns.first.flatMap(Self.label), performer: performer, duration: duration)
+            return nil
         }
+    }
+
+    private static func musicRow(_ row: [String: Any]) -> GGMusicTrack? {
+        let thumbnail = (row["overlay"] as? [String: Any])?["musicItemThumbnailOverlayRenderer"] as? [String: Any]
+        let content = thumbnail?["content"] as? [String: Any]
+        let button = content?["musicPlayButtonRenderer"] as? [String: Any]
+        let endpoint = button?["playNavigationEndpoint"] as? [String: Any]
+        let watch = endpoint?["watchEndpoint"] as? [String: Any]
+        let item = row["playlistItemData"] as? [String: Any]
+        let columns = (row["flexColumns"] as? [[String: Any]] ?? []).compactMap {
+            ($0["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
+        }
+        let details = columns.dropFirst().first.flatMap(Self.label) ?? ""
+        let parts = details.components(separatedBy: " • ")
+        // A search for an artist's own songs omits the artist column and shows
+        // "Song • 3:20" instead; the length is not an artist name.
+        let performer = parts.first { !$0.isEmpty && $0 != "Song" && $0 != "Video" && Self.duration($0) == nil } ?? ""
+        let fixedColumns = (row["fixedColumns"] as? [[String: Any]] ?? []).compactMap {
+            let column = $0["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any]
+            return Self.label(column?["text"])
+        }
+        let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? fixedColumns.lazy.compactMap(Self.duration).first ?? 0
+        return Self.track(id: (watch?["videoId"] as? String) ?? (item?["videoId"] as? String),
+                          title: columns.first.flatMap(Self.label), performer: performer, duration: duration)
+    }
+
+    /// The "Top result" card is what YouTube Music shows first for an exact
+    /// song query, and for some songs it is the only row that carries the
+    /// official upload. An album, playlist or artist card opens a browse page
+    /// instead of a video, so only cards naming a video are read as tracks.
+    private static func musicCard(_ card: [String: Any]) -> GGMusicTrack? {
+        let watch = (card["onTap"] as? [String: Any])?["watchEndpoint"] as? [String: Any]
+        let details = Self.label(card["subtitle"]) ?? ""
+        let parts = details.components(separatedBy: " • ")
+        guard let kind = parts.first, kind == "Song" || kind == "Video" else { return nil }
+        // The subtitle is "Song • Artist • 1:30"; an artist run can join several
+        // credits with " & ", which the recording keys split the same way.
+        let performer = parts.dropFirst().first { !$0.isEmpty && Self.duration($0) == nil } ?? ""
+        let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? 0
+        return Self.track(id: watch?["videoId"] as? String, title: Self.label(card["title"]),
+                          performer: performer, duration: duration)
     }
 
     static func webResults(_ data: Data) -> [GGMusicTrack]? {

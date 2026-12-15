@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import GGCore
 import SwiftSignalKit
@@ -39,9 +40,17 @@ enum GGMusicYouTubeAudio {
     }
 
     private static let playerHost = "www.youtube.com"
-    private static let clientName = "IOS"
-    private static let clientVersion = "20.10.4"
-    private static let clientUserAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    // The iOS producer client is served complete googlevideo audio streams;
+    // the plain player clients are refused past the first megabyte once the
+    // server demands a proof-of-origin token.
+    private static let clientName = "IOS_PRODUCER"
+    private static let clientVersion = "0.147.945"
+    private static let clientNumber = "92"
+    private static let clientUserAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private static let deviceMake = "Apple"
+    private static let deviceModel = "iPhone16,2"
+    private static let osName = "iPhone"
+    private static let osVersion = "18.3.2.22D82"
     private static let chunkBytes: Int64 = 1_024 * 1_024
     private static let maximumChunks = 512
 
@@ -326,7 +335,17 @@ enum GGMusicYouTubeAudio {
     private static func playerRequest(videoID: String) -> GGNetworkRequest? {
         guard videoID.count == 11 else { return nil }
         let payload: [String: Any] = [
-            "context": ["client": ["clientName": self.clientName, "clientVersion": self.clientVersion, "hl": "en", "gl": "US"]],
+            "context": ["client": [
+                "clientName": self.clientName,
+                "clientVersion": self.clientVersion,
+                "deviceMake": self.deviceMake,
+                "deviceModel": self.deviceModel,
+                "osName": self.osName,
+                "osVersion": self.osVersion,
+                "userAgent": self.clientUserAgent,
+                "hl": "en",
+                "gl": "US",
+            ]],
             "videoId": videoID,
             "contentCheckOk": true,
             "racyCheckOk": true
@@ -334,7 +353,9 @@ enum GGMusicYouTubeAudio {
         guard let body = try? JSONSerialization.data(withJSONObject: payload),
               let url = URL(string: "https://\(self.playerHost)/youtubei/v1/player?prettyPrint=false") else { return nil }
         return GGNetworkRequest(url: url, maxBytes: 2 * 1_024 * 1_024, allowedHosts: [self.playerHost],
-                                jsonBody: body, userAgent: self.clientUserAgent)
+                                jsonBody: body, userAgent: self.clientUserAgent,
+                                headerFields: ["X-YouTube-Client-Name": self.clientNumber,
+                                               "X-YouTube-Client-Version": self.clientVersion])
     }
 
     private static func details(from data: Data) -> Details? {
@@ -423,7 +444,9 @@ enum GGMusicYouTubeAudio {
                     try handle.close()
                     closed = true
                     guard lease.isActive else { throw CancellationError() }
-                    let imported = try await GGMusicLocalImport.prepare(stage, directory: directory, lease: lease,
+                    let remuxed = (try? await self.remuxedAudio(stage)) ?? stage
+                    defer { if remuxed != stage { try? FileManager.default.removeItem(at: remuxed) } }
+                    let imported = try await GGMusicLocalImport.prepare(remuxed, directory: directory, lease: lease,
                                                                         catalogTrack: track,
                                                                         expectedDuration: expectedDuration ?? source.duration,
                                                                         internetFilename: source.filename,
@@ -460,6 +483,35 @@ enum GGMusicYouTubeAudio {
                                        userAgent: self.clientUserAgent,
                                        headerFields: ["Range": "bytes=\(start)-\(end)", "Accept-Encoding": "identity"])
         return try await self.fetch(request)
+    }
+
+    /// DASH audio arrives as a fragmented `.m4a` whose `moov` repeats the track
+    /// duration in an edit list next to the fragment durations, so AVFoundation
+    /// reports twice the real length and `prepare` would reject every verified
+    /// download. A lossless passthrough remux into a plain `.m4a` keeps the
+    /// samples and normalises the duration without re-encoding.
+    private static func remuxedAudio(_ source: URL) async throws -> URL {
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("m4a")
+        let asset = AVURLAsset(url: source, options: [
+            AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue),
+        ])
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            throw Failure.unavailable
+        }
+        if #available(iOS 18.0, macOS 15.0, *) {
+            try await session.export(to: destination, as: .m4a)
+        } else {
+            session.outputURL = destination
+            session.outputFileType = .m4a
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                session.exportAsynchronously {
+                    continuation.resume()
+                }
+            }
+            guard session.status == .completed else { throw session.error ?? Failure.unavailable }
+        }
+        return destination
     }
 
     private static func fetch(_ request: GGNetworkRequest) async throws -> Data {

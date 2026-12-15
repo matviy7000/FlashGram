@@ -193,6 +193,38 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(recording.duration, 200)
     }
 
+    func testYouTubeSearchParsesTheTopResultCardAsTheOfficialSong() throws {
+        func subtitle(_ runs: [[String: Any]]) -> [String: Any] {
+            return ["runs": runs]
+        }
+        let card: [String: Any] = ["musicCardShelfRenderer": [
+            "title": subtitle([["text": "NO BATIDÃO"]]),
+            "subtitle": subtitle([
+                ["text": "Song"], ["text": " • "], ["text": "ZXKAI"], ["text": " & "], ["text": "slxughter"],
+                ["text": " • "], ["text": "1:30"],
+            ]),
+            "onTap": ["watchEndpoint": ["videoId": "ZB0amc1TZ3Y",
+                                        "watchEndpointMusicSupportedConfigs": ["watchEndpointMusicConfig": ["musicVideoType": "MUSIC_VIDEO_TYPE_ATV"]]]],
+        ]]
+        let album: [String: Any] = ["musicCardShelfRenderer": [
+            "title": subtitle([["text": "After Hours"]]),
+            "subtitle": subtitle([["text": "Album"], ["text": " • "], ["text": "The Weeknd"], ["text": " • "], ["text": "2020"]]),
+            "onTap": ["browseEndpoint": ["browseId": "MPREb_TH6Wut5eTMQ"]],
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: ["contents": [album, card]])
+        let results = try XCTUnwrap(GGMusicSongSearch.musicResults(data))
+        // An album, playlist or artist card opens a browse page, never a video.
+        XCTAssertEqual(results.count, 1)
+        let song = try XCTUnwrap(results.first)
+        XCTAssertEqual(song.sourceKey, "https://music.youtube.com/watch?v=ZB0amc1TZ3Y")
+        XCTAssertEqual(song.title, "NO BATIDÃO")
+        XCTAssertEqual(song.performer, "ZXKAI & slxughter")
+        XCTAssertEqual(song.duration, 90)
+        let service = GGMusicTrack(url: "https://open.spotify.com/track/0000000011ABCDEFGHIJKL",
+                                   title: "NO BATIDÃO", performer: "ZXKAI, slxughter", duration: 90)
+        XCTAssertNotNil(service.recordingMatch(song))
+    }
+
     func testYouTubePlayerResponseYieldsOnlyTheExactAACStream() throws {
         let catalog = GGMusicTrack(url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL",
                                    title: "Fíxture Song", performer: "Fixture Artist", duration: 200)
