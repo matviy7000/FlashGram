@@ -147,16 +147,15 @@ enum GGMusicAppearance {
     }
 
     static var current: GGMusicThemeStyle {
-        let activeFlash = GGAppearanceSnapshot.current.flashVariant
         if self.followsFlash.value {
-            switch activeFlash {
+            switch GGAppearanceSnapshot.current.flashVariant {
             case .flash: return .flashGram
             case .reverseFlash: return .reverseFlash
             case .off: break
             }
-        } else if activeFlash == .reverseFlash, self.style.value == .flashGram {
-            return .reverseFlash
         }
+        // An explicit choice is applied exactly: picking FlashGram while the app
+        // itself is in Reverse Flash must still give the Flash music theme.
         return self.style.value
     }
 }
