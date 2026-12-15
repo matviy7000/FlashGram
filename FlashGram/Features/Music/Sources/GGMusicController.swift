@@ -46,41 +46,206 @@ private final class GGMusicScreenNode: ASDisplayNode {
 }
 
 /// The strip a row uncovers while it follows the finger to the right: the
-/// action the swipe performs sits exposed behind the shifted row.
+/// queue glyph emerges on a dark themed surface and lights up in the active
+/// Flash or Reverse Flash palette once the pull crosses the commit threshold.
 private final class GGMusicPlayNextReveal: UIView {
-    /// Spotify's queue action is a solid green with a white glyph; the strip is
-    /// the only colour on the row, so the gesture reads at a glance.
-    static let color = UIColor(red: 0.11, green: 0.73, blue: 0.33, alpha: 1)
-    private let icon = UIImageView()
+    enum Theme {
+        case flash
+        case reverseFlash
 
-    init(tint: UIColor) {
+        static var current: Theme {
+            switch GGMusicAppearance.current {
+            case .reverseFlash:
+                return .reverseFlash
+            case .flashGram:
+                return .flash
+            default:
+                let variant = GGAppearanceSnapshot.current.flashVariant
+                if variant == .reverseFlash { return .reverseFlash }
+                if variant == .flash { return .flash }
+                return GGFlashState.variantSetting.value == GGFlashThemeVariant.reverseFlash.rawValue ? .reverseFlash : .flash
+            }
+        }
+
+        var unarmedColors: [CGColor] {
+            switch self {
+            case .flash:
+                return [UIColor(rgb: 0x2b0d0a).cgColor, UIColor(rgb: 0x441311).cgColor]
+            case .reverseFlash:
+                return [UIColor(rgb: 0x2a1c0d).cgColor, UIColor(rgb: 0x49310f).cgColor]
+            }
+        }
+
+        var armedColors: [CGColor] {
+            switch self {
+            case .flash:
+                return [UIColor(rgb: 0xb9221b).cgColor, UIColor(rgb: 0xe83b2e).cgColor]
+            case .reverseFlash:
+                return [UIColor(rgb: 0x9c5c08).cgColor, UIColor(rgb: 0xd89216).cgColor]
+            }
+        }
+    }
+
+    /// Vector queue glyph matching Spotify's add-to-queue mark: a leading `+`
+    /// beside a top track box with two queue lines underneath.
+    private static let queueIcon: UIImage = {
+        let size = CGSize(width: 24, height: 24)
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            let cg = renderer.cgContext
+            cg.setStrokeColor(UIColor.white.cgColor)
+            cg.setLineCap(.round)
+            cg.setLineJoin(.round)
+
+            cg.setLineWidth(1.95)
+            cg.move(to: CGPoint(x: 2.2, y: 6.6))
+            cg.addLine(to: CGPoint(x: 8.8, y: 6.6))
+            cg.move(to: CGPoint(x: 5.5, y: 3.3))
+            cg.addLine(to: CGPoint(x: 5.5, y: 9.9))
+            cg.strokePath()
+
+            let card = UIBezierPath(roundedRect: CGRect(x: 11.6, y: 4.0, width: 10.0, height: 5.2), cornerRadius: 1.5)
+            card.lineWidth = 1.85
+            card.lineJoinStyle = .round
+            card.stroke()
+
+            cg.setLineWidth(1.95)
+            cg.move(to: CGPoint(x: 2.8, y: 14.3))
+            cg.addLine(to: CGPoint(x: 21.6, y: 14.3))
+            cg.move(to: CGPoint(x: 2.8, y: 19.3))
+            cg.addLine(to: CGPoint(x: 21.6, y: 19.3))
+            cg.strokePath()
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+
+    private let strip = UIView()
+    private let unarmedGradient = CAGradientLayer()
+    private let armedSurface = UIView()
+    private let armedGradient = CAGradientLayer()
+    private let iconSlot = UIView()
+    private let icon = UIImageView()
+    private var laidOutSize: CGSize = .zero
+    private var currentOffset: CGFloat = 0
+    private(set) var isArmed = false
+
+    init(theme: Theme) {
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.isAccessibilityElement = false
-        self.backgroundColor = Self.color
-        self.icon.image = UIImage(systemName: "text.badge.plus",
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        self.clipsToBounds = true
+
+        self.strip.clipsToBounds = true
+        self.unarmedGradient.colors = theme.unarmedColors
+        self.unarmedGradient.startPoint = CGPoint(x: 0.80, y: 0.0)
+        self.unarmedGradient.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.strip.layer.addSublayer(self.unarmedGradient)
+
+        self.armedSurface.alpha = 0
+        self.armedGradient.colors = theme.armedColors
+        self.armedGradient.startPoint = CGPoint(x: 0.80, y: 0.0)
+        self.armedGradient.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.armedSurface.layer.addSublayer(self.armedGradient)
+        self.strip.addSubview(self.armedSurface)
+
+        self.iconSlot.bounds = CGRect(x: 0, y: 0, width: 24, height: 24)
+        self.icon.frame = self.iconSlot.bounds
+        self.icon.image = Self.queueIcon
         self.icon.tintColor = .white
         self.icon.contentMode = .scaleAspectFit
         self.icon.isAccessibilityElement = false
-        self.addSubview(self.icon)
-        self.alpha = 0
+        self.icon.alpha = 0
+        self.iconSlot.addSubview(self.icon)
+        self.strip.addSubview(self.iconSlot)
+        self.addSubview(self.strip)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        self.icon.frame = CGRect(x: 22, y: (self.bounds.height - 26) / 2, width: 26, height: 26)
+        let size = self.bounds.size
+        guard size != self.laidOutSize, size.width > 0, size.height > 0 else { return }
+        self.laidOutSize = size
+        self.strip.transform = .identity
+        self.strip.frame = CGRect(origin: .zero, size: size)
+        self.armedSurface.frame = self.strip.bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let span = min(1, 130 / size.width)
+        let start = CGPoint(x: 1 - span, y: 0)
+        let end = CGPoint(x: 1, y: 1)
+        self.unarmedGradient.startPoint = start
+        self.unarmedGradient.endPoint = end
+        self.unarmedGradient.frame = self.strip.bounds
+        self.armedGradient.startPoint = start
+        self.armedGradient.endPoint = end
+        self.armedGradient.frame = self.strip.bounds
+        CATransaction.commit()
+        self.setOffset(self.currentOffset)
     }
 
-    /// `progress` is 0 at rest and 1 once the row has travelled its full
-    /// unstretched distance, so the icon grows into place as the row moves.
-    func update(_ progress: CGFloat) {
-        let progress = min(1, max(0, progress))
-        self.alpha = progress
-        let scale = 0.8 + 0.2 * progress
-        self.icon.transform = CGAffineTransform(scaleX: scale, y: scale)
+    private var currentIconAlpha: CGFloat {
+        let emergence = max(0, min(1, (self.currentOffset - 10) / 24))
+        let revealProgress = min(1, self.currentOffset / 54)
+        let targetAlpha: CGFloat = self.isArmed ? 1.0 : (0.48 + 0.34 * revealProgress)
+        return emergence * targetAlpha
+    }
+
+    func setOffset(_ offset: CGFloat) {
+        let clamped = max(0, offset)
+        self.currentOffset = clamped
+        let width = self.bounds.width
+        let height = self.bounds.height
+        guard width > 0, height > 0 else { return }
+        self.strip.transform = CGAffineTransform(translationX: clamped - width, y: 0)
+        self.iconSlot.center = CGPoint(x: width - clamped * 0.5, y: height * 0.5)
+        self.icon.alpha = self.currentIconAlpha
+        let scale = 0.76 + 0.24 * min(1, clamped / 58)
+        self.iconSlot.transform = CGAffineTransform(scaleX: scale, y: scale)
+    }
+
+    func setArmed(_ armed: Bool, animated: Bool) {
+        guard self.isArmed != armed else { return }
+        self.isArmed = armed
+        let visibleAlpha = self.currentIconAlpha
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                self.armedSurface.alpha = armed ? 1 : 0
+                self.icon.alpha = visibleAlpha
+            }
+            if armed {
+                let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
+                pulse.values = [1.0, 1.20, 0.96, 1.0]
+                pulse.keyTimes = [0, 0.38, 0.76, 1.0]
+                pulse.duration = 0.26
+                pulse.calculationMode = .cubic
+                self.icon.layer.add(pulse, forKey: "armedPulse")
+            } else {
+                self.icon.layer.removeAnimation(forKey: "armedPulse")
+            }
+        } else {
+            self.armedSurface.alpha = armed ? 1 : 0
+            self.icon.alpha = visibleAlpha
+            self.icon.layer.removeAnimation(forKey: "armedPulse")
+        }
+    }
+
+    /// Closes the strip in lockstep with `cell.contentView.transform = .identity`
+    /// while keeping the icon bright until the row wipes over it.
+    func settleToRest() {
+        self.currentOffset = 0
+        let width = self.bounds.width
+        let height = self.bounds.height
+        guard width > 0, height > 0 else { return }
+        self.strip.transform = CGAffineTransform(translationX: -width, y: 0)
+        self.iconSlot.center = CGPoint(x: width, y: height * 0.5)
+        let endScale: CGFloat = self.isArmed ? 0.72 : 0.68
+        self.iconSlot.transform = CGAffineTransform(scaleX: endScale, y: endScale)
+    }
+
+    func fadeOutIconForSettle(triggered: Bool) {
+        UIView.animate(withDuration: 0.14, delay: triggered ? 0.11 : 0.06, options: [.beginFromCurrentState, .curveEaseIn]) {
+            self.icon.alpha = 0
+        }
     }
 }
 
@@ -88,10 +253,12 @@ private final class GGMusicPlayNextReveal: UIView {
 /// explicitly selected tracks can start an audio fetch.
 class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate, UIGestureRecognizerDelegate {
     private static let searchHeight: CGFloat = 52
-    /// How far a row has to travel to commit to its action, and the distance it
-    /// travels one to one before the pull starts to stretch.
-    private static let playNextSwipeThreshold: CGFloat = 36
-    private static let playNextSwipeRestDistance: CGFloat = 96
+    /// Offset where the swipe arms its queue action, the lower offset where
+    /// dragging back disarms it, and the 1:1 travel before rubber-banding begins.
+    private static let playNextArmOffset: CGFloat = 60
+    private static let playNextDisarmOffset: CGFloat = 50
+    private static let playNextFreeTravel: CGFloat = 76
+    private static let playNextStretchSpan: CGFloat = 88
     let session: GGMusicSession
     private let table: UITableView
     private lazy var playNextSwipe = UIPanGestureRecognizer(target: self, action: #selector(self.handlePlayNextSwipe(_:)))
@@ -99,7 +266,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private weak var revealedCell: UITableViewCell?
     private var revealView: GGMusicPlayNextReveal?
     private var revealFired = false
-    private weak var playNextFeedback: UIView?
+    private weak var activeToast: UIView?
     private let storm = GGFlashStormView(style: .settings)
     private let headerGlow = CAGradientLayer()
     private let playerSurface = CAGradientLayer()
@@ -173,6 +340,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.table = UITableView(frame: .zero, style: tableStyle)
         let data = session.context.sharedContext.currentPresentationData.with { $0 }
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
+        self._hasGlassStyle = true
         self.statusBar.statusBarStyle = data.theme.rootController.statusBarStyle.style
         self.subscriptions.add((session.changes |> deliverOnMainQueue).start(next: { [weak self] _ in self?.refreshSession() }))
         self.subscriptions.add((combineLatest(session.context.sharedContext.presentationData, GGLocalization.shared.languageCodeSignal)
@@ -295,10 +463,16 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             // it so a touch anywhere on the track moves the level relatively.
             self.volumeScrubber.frame = self.volumeView.frame
             self.panel.addSubview(self.volumeScrubber)
+            self.volumeView.disablesInteractiveTransitionGestureRecognizerNow = { true }
+            self.volumeView.disablesInteractiveModalDismiss = true
+            self.volumeScrubber.disablesInteractiveTransitionGestureRecognizerNow = { true }
+            self.volumeScrubber.disablesInteractiveModalDismiss = true
             self.panel.addSubview(self.playerMenu)
         } else {
             self.displayNode.view.addSubview(self.panel)
         }
+        self.seek.disablesInteractiveTransitionGestureRecognizerNow = { true }
+        self.seek.disablesInteractiveModalDismiss = true
         self.panel.addSubview(self.playerTitle)
         self.panel.addSubview(self.playerArtist)
         self.panel.addSubview(self.miniArtwork)
@@ -705,26 +879,17 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.presentNowPlaying()
     }
 
-    /// The player is a sheet over the list, not a pushed screen: the list stays
-    /// alive under it and is uncovered again as the sheet is pulled down.
+    /// The player is a modal sheet over the list, not a full-screen push: the
+    /// list stays alive under it and is uncovered again as the sheet is pulled
+    /// down.
     func presentNowPlaying(_ track: GGMusicTrack? = nil) {
-        guard self.allowsPlayer, self.isVisible, let root = self.view.window?.rootViewController,
-              root.presentedViewController == nil, self.presentedViewController == nil else { return }
-        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        guard self.allowsPlayer, self.isVisible,
+              let navigation = self.navigationController as? NavigationController,
+              !navigation.viewControllers.contains(where: { $0 is GGMusicNowPlayingController }) else { return }
+        self.view.endEditing(true)
         let player = GGMusicNowPlayingController(session: self.session, displayTrack: track)
-        // The sheet owns the whole screen; the screen's own header carries the
-        // controls, so the navigation bar would only add a second one.
-        player.displayNavigationBar = false
-        let navigation = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: data.theme))
-        navigation.setViewControllers([player], animated: false)
-        navigation.modalPresentationStyle = .pageSheet
-        if let sheet = navigation.sheetPresentationController {
-            sheet.detents = [.large()]
-            sheet.prefersGrabberVisible = false
-            sheet.preferredCornerRadius = 20
-            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
-        }
-        self.present(navigation, animated: true)
+        player.navigationPresentation = .modal
+        navigation.pushViewController(player)
     }
 
     @objc private func chooseEqualizer() {
@@ -803,6 +968,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                                              titleLine: self.playerTitle.font.lineHeight, artistLine: self.playerArtist.font.lineHeight)
         self.nowPlayingScroll.frame = CGRect(x: 0, y: 0, width: size.width, height: height)
         self.nowPlayingScroll.contentSize = CGSize(width: size.width, height: layout.contentHeight)
+        self.nowPlayingScroll.isScrollEnabled = layout.contentHeight > height + 0.5
         artwork.frame = layout.artwork
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -844,6 +1010,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
         // A row that was mid-swipe when the section reloads must not come back
         // shifted, and must not keep the reveal of the row it replaced.
+        cell.contentView.layer.removeAllAnimations()
         cell.contentView.transform = .identity
         for subview in cell.subviews where subview is GGMusicPlayNextReveal {
             subview.removeFromSuperview()
@@ -1036,30 +1203,40 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === self.playNextSwipe else { return true }
+        let translation = self.playNextSwipe.translation(in: self.table)
         let velocity = self.playNextSwipe.velocity(in: self.table)
-        guard velocity.x > abs(velocity.y) * 1.25, let indexPath = self.playNextSwipeIndexPath(self.playNextSwipe) else { return false }
+        let horizontal = (translation.x != 0 || translation.y != 0)
+            ? translation.x > abs(translation.y) * 1.15
+            : velocity.x > abs(velocity.y) * 1.15
+        guard horizontal, let indexPath = self.playNextSwipeIndexPath(self.playNextSwipe) else { return false }
         return self.playNextTrack(at: indexPath) != nil
     }
 
-    /// A row follows the finger while it is pulled to the right and uncovers
-    /// the action it will perform; past the threshold it commits, otherwise it
-    /// springs back. The row itself never leaves: the swipe is a decision, not
-    /// a drag and drop.
+    /// A row follows the finger smoothly to the right and uncovers the queue
+    /// icon in the active Flash or Reverse Flash palette; crossing the commit
+    /// threshold lights the strip and pops the icon, and releasing springs the
+    /// row smoothly back into place without any text overlay.
     @objc private func handlePlayNextSwipe(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
             self.clearPlayNextSwipe()
             guard let indexPath = self.playNextSwipeIndexPath(gesture), let track = self.playNextTrack(at: indexPath) else { return }
+            gesture.setTranslation(.zero, in: self.table)
             self.swipedTrack = (indexPath, track)
             guard let cell = self.table.cellForRow(at: indexPath) else { return }
-            let reveal = GGMusicPlayNextReveal(tint: self.musicAccent)
+            cell.contentView.layer.removeAllAnimations()
+            cell.contentView.transform = .identity
+            for subview in cell.subviews where subview is GGMusicPlayNextReveal {
+                subview.removeFromSuperview()
+            }
+            let reveal = GGMusicPlayNextReveal(theme: .current)
             reveal.frame = cell.bounds
             reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             if UIAccessibility.isReduceMotionEnabled {
-                // Nothing moves: the strip above the untouched row is the cue.
+                reveal.setOffset(56)
+                reveal.alpha = 0
                 cell.addSubview(reveal)
             } else {
-                self.preparePlayNextRow(cell)
                 cell.insertSubview(reveal, belowSubview: cell.contentView)
             }
             self.revealedCell = cell
@@ -1067,82 +1244,71 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         case .changed:
             guard self.swipedTrack != nil, let cell = self.revealedCell, let reveal = self.revealView else { return }
             let translation = gesture.translation(in: self.table).x
+            let offset = Self.playNextSwipeOffset(translation)
             if UIAccessibility.isReduceMotionEnabled {
                 cell.contentView.transform = .identity
-                reveal.alpha = min(0.72, 0.16 + 0.56 * min(1, max(0, translation / Self.playNextSwipeRestDistance)))
+                reveal.alpha = min(0.94, max(0, offset / Self.playNextArmOffset))
             } else {
-                let offset = Self.playNextSwipeOffset(translation)
                 cell.contentView.transform = CGAffineTransform(translationX: offset, y: 0)
-                reveal.update(offset / Self.playNextSwipeRestDistance)
+                reveal.setOffset(offset)
             }
-            if !self.revealFired, translation >= Self.playNextSwipeThreshold {
+            if !self.revealFired, offset >= Self.playNextArmOffset {
                 self.revealFired = true
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                reveal.setArmed(true, animated: true)
+                UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.85)
+            } else if self.revealFired, offset <= Self.playNextDisarmOffset {
+                self.revealFired = false
+                reveal.setArmed(false, animated: true)
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.45)
             }
         default:
             let swipe = self.swipedTrack
-            let triggered = gesture.state == .ended && self.isPlayNextSwipeTriggered(gesture)
             let cell = self.revealedCell
             let reveal = self.revealView
+            let armed = self.revealFired
+            let triggered = gesture.state == .ended && self.isPlayNextSwipeTriggered(gesture, armed: armed)
+            if triggered && !armed {
+                reveal?.setArmed(true, animated: true)
+                UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.85)
+            }
             self.swipedTrack = nil
             self.revealedCell = nil
             self.revealView = nil
             self.revealFired = false
             self.settlePlayNextSwipe(cell: cell, reveal: reveal, triggered: triggered)
             guard triggered, let swipe, self.playNextTrack(at: swipe.indexPath) == swipe.track else { return }
-            let rowFrame = self.table.convert(self.table.rectForRow(at: swipe.indexPath), to: self.displayNode.view)
             if swipe.track.externalURL != nil {
-                self.playSearchResult(swipe.track, next: true) { [weak self] in
-                    self?.showPlayNextFeedback(at: rowFrame)
-                }
-            } else if self.session.playNext(swipe.track, from: self.playbackPlaylistID) {
-                self.showPlayNextFeedback(at: rowFrame)
+                self.playSearchResult(swipe.track, next: true)
+            } else {
+                _ = self.session.playNext(swipe.track, from: self.playbackPlaylistID)
             }
+            UIAccessibility.post(notification: .announcement, argument: GGStrings.Music.playNext)
         }
     }
 
-    /// The row follows the finger one to one until the action is reachable and
-    /// then stretches, so pulling further keeps answering without throwing the
-    /// row across the screen.
+    /// C¹-continuous rubber-band curve: 1:1 with the finger up to `freeTravel`,
+    /// then hyperbolic resistance with matching unit slope at the join.
     private static func playNextSwipeOffset(_ translation: CGFloat) -> CGFloat {
         let distance = max(0, translation)
-        guard distance > self.playNextSwipeRestDistance else { return distance }
-        return min(180, self.playNextSwipeRestDistance + (distance - self.playNextSwipeRestDistance) * 0.34)
+        guard distance > self.playNextFreeTravel else { return distance }
+        let extra = distance - self.playNextFreeTravel
+        return self.playNextFreeTravel + (extra * self.playNextStretchSpan) / (extra + self.playNextStretchSpan)
     }
 
-    private func isPlayNextSwipeTriggered(_ gesture: UIPanGestureRecognizer) -> Bool {
-        let distance = gesture.translation(in: self.table).x
-        return distance >= Self.playNextSwipeThreshold
-            || (distance >= Self.playNextSwipeThreshold - 14 && gesture.velocity(in: self.table).x >= 350)
+    private func isPlayNextSwipeTriggered(_ gesture: UIPanGestureRecognizer, armed: Bool) -> Bool {
+        if armed { return true }
+        let offset = Self.playNextSwipeOffset(gesture.translation(in: self.table).x)
+        return offset >= 40 && gesture.velocity(in: self.table).x >= 460
     }
 
     private func clearPlayNextSwipe() {
+        self.revealedCell?.contentView.layer.removeAllAnimations()
         self.revealedCell?.contentView.transform = .identity
-        if let cell = self.revealedCell { self.resetPlayNextRow(cell) }
         self.revealView?.removeFromSuperview()
         self.revealedCell = nil
         self.revealView = nil
         self.revealFired = false
         self.swipedTrack = nil
-    }
-
-    /// The row becomes a card of its own while it is pulled aside, so its left
-    /// edge is rounded like the rest of the list's cards rather than staying a
-    /// full-width bar.
-    private func preparePlayNextRow(_ cell: UITableViewCell) {
-        let colors = self.session.context.sharedContext.currentPresentationData.with { $0.theme.list }
-        cell.contentView.backgroundColor = colors.itemBlocksBackgroundColor
-        cell.contentView.layer.cornerRadius = 12
-        cell.contentView.layer.cornerCurve = .continuous
-        cell.contentView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-        cell.contentView.clipsToBounds = true
-    }
-
-    private func resetPlayNextRow(_ cell: UITableViewCell) {
-        cell.contentView.backgroundColor = .clear
-        cell.contentView.layer.cornerRadius = 0
-        cell.contentView.layer.maskedCorners = []
-        cell.contentView.clipsToBounds = false
     }
 
     private func settlePlayNextSwipe(cell: UITableViewCell?, reveal: GGMusicPlayNextReveal?, triggered: Bool) {
@@ -1152,49 +1318,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         if UIAccessibility.isReduceMotionEnabled {
             cell.contentView.transform = .identity
-            UIView.animate(withDuration: 0.15, animations: {
+            UIView.animate(withDuration: 0.16, animations: {
                 reveal?.alpha = 0
             }, completion: { _ in
                 reveal?.removeFromSuperview()
             })
             return
         }
-        // Critically damped: the row returns to its rest without a negative
-        // excursion, which would poke it out of its own cell.
-        UIView.animate(withDuration: triggered ? 0.26 : 0.20, delay: 0,
-                       usingSpringWithDamping: 1.0,
-                       initialSpringVelocity: triggered ? 0.4 : 0.2,
-                       options: [.allowUserInteraction, .beginFromCurrentState],
-                       animations: {
+        // Near-critically damped spring: the row and the reveal strip close in
+        // lockstep with zero gap and no negative excursion past the left edge.
+        reveal?.fadeOutIconForSettle(triggered: triggered)
+        let animator = UIViewPropertyAnimator(duration: triggered ? 0.40 : 0.30, dampingRatio: 0.95) {
             cell.contentView.transform = .identity
-            reveal?.alpha = 0
-        }, completion: { _ in
+            reveal?.settleToRest()
+        }
+        animator.isUserInteractionEnabled = true
+        animator.addCompletion { _ in
             reveal?.removeFromSuperview()
-            self.resetPlayNextRow(cell)
-        })
-    }
-
-    private func showPlayNextFeedback(at rowFrame: CGRect) {
-        let view = self.displayNode.view
-        self.playNextFeedback?.removeFromSuperview()
-        let label = UILabel()
-        label.text = GGStrings.Music.playNext
-        label.font = .preferredFont(forTextStyle: .subheadline)
-        label.textColor = .white
-        label.textAlignment = .center
-        label.backgroundColor = self.musicAccent.mixedWith(.black, alpha: 0.42)
-        label.layer.cornerRadius = 16
-        label.clipsToBounds = true
-        label.isUserInteractionEnabled = false
-        label.isAccessibilityElement = false
-        let width = max(0, min(view.bounds.width - 32, label.intrinsicContentSize.width + 28))
-        label.frame = CGRect(x: 16, y: rowFrame.midY - 16, width: width, height: 32)
-        view.addSubview(label)
-        self.playNextFeedback = label
-        UIAccessibility.post(notification: .announcement, argument: label.text)
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, delay: 0.85, options: [.allowUserInteraction], animations: {
-            label.alpha = 0
-        }, completion: { _ in label.removeFromSuperview() })
+        }
+        animator.startAnimation()
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -1349,9 +1491,14 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     /// A non-blocking message at the bottom of the screen.
     func toast(_ message: String) {
+        if let top = (self.navigationController as? NavigationController)?.viewControllers.reversed().compactMap({ $0 as? GGMusicScreen }).first(where: { $0.isVisible }),
+           top !== self {
+            top.toast(message)
+            return
+        }
         guard self.isVisible, !message.isEmpty else { return }
         let view = self.displayNode.view
-        self.playNextFeedback?.removeFromSuperview()
+        self.activeToast?.removeFromSuperview()
         let label = UILabel()
         label.text = message
         label.font = .preferredFont(forTextStyle: .subheadline)
@@ -1369,16 +1516,30 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         label.frame = CGRect(x: (view.bounds.width - width) / 2, y: view.bounds.height - height - 96, width: width, height: height)
         label.autoresizingMask = [.flexibleTopMargin, .flexibleWidth]
         view.addSubview(label)
-        self.playNextFeedback = label
+        self.activeToast = label
         UIAccessibility.post(notification: .announcement, argument: message)
         UIView.animate(withDuration: 0.18, delay: 2.2, options: [.allowUserInteraction], animations: {
             label.alpha = 0
         }, completion: { _ in label.removeFromSuperview() })
     }
 
-    private var visibleNavigation: NavigationController? {
+    private var activeRootController: UIViewController? {
+        guard let navigation = self.navigationController as? NavigationController else { return nil }
+        let controllers = navigation.viewControllers
+        if let modalIndex = controllers.firstIndex(where: {
+            $0 is GGMusicNowPlayingController
+                || ($0 as? ViewController)?._presentedInModal == true
+                || ($0 as? ViewController)?.navigationPresentation == .modal
+        }) {
+            return modalIndex > 0 ? controllers[modalIndex - 1] : nil
+        }
+        return controllers.last
+    }
+
+    fileprivate var visibleNavigation: NavigationController? {
         guard self.isVisible, let navigation = self.navigationController as? NavigationController else { return nil }
-        if navigation.topViewController === self || (navigation.topViewController as? TabBarController)?.currentController === self {
+        let active = self.activeRootController
+        if active === self || (active as? TabBarController)?.currentController === self {
             return navigation
         }
         return nil
@@ -1813,7 +1974,9 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        self.playbackRequest = UUID()
+        if self.visibleNavigation == nil {
+            self.playbackRequest = UUID()
+        }
     }
 
     fileprivate override func makeSections() -> [GGMusicSection] {
@@ -1877,7 +2040,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         let id = self.playbackRequest
         let mayPlay = { [weak self] in
             guard let self else { return false }
-            return self.playbackRequest == id && self.navigationController?.topViewController === self
+            return self.playbackRequest == id && self.visibleNavigation != nil
                 && UIApplication.shared.applicationState == .active
         }
         let action = self.session.libraryAction()
@@ -1981,7 +2144,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 return
             }
             self.session.startDownloads([track], action: action, mode: .direct(source)) { [weak self] available in
-                guard let self, available == nil, self.navigationController?.topViewController === self else { return }
+                guard let self, available == nil, self.visibleNavigation != nil else { return }
                 self.toast(GGStrings.Music.networkAudioUnavailable)
             }
         }
@@ -2069,7 +2232,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                     return
                 }
             }
-            if case .matchPlaylist = mode, let self, self.navigationController?.topViewController === self {
+            if case .matchPlaylist = mode, let self, self.visibleNavigation != nil {
                 self.error(GGStrings.Music.matchAudioFilesResult(matched: String(prepared.count), skipped: String(urls.count - prepared.count)))
             }
         }

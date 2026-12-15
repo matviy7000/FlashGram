@@ -473,6 +473,7 @@ final class GGMusicTrackCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.clipsToBounds = true
         self.cover.layer.cornerRadius = 8
         self.name.font = .preferredFont(forTextStyle: .body)
         self.name.adjustsFontForContentSizeCategory = true
