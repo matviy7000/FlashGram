@@ -197,7 +197,9 @@ final class GGMusicSession {
         self.playlistId = playlistId
         let context = self.context
         var firstReference = initialReference
-        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, resolver: { selected in
+        let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, session: self, albumArt: { selected, reference in
+            GGMusicArtwork.playbackAlbumArt(selected, reference: reference, context: context)
+        }, resolver: { selected in
             // Reuse the reference the lookup just checked. Later selections still resolve fresh.
             if let reference = firstReference {
                 firstReference = nil

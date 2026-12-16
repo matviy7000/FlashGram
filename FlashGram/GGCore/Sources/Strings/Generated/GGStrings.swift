@@ -11961,6 +11961,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installApp")
         }
 
+        /// Add this app to your library and confirm it before installing.
+        public static var installBlocked: Swift.String {
+            return GGLocalization.shared.string("signingManager.installBlocked")
+        }
+
         /// Install this IPA on the paired device?
         public static var installConfirm: Swift.String {
             return GGLocalization.shared.string("signingManager.installConfirm")
@@ -11976,6 +11981,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installHistory")
         }
 
+        /// This app is not signed by this device or its certificate expired. Sign it first, then install.
+        public static var installNotLocallySignedError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installNotLocallySignedError")
+        }
+
         /// iOS rejected installation. Check Developer Mode, the provisioning profile and the signing team of any installed copy.
         public static var installRejectedError: Swift.String {
             return GGLocalization.shared.string("signingManager.installRejectedError")
@@ -11989,6 +11999,11 @@ public enum GGStrings {
         /// The file could not be uploaded to the paired device. Check available space and retry.
         public static var installTransferError: Swift.String {
             return GGLocalization.shared.string("signingManager.installTransferError")
+        }
+
+        /// On-device installation is not supported by this build. Sign and export instead.
+        public static var installUnavailableError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installUnavailableError")
         }
 
         /// Installation

@@ -71,7 +71,9 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
     private var lastProgress = CFAbsoluteTimeGetCurrent()
 
     init(link: GGMusicServiceLink, maximumTracks: Int) {
-        self.url = link.original
+        // A single track or episode has no list to load: its embed page carries
+        // the item's own title, credits, length and cover.
+        self.url = link.isSpotifyItem ? link.embed : link.original
         self.embedURL = link.isSpotifyPlaylist && link.original.path != link.embed.path ? link.embed : nil
         self.maximumTracks = maximumTracks
         let configuration = WKWebViewConfiguration()
@@ -230,28 +232,67 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         const parts = location.pathname.split('/').filter(Boolean);
         const id = parts[parts.length - 1];
         const empty = { total: 0, rows: [] };
+        const upgradeCover = value => String(value ?? '')
+            .replace(/ab67616d0000(?:4851|1e02)/g, 'ab67616d0000b273')
+            .slice(0, 512);
+        const bestImage = sources => {
+            if (!Array.isArray(sources) || sources.length === 0) return '';
+            let best = sources[0];
+            for (const entry of sources) {
+                if ((entry?.width ?? entry?.maxWidth ?? 0) > (best?.width ?? best?.maxWidth ?? 0)) best = entry;
+            }
+            return best?.url ?? '';
+        };
         if (parts[0] === 'embed') {
             try {
                 const entity = JSON.parse(document.getElementById('__NEXT_DATA__').textContent)
                     ?.props?.pageProps?.state?.data?.entity;
-                if (entity?.uri !== 'spotify:playlist:' + id || !Array.isArray(entity.trackList)) return empty;
-                const rows = entity.trackList.slice(0, 10000).flatMap((track, position) => {
-                    if (typeof track?.uri !== 'string') return [];
-                    const match = /^spotify:(track|episode):([A-Za-z0-9]{22})$/.exec(track.uri);
-                    if (!match) return [];
-                    const seconds = Number.isFinite(track.duration) ? Math.min(604800, Math.max(0, Math.floor(track.duration / 1000))) : 0;
-                    return {
-                        position,
-                        url: 'https://open.spotify.com/' + match[1] + '/' + match[2],
-                        title: String(track.title ?? '').slice(0, 512),
-                        artist: String(track.subtitle ?? '').slice(0, 512),
-                        image: '',
-                        isrc: String(track.externalIds?.isrc ?? track.external_ids?.isrc ?? track.isrc ?? '').slice(0, 32),
-                        duration: Math.floor(seconds / 3600) + ':' + Math.floor(seconds / 60) % 60 + ':' + seconds % 60
-                    };
-                });
-                const total = Number.isSafeInteger(entity.totalCount) && entity.totalCount >= rows.length ? entity.totalCount : 0;
-                return { total, rows, title: String(entity.name ?? entity.title ?? '').slice(0, 256) };
+                if (typeof entity?.uri !== 'string') return empty;
+                const entityMatch = /^spotify:(track|episode|playlist|album):([A-Za-z0-9]{22})$/.exec(entity.uri);
+                if (!entityMatch || entityMatch[1] !== parts[1] || entityMatch[2] !== id) return empty;
+                const kind = entityMatch[1];
+                const entityCover = upgradeCover(bestImage(entity.coverArt?.sources ?? entity.visualIdentity?.image ?? entity.images) || entity.image || '');
+                if (Array.isArray(entity.trackList)) {
+                    const rows = entity.trackList.slice(0, 10000).flatMap((track, position) => {
+                        if (typeof track?.uri !== 'string') return [];
+                        const match = /^spotify:(track|episode):([A-Za-z0-9]{22})$/.exec(track.uri);
+                        if (!match) return [];
+                        const seconds = Number.isFinite(track.duration) ? Math.min(604800, Math.max(0, Math.floor(track.duration / 1000))) : 0;
+                        const trackCover = upgradeCover(bestImage(track.coverArt?.sources ?? track.images) || track.imageUrl || track.image || (kind === 'album' ? entityCover : ''));
+                        return {
+                            position,
+                            url: 'https://open.spotify.com/' + match[1] + '/' + match[2],
+                            title: String(track.title ?? '').slice(0, 512),
+                            artist: String(track.subtitle ?? '').slice(0, 512),
+                            image: trackCover,
+                            isrc: String(track.externalIds?.isrc ?? track.external_ids?.isrc ?? track.isrc ?? '').slice(0, 32),
+                            duration: Math.floor(seconds / 3600) + ':' + Math.floor(seconds / 60) % 60 + ':' + seconds % 60
+                        };
+                    });
+                    const total = Number.isSafeInteger(entity.totalCount) && entity.totalCount >= rows.length ? entity.totalCount : 0;
+                    return { total, rows, title: String(entity.name ?? entity.title ?? '').slice(0, 256) };
+                }
+                // A single track/episode embed carries the item itself. The
+                // duration is in milliseconds on episode embeds, seconds on the
+                // plain track page; it comes with no list, so total is 1.
+                const seconds = entity.durationMs != null ? Math.floor(entity.durationMs / 1000)
+                    : Number.isFinite(entity.duration) ? Math.floor(entity.duration) : 0;
+                const image = entityCover;
+                const artist = String(entity.artist?.name ?? entity.artists?.[0]?.name ?? entity.publisher ?? entity.subtitle ?? '').slice(0, 512);
+                const title = String(entity.name ?? entity.title ?? '').slice(0, 512);
+                return {
+                    total: 1,
+                    title: title.slice(0, 256),
+                    rows: [{
+                        position: 0,
+                        url: 'https://open.spotify.com/' + kind + '/' + id,
+                        title,
+                        artist,
+                        image,
+                        isrc: String(entity.externalIds?.isrc ?? entity.external_ids?.isrc ?? entity.isrc ?? '').slice(0, 32),
+                        duration: Math.floor(Math.max(0, Math.min(604800, seconds)) / 3600) + ':' + Math.floor(Math.max(0, Math.min(604800, seconds)) / 60) % 60 + ':' + Math.max(0, Math.min(604800, seconds)) % 60
+                    }]
+                };
             } catch (_) { return empty; }
         }
         const list = document.querySelector('[data-testid="infinite-scroll-list"]') ??
@@ -282,12 +323,13 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             const aria = row.closest('[aria-rowindex]')?.getAttribute('aria-rowindex');
             const position = index != null && /^\d+$/.test(index) ? Number(index) :
                 aria != null && /^\d+$/.test(aria) && Number(aria) >= 2 ? Number(aria) - 2 : null;
+            const stateCover = bestImage(audioTrack?.albumOfTrack?.coverArt?.sources ?? audioTrack?.coverArt?.sources);
             return [{
                 position,
                 url: link.href,
                 title: (link.textContent || '').trim().slice(0, 512),
                 artist: Array.from(row.querySelectorAll('a[href*="/artist/"], a[href*="/show/"]'), artist => artist.textContent.trim()).join(', ').slice(0, 512),
-                image: (image?.currentSrc || image?.src || '').slice(0, 512),
+                image: upgradeCover(stateCover || image?.currentSrc || image?.src || ''),
                 isrc: String(audioTrack?.externalIds?.isrc ?? audioTrack?.external_ids?.isrc ?? audioTrack?.isrc ?? '').slice(0, 32),
                 duration: (row.querySelector('[data-testid="track-duration"]')?.textContent || '').trim()
             }];

@@ -16,6 +16,9 @@ final class GGMusicSeekSlider: UISlider {
     private var startValue: Float = 0
     private var startTouchX: CGFloat = 0
     private(set) var isScrubbing = false
+    /// True only while `endTracking` dispatches the release `.valueChanged`,
+    /// so the owner commits one seek on release and not on every drag update.
+    private(set) var isCommitting = false
 
     override func trackRect(forBounds bounds: CGRect) -> CGRect {
         let track = super.trackRect(forBounds: bounds)
@@ -53,14 +56,17 @@ final class GGMusicSeekSlider: UISlider {
         // The seek is committed once, on release. A tap that did not move the
         // thumb must not restart playback at the current position.
         let moved = self.isScrubbing && self.value != self.startValue
-        self.isScrubbing = false
         if moved {
+            self.isCommitting = true
             self.sendActions(for: .valueChanged)
+            self.isCommitting = false
         }
+        self.isScrubbing = false
     }
 
     override func cancelTracking(with event: UIEvent?) {
         self.isScrubbing = false
+        self.isCommitting = false
     }
 }
 

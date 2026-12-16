@@ -47,6 +47,11 @@ public final class GGSettingsStore {
         return self.revisionCell.signal()
     }
 
+    /// Synchronous revision value for caches keyed by settings state.
+    public var currentRevision: UInt64 {
+        return self.revisionCell.current
+    }
+
     public var registeredAccounts: [GGAccountID] {
         return self.lock.withLock {
             return self.accountFiles.keys.sorted()

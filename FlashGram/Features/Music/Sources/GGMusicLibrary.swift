@@ -6,7 +6,7 @@ import AccountContext
 import SwiftSignalKit
 import GGCore
 
-struct GGMusicTrack: Codable, Equatable, GGSettingValue {
+struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
     struct Recording: Hashable {
         let title: String
         let performer: String
@@ -29,7 +29,7 @@ struct GGMusicTrack: Codable, Equatable, GGSettingValue {
         }
     }
 
-    struct LocalAudio: Codable, Equatable {
+    struct LocalAudio: Codable, Equatable, Hashable {
         static let maximumBytes = 256 * 1_024 * 1_024
         let bytes: Int
         let name: String
@@ -295,15 +295,45 @@ enum GGMusicLibrary {
         return directory(context).appendingPathComponent(offlineFileName(track))
     }
 
+    private static let offlineNameLock = NSLock()
+    private static var offlineNameCache: [GGMusicTrack: String] = [:]
+    private static let offlineNameEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }()
+    private static let offlineNameHexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
     static func offlineFileName(_ track: GGMusicTrack) -> String {
+        self.offlineNameLock.lock()
+        if let cached = self.offlineNameCache[track] {
+            self.offlineNameLock.unlock()
+            return cached
+        }
+        // The encoder is reused and only touched under the lock.
+        let data = (try? self.offlineNameEncoder.encode(track)) ?? Data()
+        self.offlineNameLock.unlock()
+
         // Bind the file to the entire accepted snapshot, not just its UUID. Replacing a
         // track under the same UUID must neither play the old bytes nor delete the new copy.
         // All fields are bounded by validate(); the suffix contains no user/provider path.
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = (try? encoder.encode(track)) ?? Data()
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        return track.id + "." + digest + ".audio"
+        let hexChars = self.offlineNameHexDigits
+        let hash = SHA256.hash(data: data)
+        var hex = [UInt8]()
+        hex.reserveCapacity(64)
+        for byte in hash {
+            hex.append(hexChars[Int(byte >> 4)])
+            hex.append(hexChars[Int(byte & 0x0f)])
+        }
+        let result = track.id + "." + String(decoding: hex, as: UTF8.self) + ".audio"
+
+        self.offlineNameLock.lock()
+        if self.offlineNameCache.count >= 4096 {
+            self.offlineNameCache.removeAll(keepingCapacity: true)
+        }
+        self.offlineNameCache[track] = result
+        self.offlineNameLock.unlock()
+        return result
     }
 
     static func isOffline(_ track: GGMusicTrack, context: AccountContext) -> Bool {

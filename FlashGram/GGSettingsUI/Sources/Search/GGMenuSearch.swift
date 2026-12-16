@@ -79,13 +79,36 @@ private func ggMenuScreenPath(_ screen: GGMenuScreenID, depth: Int = 0) -> [Stri
 
 /// Every visible place, in menu order. Rows hidden by their own condition (or living on a screen
 /// that is not reachable) are left out: a result must open something that is really there.
+private let ggMenuSearchIndexLock = NSLock()
+private var ggMenuSearchIndexCache: [String: [GGMenuSearchEntry]] = [:]
+
 func ggMenuSearchIndex(menuContext: GGMenuContext, labelsIn language: String? = nil) -> [GGMenuSearchEntry] {
-    if let language, language != GGLocalization.shared.languageCode {
-        return GGLocalization.shared.withLookupLanguage(language) {
+    let resolvedLanguage = language ?? GGLocalization.shared.languageCode
+    let key = "\(menuContext.accountID.rawValue)|\(resolvedLanguage)|\(GGMenuStorage.shared.revision)|\(GGSettingsStore.shared.currentRevision)"
+    ggMenuSearchIndexLock.lock()
+    if let cached = ggMenuSearchIndexCache[key] {
+        ggMenuSearchIndexLock.unlock()
+        return cached
+    }
+    ggMenuSearchIndexLock.unlock()
+
+    let entries: [GGMenuSearchEntry]
+    if resolvedLanguage != GGLocalization.shared.languageCode {
+        entries = GGLocalization.shared.withLookupLanguage(resolvedLanguage) {
             ggBuildMenuSearchIndex(menuContext: menuContext)
         }
+    } else {
+        entries = ggBuildMenuSearchIndex(menuContext: menuContext)
     }
-    return ggBuildMenuSearchIndex(menuContext: menuContext)
+
+    ggMenuSearchIndexLock.lock()
+    // The menu is registered once at launch; a handful of languages covers every search path.
+    if ggMenuSearchIndexCache.count >= 8 {
+        ggMenuSearchIndexCache.removeAll(keepingCapacity: true)
+    }
+    ggMenuSearchIndexCache[key] = entries
+    ggMenuSearchIndexLock.unlock()
+    return entries
 }
 
 private func ggBuildMenuSearchIndex(menuContext: GGMenuContext) -> [GGMenuSearchEntry] {

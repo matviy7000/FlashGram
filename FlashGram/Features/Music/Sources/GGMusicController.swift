@@ -294,7 +294,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let playerArtist = UILabel()
     private let miniArtwork = UIImageView()
     private let miniArtworkRequest = MetaDisposable()
-    private var miniArtworkItem: GGMusicPlaybackItem?
+    private var miniArtworkTrackKey: String?
+    private var miniArtworkRequestKey: String?
     private let openPlayerButton = UIButton(type: .system)
     private let rhythm = GGMusicRhythmView(frame: .zero)
     private let seek = GGMusicSeekSlider()
@@ -722,18 +723,34 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.playerTitle.text = text
         self.playerArtist.text = track?.performer
         let current = state?.item as? GGMusicPlaybackItem
-        if !self.isFullPlayer, self.miniArtworkItem !== current {
-            self.miniArtworkItem = current
-            self.miniArtwork.image = UIImage(systemName: "music.note")
-            self.miniArtwork.contentMode = .center
-            if let current {
-                self.miniArtworkRequest.set((ggMusicCover(context: self.session.context, item: current, thumbnail: true) |> deliverOnMainQueue).start(next: { [weak self, weak current] image in
-                    guard let self, let current, self.miniArtworkItem === current, let image else { return }
-                    self.miniArtwork.image = image
-                    self.miniArtwork.contentMode = .scaleAspectFill
-                }))
-            } else {
-                self.miniArtworkRequest.set(nil)
+        if !self.isFullPlayer {
+            let miniTrack = current?.track ?? self.displayedTrack
+            let trackKey = miniTrack?.sourceKey
+            let albumArtToken = current?.albumArt?.fullSizeResource.id.stringRepresentation ?? ""
+            let requestKey = trackKey.map { "\($0)|\(current != nil ? 1 : 0)|\(albumArtToken)|\(miniTrack?.artworkURL ?? "")" }
+            if self.miniArtworkRequestKey != requestKey {
+                let changedTrack = self.miniArtworkTrackKey != trackKey
+                self.miniArtworkTrackKey = trackKey
+                self.miniArtworkRequestKey = requestKey
+                if changedTrack {
+                    self.miniArtwork.image = UIImage(systemName: "music.note")
+                    self.miniArtwork.contentMode = .center
+                }
+                if let current {
+                    self.miniArtworkRequest.set((ggMusicCover(context: self.session.context, item: current, thumbnail: true) |> deliverOnMainQueue).start(next: { [weak self] image in
+                        guard let self, self.miniArtworkRequestKey == requestKey, let image else { return }
+                        self.miniArtwork.image = image
+                        self.miniArtwork.contentMode = .scaleAspectFill
+                    }))
+                } else if let miniTrack {
+                    self.miniArtworkRequest.set((GGMusicArtwork.image(miniTrack, context: self.session.context, thumbnail: true) |> deliverOnMainQueue).start(next: { [weak self] image in
+                        guard let self, self.miniArtworkRequestKey == requestKey, let image else { return }
+                        self.miniArtwork.image = image
+                        self.miniArtwork.contentMode = .scaleAspectFill
+                    }))
+                } else {
+                    self.miniArtworkRequest.set(nil)
+                }
             }
         }
         self.openPlayerButton.accessibilityLabel = GGStrings.Music.nowPlaying
@@ -787,7 +804,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     @objc private func seekPreviewChanged() {
         guard self.isFullPlayer else { return }
-        if !self.seek.isScrubbing { self.seekChanged() }
+        // Commit once when the slider finishes tracking (finger release).
+        if self.seek.isCommitting { self.seekChanged() }
+        // Update labels while scrubbing (from continueTracking) or after release/cancel.
         let position = Double(self.seek.value)
         self.elapsed.text = Self.playerTime(position)
         self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
@@ -1589,7 +1608,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
 
     func importServicePlaylist(_ link: GGMusicServiceLink, target: String?, title: String? = nil) {
         let source: GGMusicImportController.Source
-        if link.isSpotifyPlaylist {
+        if link.isSpotifyPlaylist || link.isSpotifyItem {
             source = .spotify(link)
         } else if let id = link.youtubePlaylistID {
             source = .youtube(id, title)
@@ -1632,12 +1651,36 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     deinit { self.subscriptions.dispose(); self.miniArtworkRequest.dispose(); self.variants.dispose() }
 }
 
+func ggPresentMusicNowPlaying(session: GGMusicSession, navigationController: NavigationController?, present: (ViewController) -> Void) -> Bool {
+    let track = (session.playerState?.item as? GGMusicPlaybackItem)?.track ?? session.requestedTrack
+    guard track != nil || session.playerState != nil else { return false }
+    if let navigationController {
+        if navigationController.viewControllers.contains(where: { $0 is GGMusicNowPlayingController }) {
+            return true
+        }
+        let player = GGMusicNowPlayingController(session: session, displayTrack: track)
+        player.navigationPresentation = .modal
+        navigationController.pushViewController(player)
+        return true
+    }
+    let player = GGMusicNowPlayingController(session: session, displayTrack: track)
+    player.navigationPresentation = .modal
+    present(player)
+    return true
+}
+
 private final class GGMusicNowPlayingController: GGMusicScreen {
+    private static let coverColorCache: NSCache<AnyObject, UIColor> = {
+        let cache = NSCache<AnyObject, UIColor>()
+        cache.countLimit = 128
+        return cache
+    }()
     private let placeholder = UIImage(systemName: "music.note")
     private let artwork = UIImageView()
     private let artworkRequest = MetaDisposable()
     private let displayTrack: GGMusicTrack?
-    private var artworkKey: String?
+    private var artworkTrackKey: String?
+    private var artworkRequestKey: String?
     override var screenTitle: String { return GGStrings.Music.nowPlaying }
     fileprivate override var playerArtwork: UIView? { return self.artwork }
     fileprivate override var isFullPlayer: Bool { return true }
@@ -1677,22 +1720,34 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
     fileprivate override func updatePlaybackArtwork() {
         let track = self.displayedTrack
         let item = self.session.playerState?.item as? GGMusicPlaybackItem
-        let key = track?.sourceKey
-        guard self.artworkKey != key else { return }
-        self.artworkKey = key
-        self.displayArtwork(nil)
-        guard let track else { self.artworkRequest.set(nil); return }
+        let trackKey = track?.sourceKey
+        let matchingItem = (item != nil && item?.track.sourceKey == trackKey) ? item : nil
+        let albumArtToken = matchingItem?.albumArt?.fullSizeResource.id.stringRepresentation ?? ""
+        let requestKey = trackKey.map { "\($0)|\(matchingItem != nil ? 1 : 0)|\(albumArtToken)|\(track?.artworkURL ?? "")" }
+        guard self.artworkRequestKey != requestKey else { return }
+        let changedTrack = self.artworkTrackKey != trackKey
+        self.artworkTrackKey = trackKey
+        self.artworkRequestKey = requestKey
+        if changedTrack {
+            self.displayArtwork(nil)
+        }
+        guard let track else {
+            self.artworkRequest.set(nil)
+            return
+        }
         // The tapped row can carry its own service artwork before playback has
-        // published an item; once the item exists its album art is preferred.
+        // published an item; once the item exists its full-size album art is preferred.
         let request: Signal<UIImage?, NoError>
-        if let item, item.track.sourceKey == track.sourceKey {
-            request = ggMusicCover(context: self.session.context, item: item)
+        if let matchingItem {
+            request = ggMusicCover(context: self.session.context, item: matchingItem, thumbnail: false)
         } else {
-            request = GGMusicArtwork.image(track, context: self.session.context)
+            request = GGMusicArtwork.image(track, context: self.session.context, thumbnail: false)
         }
         self.artworkRequest.set((request |> deliverOnMainQueue).start(next: { [weak self] image in
-            guard let self, self.artworkKey == key else { return }
-            self.displayArtwork(image)
+            guard let self, self.artworkRequestKey == requestKey else { return }
+            if image != nil || self.artwork.image === self.placeholder {
+                self.displayArtwork(image)
+            }
         }))
     }
 
@@ -1703,9 +1758,14 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
         let animate = artwork.window != nil && !UIAccessibility.isReduceMotionEnabled
         let color: UIColor? = image.flatMap { image in
             guard let pixels = image.cgImage, pixels.height > 4 else { return nil }
+            if let cached = Self.coverColorCache.object(forKey: pixels) {
+                return cached
+            }
             let strip = pixels.height / 4
             guard let lowerEdge = pixels.cropping(to: CGRect(x: 0, y: pixels.height - strip, width: pixels.width, height: strip)) else { return nil }
-            return averageColor(from: UIImage(cgImage: lowerEdge))
+            let computed = averageColor(from: UIImage(cgImage: lowerEdge))
+            Self.coverColorCache.setObject(computed, forKey: pixels)
+            return computed
         }
         self.setNowPlayingCoverColor(color, animated: animate)
         let update = {
@@ -1957,7 +2017,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
                 self.prompt(title: GGStrings.Music.addLink, url: true) { [weak self] url in
                     guard let self else { return }
                     guard let link = GGMusicServiceLink(url) else { self.error(GGStrings.Music.invalidLink); return }
-                    if link.isSpotifyPlaylist || link.youtubePlaylistID != nil {
+                    if link.isSpotifyPlaylist || link.isSpotifyItem || link.youtubePlaylistID != nil {
                         self.importServicePlaylist(link, target: nil)
                         return
                     }
@@ -2185,7 +2245,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
                 self.prompt(title: GGStrings.Music.addLink, url: true) { [weak self] url in
                     guard let self else { return }
                     guard let link = GGMusicServiceLink(url) else { self.error(GGStrings.Music.invalidLink); return }
-                    if link.isSpotifyPlaylist || link.youtubePlaylistID != nil {
+                    if link.isSpotifyPlaylist || link.isSpotifyItem || link.youtubePlaylistID != nil {
                         self.importServicePlaylist(link, target: self.id)
                     } else {
                         self.mutate { $0.tracks.append(GGMusicTrack(url: link.original.absoluteString)) }

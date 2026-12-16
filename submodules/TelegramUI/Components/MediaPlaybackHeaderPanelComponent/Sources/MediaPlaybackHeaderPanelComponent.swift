@@ -258,7 +258,20 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
                 }
                 panel.tapAction = { [weak self] in
                     self?.performAction({ [weak self] in
-                        guard let self, let component = self.component, let controller = component.controller(), let navigationController = controller.navigationController as? NavigationController else {
+                        guard let self, let component = self.component, let controller = component.controller() else {
+                            return
+                        }
+                        let navigationController = controller.navigationController as? NavigationController
+                        if let customLocation = component.data.playlistLocation as? InteractiveSharedMediaPlaylistLocation {
+                            self.window?.endEditing(true)
+                            if customLocation.openPlaylistPlayer(context: component.context, navigationController: navigationController, present: { [weak controller] playerController in
+                                guard let controller else { return }
+                                controller.present(playerController, in: .window(.root))
+                            }) {
+                                return
+                            }
+                        }
+                        guard let navigationController else {
                             return
                         }
 

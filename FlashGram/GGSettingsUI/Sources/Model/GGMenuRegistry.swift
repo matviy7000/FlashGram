@@ -85,7 +85,13 @@ final class GGMenuStorage {
     /// Group child row id → group row id.
     private(set) var groupByChildId: [String: String] = [:]
     /// Demo registration only: show tabs and categories that have no rows yet.
-    var showsEmptyTabs = false
+    var showsEmptyTabs = false {
+        didSet {
+            if oldValue != self.showsEmptyTabs {
+                self.invalidate()
+            }
+        }
+    }
     private(set) var chatModifiers: [ChatModifier] = []
     private(set) var chatListModifiers: [ChatListModifier] = []
     private var modifierIds = Set<String>()
@@ -94,11 +100,14 @@ final class GGMenuStorage {
 
     private var sortedSectionsCache: [GGMenuScreenID: [GGMenuSectionDescriptor]] = [:]
     private var sortedRowsCache: [GGMenuSectionID: [GGMenuRow]] = [:]
+    /// Bumped on every registration change so derived indexes (search, assistant) can be cached.
+    private(set) var revision = 0
 
     private init() {
     }
 
     private func invalidate() {
+        self.revision += 1
         self.sortedSectionsCache.removeAll()
         self.sortedRowsCache.removeAll()
     }

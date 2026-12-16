@@ -1,14 +1,35 @@
 import Foundation
+import Display
 import AccountContext
 import SwiftSignalKit
 import TelegramCore
 import TelegramUIPreferences
+import MusicAlbumArtResources
 
-struct GGMusicPlaylistIdentity: SharedMediaPlaylistId, SharedMediaPlaylistLocation {
+final class GGMusicPlaylistSessionBox {
+    weak var session: GGMusicSession?
+
+    init(_ session: GGMusicSession? = nil) {
+        self.session = session
+    }
+}
+
+struct GGMusicPlaylistIdentity: SharedMediaPlaylistId, InteractiveSharedMediaPlaylistLocation {
     let value: String
+    let sessionBox: GGMusicPlaylistSessionBox
+
+    init(value: String, session: GGMusicSession? = nil) {
+        self.value = value
+        self.sessionBox = GGMusicPlaylistSessionBox(session)
+    }
 
     func isEqual(to: SharedMediaPlaylistId) -> Bool { return (to as? GGMusicPlaylistIdentity)?.value == self.value }
     func isEqual(to: SharedMediaPlaylistLocation) -> Bool { return (to as? GGMusicPlaylistIdentity)?.value == self.value }
+
+    func openPlaylistPlayer(context: AccountContext, navigationController: NavigationController?, present: (ViewController) -> Void) -> Bool {
+        guard let session = self.sessionBox.session else { return false }
+        return ggPresentMusicNowPlaying(session: session, navigationController: navigationController, present: present)
+    }
 }
 
 private struct GGMusicItemIdentity: SharedMediaPlaylistItemId {
@@ -19,10 +40,23 @@ private struct GGMusicItemIdentity: SharedMediaPlaylistItemId {
 final class GGMusicPlaybackItem: SharedMediaPlaylistItem {
     let track: GGMusicTrack
     let reference: FileMediaReference?
+    let albumArt: SharedMediaPlaybackAlbumArt?
 
-    init(track: GGMusicTrack, reference: FileMediaReference?) {
+    init(track: GGMusicTrack, reference: FileMediaReference?, albumArt: SharedMediaPlaybackAlbumArt? = nil) {
         self.track = track
         self.reference = reference
+        if let albumArt {
+            self.albumArt = albumArt
+        } else if let reference {
+            let title = track.title.isEmpty ? "FlashGram" : track.title
+            let performer = track.performer.isEmpty ? title : track.performer
+            self.albumArt = SharedMediaPlaybackAlbumArt(
+                thumbnailResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performer, isThumbnail: true),
+                fullSizeResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performer, isThumbnail: false)
+            )
+        } else {
+            self.albumArt = nil
+        }
     }
 
     var stableId: AnyHashable { return self.track.id }
@@ -32,7 +66,7 @@ final class GGMusicPlaybackItem: SharedMediaPlaylistItem {
         return SharedMediaPlaybackData(type: .music, source: .telegramFile(reference: reference, isCopyProtected: false, isViewOnce: false))
     }
     var displayData: SharedMediaPlaybackDisplayData? {
-        return .music(title: self.track.title, performer: self.track.performer, albumArt: nil, long: self.track.duration > 600, caption: nil)
+        return .music(title: self.track.title, performer: self.track.performer, albumArt: self.albumArt, long: self.track.duration > 600, caption: nil)
     }
 }
 
@@ -41,10 +75,12 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     private let identity: GGMusicPlaylistIdentity
     private var tracks: [GGMusicTrack]
     private let resolver: (GGMusicTrack) -> Signal<FileMediaReference?, NoError>
+    private let albumArtResolver: ((GGMusicTrack, FileMediaReference) -> Signal<SharedMediaPlaybackAlbumArt?, NoError>)?
     private var addedTracks: [GGMusicTrack] = []
     private var addedResolvers: [String: () -> Signal<FileMediaReference?, NoError>] = [:]
     private var playNextIDs: [String] = []
     private let resolution = MetaDisposable()
+    private let artworkResolution = MetaDisposable()
     private var generation = UUID()
     private var current: GGMusicPlaybackItem?
     private var loading = false
@@ -57,9 +93,12 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     private let promise = GGMusicValue<SharedMediaPlaylistState>()
     var currentItemDisappeared: (() -> Void)?
 
-    init(id: String, tracks: [GGMusicTrack], startId: String, resolver: @escaping (GGMusicTrack) -> Signal<FileMediaReference?, NoError>) {
-        self.identity = GGMusicPlaylistIdentity(value: id)
+    init(id: String, tracks: [GGMusicTrack], startId: String, session: GGMusicSession? = nil,
+         albumArt: ((GGMusicTrack, FileMediaReference) -> Signal<SharedMediaPlaybackAlbumArt?, NoError>)? = nil,
+         resolver: @escaping (GGMusicTrack) -> Signal<FileMediaReference?, NoError>) {
+        self.identity = GGMusicPlaylistIdentity(value: id, session: session)
         self.tracks = tracks.filter { $0.externalURL == nil }
+        self.albumArtResolver = albumArt
         self.resolver = resolver
         self.indices = Array(self.tracks.indices)
         self.position = self.tracks.firstIndex(where: { $0.id == startId }) ?? 0
@@ -129,6 +168,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         self.promise.invalidate()
         let request = MetaDisposable()
         self.resolution.set(request)
+        self.artworkResolution.set(nil)
         guard self.generation == token, !self.invalidated else { return }
         self.current = nil
         guard let track = self.track(at: self.position) else {
@@ -149,11 +189,24 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         request.set((signal |> then(.single(nil)) |> take(1)
         |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
         |> deliverOnMainQueue).start(next: { [weak self] reference in
-            guard let self, self.generation == token else { return }
+            guard let self, self.generation == token, !self.invalidated else { return }
             self.loading = false
             self.ended = reference == nil
             self.current = reference.map { GGMusicPlaybackItem(track: track, reference: $0) }
             self.publish()
+            guard self.generation == token, !self.invalidated,
+                  let reference, let albumArtResolver = self.albumArtResolver else { return }
+            let artRequest = MetaDisposable()
+            self.artworkResolution.set(artRequest)
+            guard self.generation == token, !self.invalidated else { return }
+            artRequest.set((albumArtResolver(track, reference)
+            |> then(.single(nil))
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak self] albumArt in
+                guard let self, self.generation == token, !self.invalidated, let albumArt else { return }
+                self.current = GGMusicPlaybackItem(track: track, reference: reference, albumArt: albumArt)
+                self.publish()
+            }))
         }))
     }
 
@@ -173,6 +226,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
             self.loading = false
             self.ended = true
             self.resolution.set(nil)
+            self.artworkResolution.set(nil)
             guard self.generation == token, !self.invalidated else { return }
             self.publish()
         }
@@ -246,11 +300,13 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         // Stop the owned player before request disposal can reenter a download/removal.
         disappeared?()
         self.resolution.set(nil)
+        self.artworkResolution.set(nil)
         self.publish()
     }
 
     deinit {
         self.promise.invalidate()
         self.resolution.dispose()
+        self.artworkResolution.dispose()
     }
 }

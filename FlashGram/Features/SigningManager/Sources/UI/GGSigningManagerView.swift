@@ -300,7 +300,11 @@ struct GGSigningManagerView: View {
 
     private func addApplication() {
         guard let selection = self.model.beginFileSelection() else { return }
-        self.fileImport = GGSigningImportPresentation(selection: selection, contentTypes: [UTType(filenameExtension: "ipa") ?? .archive, .zip]) { outcome in
+        var contentTypes: [UTType] = []
+        for candidate in [UTType("com.apple.itunes.ipa"), UTType(filenameExtension: "ipa"), .archive, .zip].compactMap({ $0 }) where !contentTypes.contains(candidate) {
+            contentTypes.append(candidate)
+        }
+        self.fileImport = GGSigningImportPresentation(selection: selection, contentTypes: contentTypes) { outcome in
             switch outcome {
             case let .selected(url): self.model.chooseIPA(url, selection: selection)
             case .cancelled: self.model.cancelFileSelection(selection)

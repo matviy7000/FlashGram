@@ -5274,6 +5274,14 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
                     guard let strongSelf = self, let navigationController = strongSelf.navigationController, let (state, _, _, order, type, account) = strongSelf.playlistStateAndType else {
                         return
                     }
+                    if let customLocation = strongSelf.playlistLocation as? InteractiveSharedMediaPlaylistLocation {
+                        strongSelf.interaction.dismissInput()
+                        if customLocation.openPlaylistPlayer(context: strongSelf.context, navigationController: navigationController, present: { playerController in
+                            strongSelf.interaction.present(playerController, nil)
+                        }) {
+                            return
+                        }
+                    }
                     if let id = state.id as? PeerMessagesMediaPlaylistItemId, let playlistLocation = strongSelf.playlistLocation as? PeerMessagesPlaylistLocation {
                         if type == .music {
                             if case .custom = playlistLocation {

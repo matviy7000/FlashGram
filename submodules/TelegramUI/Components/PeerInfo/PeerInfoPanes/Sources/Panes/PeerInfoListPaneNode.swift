@@ -366,8 +366,15 @@ public final class PeerInfoListPaneNode: ASDisplayNode, PeerInfoPaneNode {
                     }
                 }
                 mediaAccessoryPanel.tapAction = { [weak self] in
-                    guard let strongSelf = self, let _ = strongSelf.chatControllerInteraction.navigationController(), let (state, _, _, order, type, account) = strongSelf.playlistStateAndType else {
+                    guard let strongSelf = self, let navigationController = strongSelf.chatControllerInteraction.navigationController(), let (state, _, _, order, type, account) = strongSelf.playlistStateAndType else {
                         return
+                    }
+                    if let customLocation = strongSelf.playlistLocation as? InteractiveSharedMediaPlaylistLocation {
+                        if customLocation.openPlaylistPlayer(context: strongSelf.context, navigationController: navigationController, present: { playerController in
+                            strongSelf.chatControllerInteraction.presentController(playerController, nil)
+                        }) {
+                            return
+                        }
                     }
                     if let id = state.id as? PeerMessagesMediaPlaylistItemId, let playlistLocation = strongSelf.playlistLocation as? PeerMessagesPlaylistLocation, case let .messages(chatLocation, _, _) = playlistLocation {
                         if type == .music {

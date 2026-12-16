@@ -26,6 +26,7 @@ swift_library(
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/MediaPlayer:UniversalMediaPlayer",
+        "//submodules/MusicAlbumArtResources:MusicAlbumArtResources",
     ],
     visibility = ["//visibility:public"],
 )

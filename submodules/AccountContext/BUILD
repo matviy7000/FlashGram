@@ -16,6 +16,7 @@ swift_library(
         "//submodules/TelegramAudio:TelegramAudio",
         "//submodules/AudioFeatureExtraction",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/Display",
         "//submodules/TemporaryCachedPeerDataManager:TemporaryCachedPeerDataManager",
         "//submodules/DeviceLocationManager:DeviceLocationManager",
         "//submodules/MediaPlayer:UniversalMediaPlayer",

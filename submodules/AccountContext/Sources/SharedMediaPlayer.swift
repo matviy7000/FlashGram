@@ -1,4 +1,5 @@
 import Foundation
+import Display
 import TelegramCore
 import TelegramUIPreferences
 import SwiftSignalKit
@@ -197,6 +198,10 @@ public struct PeerMessagesMediaPlaylistItemId: SharedMediaPlaylistItemId {
 
 public protocol SharedMediaPlaylistLocation {
     func isEqual(to: SharedMediaPlaylistLocation) -> Bool
+}
+
+public protocol InteractiveSharedMediaPlaylistLocation: SharedMediaPlaylistLocation {
+    func openPlaylistPlayer(context: AccountContext, navigationController: NavigationController?, present: (ViewController) -> Void) -> Bool
 }
 
 public func areSharedMediaPlaylistsEqual(_ lhs: SharedMediaPlaylist?, _ rhs: SharedMediaPlaylist?) -> Bool {

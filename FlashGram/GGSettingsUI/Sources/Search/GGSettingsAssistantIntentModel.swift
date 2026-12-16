@@ -52,15 +52,47 @@ enum GGSettingsAssistantIntentModel {
         guard !GGSettingsAssistantCommand.isReadOnlyRequest(input) else { return nil }
         let words = GGSettingsAssistantCommand.cleanPhrase(input).split(whereSeparator: { $0.isWhitespace })
         guard words.count >= 2 else { return nil }
-        var best: (command: GGSettingsAssistantCommand, margin: Double)?
+        // A verb the parser's own table knows ("вруби", "погаси", "підключи")
+        // is deterministic evidence; the classifier covers phrasings the table
+        // does not list.
+        for count in stride(from: min(3, words.count - 1), through: 1, by: -1) {
+            let prefix = words.prefix(count).joined(separator: " ")
+            if let operation = GGSettingsAssistantCommand.statedOperation(prefix) {
+                return GGSettingsAssistantCommand(subject: words.dropFirst(count).joined(separator: " "), operation: operation)
+            }
+        }
+        // "зроби гучніше": a set verb followed by a bare amount is a step.
+        for count in 1 ... min(2, words.count - 1) {
+            let prefix = words.prefix(count).joined(separator: " ")
+            guard GGSettingsAssistantCommand.statedOperation(prefix, includeSet: true) == .set("") else { continue }
+            let rest = words.dropFirst(count).joined(separator: " ")
+            let amount = self.classify(rest)
+            if let operation = amount.intent.operation, amount.margin >= 0.10 {
+                return GGSettingsAssistantCommand(subject: rest, operation: operation)
+            }
+        }
+        // The verb is the shortest leading run that is confidently an edit
+        // verb: a longer run would swallow words of the setting's own name
+        // ("запусти ефект голосових" must not drop "ефект").
         for count in 1 ... min(3, words.count - 1) {
             let prefix = words.prefix(count).joined(separator: " ")
             let result = self.classify(prefix)
             guard let operation = result.intent.operation, result.margin >= 0.23 else { continue }
-            if best == nil || result.margin > best!.margin {
-                best = (GGSettingsAssistantCommand(subject: words.dropFirst(count).joined(separator: " "), operation: operation), result.margin)
+            let subject = words.dropFirst(count).joined(separator: " ")
+            if subject.isEmpty { continue }
+            return GGSettingsAssistantCommand(subject: subject, operation: operation)
+        }
+        // "зроби тихіше" (verb + bare amount, no subject): apply to the only
+        // slider the user is looking at; the caller resolves it or asks.
+        for count in 1 ... min(2, words.count) {
+            let prefix = words.prefix(count).joined(separator: " ")
+            let result = self.classify(prefix)
+            guard let operation = result.intent.operation, result.margin >= 0.30 else { continue }
+            let rest = words.dropFirst(count).joined(separator: " ")
+            if self.classify(rest).intent.operation == nil {
+                return GGSettingsAssistantCommand(subject: rest, operation: operation)
             }
         }
-        return best?.command
+        return nil
     }
 }

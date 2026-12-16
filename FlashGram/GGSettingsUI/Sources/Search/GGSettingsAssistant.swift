@@ -179,14 +179,40 @@ private func ggSettingsAssistantCapabilities(_ row: GGMenuRow?, menu: GGMenuCont
     }
 }
 
+private let ggAssistantTranslatedLabelsLock = NSLock()
+private var ggAssistantTranslatedLabelsCache: [String: [String: [String]]] = [:]
+
+private func ggSettingsAssistantTranslatedLabels(for language: String, menu: GGMenuContext) -> [String: [String]] {
+    let key = "\(menu.accountID.rawValue)|\(GGMenuStorage.shared.revision)|\(GGSettingsStore.shared.currentRevision)|\(language)"
+    ggAssistantTranslatedLabelsLock.lock()
+    if let cached = ggAssistantTranslatedLabelsCache[key] {
+        ggAssistantTranslatedLabelsLock.unlock()
+        return cached
+    }
+    ggAssistantTranslatedLabelsLock.unlock()
+
+    var labelsById: [String: [String]] = [:]
+    for entry in ggMenuSearchIndex(menuContext: menu, labelsIn: language) {
+        labelsById[entry.id] = [entry.title] + entry.keywords
+    }
+
+    ggAssistantTranslatedLabelsLock.lock()
+    if ggAssistantTranslatedLabelsCache.count >= 16 {
+        ggAssistantTranslatedLabelsCache.removeAll(keepingCapacity: true)
+    }
+    ggAssistantTranslatedLabelsCache[key] = labelsById
+    ggAssistantTranslatedLabelsLock.unlock()
+    return labelsById
+}
+
 func ggSettingsAssistantLocalCandidates(_ input: String, menu: GGMenuContext) -> [(entry: GGMenuSearchEntry, description: String)] {
     let entries = ggMenuSearchIndex(menuContext: menu)
     let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let languages = GGSettingsAssistantCommand.alternateLanguages(for: input, current: GGLocalization.shared.languageCode)
     var translated: [String: [String]] = [:]
     for language in languages {
-        for entry in ggMenuSearchIndex(menuContext: menu, labelsIn: language) {
-            translated[entry.id, default: []].append(contentsOf: [entry.title] + entry.keywords)
+        for (id, labels) in ggSettingsAssistantTranslatedLabels(for: language, menu: menu) {
+            translated[id, default: []].append(contentsOf: labels)
         }
     }
     let candidates = entries.map { entry in

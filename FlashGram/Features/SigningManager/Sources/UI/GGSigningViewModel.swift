@@ -348,10 +348,11 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func install(id: UUID) {
-        guard self.canChooseFile, GGSigningOnDeviceInstaller.isAvailable,
-              let application = self.applications.first(where: { $0.id == id }) else { return }
+        guard self.canChooseFile else { self.errorMessage = GGStrings.SigningManager.installBlocked; return }
+        guard GGSigningOnDeviceInstaller.isAvailable else { self.errorMessage = GGStrings.SigningManager.installUnavailableError; return }
+        guard let application = self.applications.first(where: { $0.id == id }) else { return }
         let locallySigned = (self.revisions[id]?.expiresAt ?? .distantPast) > Date()
-        guard locallySigned || Self.canInstall(application) else { return }
+        guard locallySigned || Self.canInstall(application) else { self.errorMessage = GGStrings.SigningManager.installNotLocallySignedError; return }
         self.runDeviceOperation(.installing) { storage, cancellation in
             if locallySigned {
                 guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }

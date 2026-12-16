@@ -1939,7 +1939,15 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
                 self.context.sharedContext.mediaManager.playlistControl(.previous, type: type)
             }
         }
-        mediaAccessoryPanel.tapAction = {
+        mediaAccessoryPanel.tapAction = { [weak self] in
+            guard let self else { return }
+            if let customLocation = self.playlistLocation as? InteractiveSharedMediaPlaylistLocation {
+                let navigationController = self.controller?.navigationController as? NavigationController
+                _ = customLocation.openPlaylistPlayer(context: self.context, navigationController: navigationController, present: { [weak self] playerController in
+                    guard let self, let controller = self.controller else { return }
+                    controller.present(playerController, in: .window(.root))
+                })
+            }
         }
         return mediaAccessoryPanel
     }

@@ -118,18 +118,12 @@ struct GGSigningImportPresenter: ViewModifier {
     @State private var dismissing: GGSigningImportPresentation?
 
     func body(content: Content) -> some View {
-        content.sheet(item: Self.presentationBinding(presentation: self.$presentation, dismissing: self.$dismissing), onDismiss: {
-            Self.finishDismissal(dismissing: self.$dismissing)
-        }) { current in
-            GGSigningImportPicker(contentTypes: current.contentTypes, onDismantle: {
-                // Only retain a fallback result. onDismiss owns delivery to the
-                // model, and an already received selection always wins.
-                current.receive(.cancelled)
-            }) { outcome in
-                current.receive(outcome)
-                Self.requestDismissal(current, presentation: self.$presentation, dismissing: self.$dismissing)
-            }
-        }
+        content.background(
+            GGSigningImportHost(presentation: self.$presentation, dismissing: self.$dismissing)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        )
     }
 
     // The same binding/actions are exercised by isolated tests. No real Files
@@ -161,5 +155,199 @@ struct GGSigningImportPresenter: ViewModifier {
         guard let current = dismissing.wrappedValue else { return }
         dismissing.wrappedValue = nil // Clear before a completion can request a new import.
         current.finish()
+    }
+}
+
+/// Presents `UIDocumentPickerViewController` directly from UIKit rather than SwiftUI `.sheet`.
+/// `UIDocumentPickerViewController` dismisses itself before invoking `didPickDocumentsAt` in its
+/// dismissal completion; a SwiftUI `.sheet` treats that self-dismissal as an interactive cancel
+/// and dismantles the coordinator before the selected URL arrives.
+@MainActor
+private struct GGSigningImportHost: UIViewControllerRepresentable {
+    @Binding var presentation: GGSigningImportPresentation?
+    @Binding var dismissing: GGSigningImportPresentation?
+
+    func makeCoordinator() -> HostCoordinator {
+        HostCoordinator(presentation: self.$presentation, dismissing: self.$dismissing)
+    }
+
+    func makeUIViewController(context: Context) -> HostViewController {
+        let controller = HostViewController()
+        controller.onReady = { [weak coordinator = context.coordinator, weak controller] in
+            guard let coordinator, let controller else { return }
+            coordinator.sync(with: controller)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: HostViewController, context: Context) {
+        context.coordinator.updateBindings(presentation: self.$presentation, dismissing: self.$dismissing)
+        context.coordinator.sync(with: controller)
+    }
+
+    static func dismantleUIViewController(_ controller: HostViewController, coordinator: HostCoordinator) {
+        coordinator.teardown()
+    }
+
+    @MainActor
+    final class HostViewController: UIViewController {
+        var onReady: (() -> Void)?
+
+        override func loadView() {
+            let view = AnchorView(frame: .zero)
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+            view.onMoveToWindow = { [weak self] in self?.onReady?() }
+            self.view = view
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            self.onReady?()
+        }
+    }
+
+    private final class AnchorView: UIView {
+        var onMoveToWindow: (() -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if self.window != nil {
+                self.onMoveToWindow?()
+            }
+        }
+    }
+
+    @MainActor
+    final class HostCoordinator: NSObject, UIAdaptivePresentationControllerDelegate {
+        private struct ActiveSession {
+            let request: GGSigningImportPresentation
+            let picker: UIDocumentPickerViewController
+            let coordinator: GGSigningImportPicker.Coordinator
+        }
+
+        private var presentationBinding: Binding<GGSigningImportPresentation?>
+        private var dismissingBinding: Binding<GGSigningImportPresentation?>
+        private var active: ActiveSession?
+        private var scheduledRequestID: UUID?
+
+        init(presentation: Binding<GGSigningImportPresentation?>, dismissing: Binding<GGSigningImportPresentation?>) {
+            self.presentationBinding = presentation
+            self.dismissingBinding = dismissing
+        }
+
+        func updateBindings(presentation: Binding<GGSigningImportPresentation?>, dismissing: Binding<GGSigningImportPresentation?>) {
+            self.presentationBinding = presentation
+            self.dismissingBinding = dismissing
+        }
+
+        func sync(with controller: HostViewController) {
+            if let request = self.presentationBinding.wrappedValue {
+                guard self.active == nil,
+                      self.dismissingBinding.wrappedValue == nil,
+                      self.scheduledRequestID != request.id,
+                      controller.viewIfLoaded?.window != nil,
+                      controller.presentedViewController == nil else { return }
+                let requestID = request.id
+                self.scheduledRequestID = requestID
+                DispatchQueue.main.async { [weak self, weak controller] in
+                    guard let self, let controller else { return }
+                    if self.scheduledRequestID == requestID {
+                        self.scheduledRequestID = nil
+                    }
+                    guard let current = self.presentationBinding.wrappedValue,
+                          current.id == requestID,
+                          self.active == nil,
+                          self.dismissingBinding.wrappedValue == nil,
+                          controller.viewIfLoaded?.window != nil,
+                          controller.presentedViewController == nil else { return }
+                    self.present(current, from: controller)
+                }
+            } else if self.dismissingBinding.wrappedValue == nil, let active = self.active {
+                self.active = nil
+                active.coordinator.dismantle()
+                active.request.receive(.cancelled)
+                if active.picker.presentingViewController != nil && !active.picker.isBeingDismissed {
+                    active.picker.dismiss(animated: false) {
+                        active.request.finish()
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        active.request.finish()
+                    }
+                }
+            }
+        }
+
+        private func present(_ request: GGSigningImportPresentation, from controller: HostViewController) {
+            let representable = GGSigningImportPicker(contentTypes: request.contentTypes, onDismantle: {
+                request.receive(.cancelled)
+            }) { [weak self] outcome in
+                guard let self else { return }
+                request.receive(outcome)
+                GGSigningImportPresenter.requestDismissal(request, presentation: self.presentationBinding, dismissing: self.dismissingBinding)
+                self.completeDismissalWhenReady(for: request)
+            }
+            let pickerCoordinator = representable.makeCoordinator()
+            let picker = representable.makePicker(coordinator: pickerCoordinator)
+            self.active = ActiveSession(request: request, picker: picker, coordinator: pickerCoordinator)
+            controller.present(picker, animated: true) { [weak self, weak picker] in
+                guard let self, let picker else { return }
+                picker.presentationController?.delegate = self
+            }
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            guard let active = self.active, presentationController.presentedViewController === active.picker else { return }
+            let binding = GGSigningImportPresenter.presentationBinding(presentation: self.presentationBinding, dismissing: self.dismissingBinding)
+            binding.wrappedValue = nil
+            self.completeDismissalWhenReady(for: active.request)
+        }
+
+        private func completeDismissalWhenReady(for request: GGSigningImportPresentation) {
+            guard let active = self.active, active.request.id == request.id else {
+                if self.dismissingBinding.wrappedValue?.id == request.id {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        GGSigningImportPresenter.finishDismissal(dismissing: self.dismissingBinding)
+                    }
+                }
+                return
+            }
+            let picker = active.picker
+            if picker.presentingViewController == nil && !picker.isBeingDismissed {
+                self.active = nil
+                active.coordinator.dismantle()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    GGSigningImportPresenter.finishDismissal(dismissing: self.dismissingBinding)
+                }
+            } else if picker.isBeingDismissed {
+                if let coordinator = picker.transitionCoordinator {
+                    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                        self?.completeDismissalWhenReady(for: request)
+                    }
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        self?.completeDismissalWhenReady(for: request)
+                    }
+                }
+            } else {
+                picker.dismiss(animated: true) { [weak self] in
+                    self?.completeDismissalWhenReady(for: request)
+                }
+            }
+        }
+
+        func teardown() {
+            self.scheduledRequestID = nil
+            guard let active = self.active else { return }
+            self.active = nil
+            active.coordinator.dismantle()
+            active.request.receive(.cancelled)
+            if active.picker.presentingViewController != nil && !active.picker.isBeingDismissed {
+                active.picker.dismiss(animated: false, completion: nil)
+            }
+        }
     }
 }

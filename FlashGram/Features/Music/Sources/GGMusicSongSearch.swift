@@ -184,7 +184,8 @@ enum GGMusicSongSearch {
         }
         let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? fixedColumns.lazy.compactMap(Self.duration).first ?? 0
         return Self.track(id: (watch?["videoId"] as? String) ?? (item?["videoId"] as? String),
-                          title: columns.first.flatMap(Self.label), performer: performer, duration: duration)
+                          title: columns.first.flatMap(Self.label), performer: performer, duration: duration,
+                          artworkURL: Self.thumbnailURL(row["thumbnail"]))
     }
 
     /// The "Top result" card is what YouTube Music shows first for an exact
@@ -205,7 +206,7 @@ enum GGMusicSongSearch {
         let performer = parts.dropFirst().first { !$0.isEmpty && Self.duration($0) == nil } ?? ""
         let duration = parts.reversed().lazy.compactMap(Self.duration).first ?? 0
         return Self.track(id: watch?["videoId"] as? String, title: Self.label(card["title"]),
-                          performer: performer, duration: duration)
+                          performer: performer, duration: duration, artworkURL: Self.thumbnailURL(card["thumbnail"]))
     }
 
     static func webResults(_ data: Data) -> [GGMusicTrack]? {
@@ -337,11 +338,22 @@ enum GGMusicSongSearch {
         return results
     }
 
-    private static func track(id: String?, title: String?, performer: String, duration: Int) -> GGMusicTrack? {
+    private static func track(id: String?, title: String?, performer: String, duration: Int, artworkURL: String? = nil) -> GGMusicTrack? {
         guard let id, id.count == 11, self.isVideoIdentifier(id),
               let title, !title.isEmpty, (0 ... 604_800).contains(duration) else { return nil }
+        let resolvedArtwork = artworkURL.flatMap(GGMusicArtwork.allowedURL)?.absoluteString ?? "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"
         return GGMusicTrack(url: "https://music.youtube.com/watch?v=\(id)", title: title, performer: performer, duration: duration,
-                            artworkURL: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+                            artworkURL: resolvedArtwork)
+    }
+
+    private static func thumbnailURL(_ value: Any?) -> String? {
+        guard let container = value as? [String: Any] else { return nil }
+        let renderer = (container["musicThumbnailRenderer"] as? [String: Any]) ?? container
+        let inner = (renderer["thumbnail"] as? [String: Any]) ?? renderer
+        guard let thumbnails = inner["thumbnails"] as? [[String: Any]], !thumbnails.isEmpty else { return nil }
+        let best = thumbnails.max { ($0["width"] as? Int ?? 0) < ($1["width"] as? Int ?? 0) }
+        guard let raw = best?["url"] as? String, let url = GGMusicArtwork.allowedURL(raw) else { return nil }
+        return GGMusicArtwork.upgradedURL(url).absoluteString
     }
 
     private static func isVideoIdentifier(_ value: String) -> Bool {

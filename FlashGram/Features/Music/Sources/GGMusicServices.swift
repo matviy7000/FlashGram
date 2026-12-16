@@ -10,6 +10,11 @@ struct GGMusicServiceLink {
         self.service == .spotify && self.embed.path.split(separator: "/").dropFirst().first == "playlist"
     }
 
+    /// A single Spotify track or episode: the link names one item, not a list.
+    var isSpotifyItem: Bool {
+        return self.spotifyTrackPath != nil
+    }
+
     var spotifyTrackPath: String? {
         guard self.service == .spotify else { return nil }
         let parts = self.embed.path.split(separator: "/")
