@@ -282,6 +282,10 @@ final class GGMusicSession {
         let search = GGMusicSongSearch.resolveDurations([track])
         |> map { $0.first ?? track }
         |> mapToSignal { track in
+            // A URL-track without a length must not be routed to the music
+            // session (no Telegram file: it would fail silently). If the length
+            // could not be resolved, still hand it to the lookup so YouTube
+            // Music can play the exact recording by its ID.
             self.matchRecording(track, channelTracks: channelTracks, directory: temporary)
             |> map { audio -> RecordingPlayback? in audio.map { ($0, nil, nil) } }
         }

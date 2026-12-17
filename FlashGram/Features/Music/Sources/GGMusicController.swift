@@ -774,7 +774,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.remaining.text = "−" + Self.playerTime(max(0, (state?.status.duration ?? 0) - position))
         }
         self.seek.maximumValue = Float(state?.status.duration ?? 1)
-        if !self.seek.isScrubbing { self.seek.value = Float(state?.status.timestamp ?? 0) }
+        // Never reset the slider to the old position. During scrubbing, use the
+        // slider value (the player has not caught up yet). After release the
+        // player has already received the seek; on next state update it will
+        // report the new timestamp and the slider will sync automatically.
+        self.seek.value = Float(state?.status.timestamp ?? 0)
         let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next]
         let accent = self.musicAccent
         self.rhythm.update(session: self.session, active: self.isFullPlayer && self.isVisible && self.showsPlayer, color: accent)
