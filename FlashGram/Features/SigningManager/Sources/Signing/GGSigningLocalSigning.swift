@@ -4,7 +4,8 @@ extension GGSigningStorage {
     func signLocally(id: UUID, deviceUDID: String, laterThan expiry: Date? = nil, preservingInstalledIdentity: Bool = false,
                      cancellation: GGSigningCancellation,
                      progress: (Double) -> Void) throws -> GGSigningLocalRevision {
-        return try self.signRevision(id: id, cancellation: cancellation, progress: progress) { application, inspections, work, signed in
+        return try self.signRevision(id: id, cancellation: cancellation, progress: progress,
+                                     allowRepresentationMismatch: !preservingInstalledIdentity) { application, inspections, work, signed in
             if preservingInstalledIdentity {
                 guard let main = application.mainBundle,
                       let slices = inspections[Data((main.path + "/" + main.executable).utf8)], !slices.isEmpty,
@@ -16,10 +17,12 @@ extension GGSigningStorage {
                       }) else { throw GGSigningLocalError.incompatibleMaterials }
             }
             let plan = try GGSigningLocalPlan.select(application: application, inspections: inspections, deviceUDID: deviceUDID,
-                                                    materialsRoot: self.root, cancellation: cancellation)
+                                                    materialsRoot: self.root, cancellation: cancellation,
+                                                    allowIdentityRewrite: !preservingInstalledIdentity)
             if let expiry, plan.expiry <= expiry { throw GGSigningLocalError.renewalMaterialsRequired }
             let preflight = try GGSigningOriginalPreflight.assess(application: application, selections: plan.selections,
-                inspections: inspections, context: plan.context, cancellation: cancellation)
+                inspections: inspections, context: plan.context, cancellation: cancellation,
+                allowIdentityRewrite: !preservingInstalledIdentity)
             let workspace = try GGSigningOriginalWorkspace.prepare(archiveURL: work.appendingPathComponent("original.ipa"),
                 contents: work.appendingPathComponent("Contents", isDirectory: true), application: application, preflight: preflight,
                 limits: self.limits, cancellation: cancellation, progress: { progress(0.30 + $0 * 0.25) })

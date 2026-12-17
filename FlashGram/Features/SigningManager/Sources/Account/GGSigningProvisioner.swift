@@ -40,20 +40,21 @@ struct GGSigningProvisioningOutcome: Equatable, Sendable {
 /// `GGSigningProfileStore` so `GGSigningLocalPlan` can sign immediately.
 enum GGSigningProvisioner {
     static func targets(for application: GGSigningApplication,
-                        inspections: [Data: [GGSigningMachOEntitlementInspection]]) -> [GGSigningProvisioningBundleTarget] {
+                        inspections: [Data: [GGSigningMachOEntitlementInspection]],
+                        allowIdentityRewrite: Bool = false) -> [GGSigningProvisioningBundleTarget] {
         var orderedIDs: [String] = []
         var byBundleID: [String: GGSigningProvisioningBundleTarget] = [:]
         for bundle in application.bundles where bundle.kind != .framework {
             let key = Data((bundle.path + "/" + bundle.executable).utf8)
             let values = inspections[key]?.first?.entitlements?.values ?? [:]
             let requiredTeam: String?
-            if case let .string(team)? = values[GGSigningProfileCompatibility.teamIdentifierKey], !team.isEmpty {
+            if !allowIdentityRewrite, case let .string(team)? = values[GGSigningProfileCompatibility.teamIdentifierKey], !team.isEmpty {
                 requiredTeam = team
             } else {
                 requiredTeam = nil
             }
             let groups: [String]
-            if case let .strings(rawGroups)? = values["com.apple.security.application-groups"] {
+            if !allowIdentityRewrite, case let .strings(rawGroups)? = values["com.apple.security.application-groups"] {
                 var seen = Set<String>()
                 groups = rawGroups.filter { !$0.isEmpty && seen.insert($0).inserted }
             } else {

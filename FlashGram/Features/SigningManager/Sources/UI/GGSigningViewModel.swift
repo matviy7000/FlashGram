@@ -372,7 +372,8 @@ final class GGSigningViewModel: ObservableObject {
     func signLocally(id: UUID, deviceUDID: String, revokeCertificateID: String? = nil) {
         guard let application = self.applications.first(where: { $0.id == id }) else { return }
         let expiry = self.revisions[id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
-        self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: false)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
+        let preserveIdentity = self.currentApplication?.matches(application) == true
+        self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: preserveIdentity)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
     }
 
     func refreshCurrentApplication(install: Bool, deviceUDID: String, revokeCertificateID: String? = nil) {
@@ -402,7 +403,7 @@ final class GGSigningViewModel: ObservableObject {
                         }
                     }
                     let (_, inspections) = try concrete.inspectEntitlements(id: application.id, cancellation: cancellation)
-                    let targets = GGSigningProvisioner.targets(for: application, inspections: inspections)
+                    let targets = GGSigningProvisioner.targets(for: application, inspections: inspections, allowIdentityRewrite: false)
                     let installedExpiry = application.mainBundle?.profile?.expirationDate ?? current.expiresAt
                     return (application, concrete.root, targets, installedExpiry)
                 }
@@ -472,6 +473,8 @@ final class GGSigningViewModel: ObservableObject {
     func signAndInstall(id: UUID, revokeCertificateID: String? = nil) {
         guard self.canChooseFile, let device = self.pairingDeviceID,
               self.applications.contains(where: { $0.id == id }) else { return }
+        let preserveIdentity = self.applications.first(where: { $0.id == id })
+            .map { self.currentApplication?.matches($0) == true } ?? false
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
         self.runAsyncSigningOperation(
@@ -485,8 +488,10 @@ final class GGSigningViewModel: ObservableObject {
                 let prep = try await self.runOnWorker { storage -> (root: URL, targets: [GGSigningProvisioningBundleTarget]) in
                     try Self.checkPairedDevice(device)
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let (application, inspections) = try concrete.inspectEntitlements(id: id, cancellation: cancellation)
-                    return (concrete.root, GGSigningProvisioner.targets(for: application, inspections: inspections))
+                    let (application, inspections) = try concrete.inspectEntitlements(id: id, cancellation: cancellation,
+                        allowRepresentationMismatch: !preserveIdentity)
+                    return (concrete.root, GGSigningProvisioner.targets(for: application, inspections: inspections,
+                                                                       allowIdentityRewrite: !preserveIdentity))
                 }
 
                 try await self.maybeProvision(
@@ -505,7 +510,9 @@ final class GGSigningViewModel: ObservableObject {
                 self.progress = baseProgress
                 return try await self.runOnWorker { storage -> (GGSigningLocalRevision, Result<Void, Error>) in
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let revision = try concrete.signLocally(id: id, deviceUDID: device, cancellation: cancellation) { fraction in
+                    let revision = try concrete.signLocally(id: id, deviceUDID: device,
+                                                            preservingInstalledIdentity: preserveIdentity,
+                                                            cancellation: cancellation) { fraction in
                         DispatchQueue.main.async {
                             guard self.cancellation === cancellation else { return }
                             self.progress = max(self.progress, baseProgress + fraction * (1.0 - baseProgress))
@@ -614,8 +621,10 @@ final class GGSigningViewModel: ObservableObject {
                         if let exp = request.expiry {
                             latestExpiry = latestExpiry.map { max($0, exp) } ?? exp
                         }
-                        if let (application, inspections) = try? concrete.inspectEntitlements(id: request.id, cancellation: cancellation) {
-                            for target in GGSigningProvisioner.targets(for: application, inspections: inspections) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
+                        if let (application, inspections) = try? concrete.inspectEntitlements(id: request.id, cancellation: cancellation,
+                                                                                               allowRepresentationMismatch: !request.preserveInstalledIdentity) {
+                            for target in GGSigningProvisioner.targets(for: application, inspections: inspections,
+                                                                      allowIdentityRewrite: !request.preserveInstalledIdentity) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                                 mergedTargets.append(target)
                             }
                         }

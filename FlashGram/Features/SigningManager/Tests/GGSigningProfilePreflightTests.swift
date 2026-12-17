@@ -213,6 +213,28 @@ final class GGSigningProfilePreflightTests: XCTestCase {
         XCTAssertTrue(try self.assess(requested: PreflightFixture.identity()).isMetadataCompatible)
     }
 
+    func testSideloadRewriteReplacesIdentityAndDropsUngrantedCapabilities() throws {
+        let requested: [String: Any] = [
+            "application-identifier": "OLDPREFIX.test.a",
+            "com.apple.developer.team-identifier": "OLDTEAM",
+            "keychain-access-groups": ["OLDPREFIX.shared"],
+            "aps-environment": "production",
+            "com.apple.security.application-groups": ["group.foreign"],
+            "get-task-allow": false
+        ]
+        let result = try GGSigningProfileCompatibility.assess(profileData: PreflightFixture.profile(), bundleIdentifier: "test.a",
+            requested: GGSigningEntitlements(propertyList: requested), context: PreflightFixture.context(), allowIdentityRewrite: true)
+        XCTAssertTrue(result.isMetadataCompatible)
+        XCTAssertEqual(result.candidateEntitlements?.values["application-identifier"], .string(PreflightFixture.prefix + ".test.a"))
+        XCTAssertEqual(result.candidateEntitlements?.values["com.apple.developer.team-identifier"], .string(PreflightFixture.team))
+        XCTAssertEqual(result.candidateEntitlements?.values["keychain-access-groups"], .strings([PreflightFixture.prefix + ".test.a"]))
+        XCTAssertNil(result.candidateEntitlements?.values["aps-environment"])
+        XCTAssertNil(result.candidateEntitlements?.values["com.apple.security.application-groups"])
+        XCTAssertEqual(result.candidateEntitlements?.values["get-task-allow"], .boolean(false))
+        // The same request stays blocked without the explicit rewrite.
+        self.assertBlocked(try self.assess(requested: requested), by: .entitlementNotAllowed("application-identifier"))
+    }
+
     func testKeychainWildcardGrantsDoNotRewriteOldGroupsOrAuthorizeSiblingPrefixes() throws {
         XCTAssertTrue(try self.assess(requested: ["keychain-access-groups": [PreflightFixture.prefix + ".shared"]]).isMetadataCompatible)
         for value in ["OLDPREFIX.shared", PreflightFixture.prefix + "X.shared", PreflightFixture.prefix, PreflightFixture.prefix + ".*"] {

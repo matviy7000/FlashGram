@@ -13,7 +13,8 @@ struct GGSigningLocalPlan {
     let expiry: Date
 
     static func select(application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]],
-                       deviceUDID: String, materialsRoot: URL, cancellation: GGSigningCancellation) throws -> Self {
+                       deviceUDID: String, materialsRoot: URL, cancellation: GGSigningCancellation,
+                       allowIdentityRewrite: Bool = false) throws -> Self {
         try cancellation.check()
         let certificates = GGSigningKeychain()
         let profiles = GGSigningProfileStore(root: materialsRoot)
@@ -61,7 +62,8 @@ struct GGSigningLocalPlan {
                         checks += 1
                         guard checks <= 8_192 else { throw GGSigningCompatibilityError.limit }
                         let assessment = try GGSigningProfileCompatibility.assess(profileData: data, bundleIdentifier: bundle.bundleIdentifier,
-                                                                                 requested: requested, context: context)
+                                                                                 requested: requested, context: context,
+                                                                                 allowIdentityRewrite: allowIdentityRewrite)
                         return assessment.isMetadataCompatible ? (profile, data) : nil
                     }
                     guard let chosen = eligible.max(by: { $0.0.metadata.expirationDate < $1.0.metadata.expirationDate }) else { break }

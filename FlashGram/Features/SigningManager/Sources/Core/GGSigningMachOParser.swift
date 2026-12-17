@@ -16,12 +16,15 @@ enum GGSigningMachOParser {
     }
 
     static func reinspectEntitlements(url: URL, cancellation: GGSigningCancellation,
-                                     metadataBudget: GGSigningMetadataBudget) throws -> [GGSigningMachOEntitlementInspection] {
-        return try self.inspect(url: url, cancellation: cancellation, metadataBudget: metadataBudget, readValues: true)
+                                     metadataBudget: GGSigningMetadataBudget,
+                                     allowRepresentationMismatch: Bool = false) throws -> [GGSigningMachOEntitlementInspection] {
+        return try self.inspect(url: url, cancellation: cancellation, metadataBudget: metadataBudget, readValues: true,
+                                allowRepresentationMismatch: allowRepresentationMismatch)
     }
 
     private static func inspect(url: URL, cancellation: GGSigningCancellation,
-                                metadataBudget: GGSigningMetadataBudget, readValues: Bool) throws -> [GGSigningMachOEntitlementInspection] {
+                                metadataBudget: GGSigningMetadataBudget, readValues: Bool,
+                                allowRepresentationMismatch: Bool = false) throws -> [GGSigningMachOEntitlementInspection] {
         try cancellation.check()
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
@@ -29,7 +32,7 @@ enum GGSigningMachOParser {
         guard size >= 4 else { throw GGSigningError.malformedMachO }
         let magic = try self.read(file, offset: 0, count: 4, end: size)
         if magic.u32(0) == 0xfeedfacf || magic.u32(0) == 0xfeedface {
-            return [try self.slice(file, start: 0, size: size, expectedCPU: nil, expectedSubtype: nil, cancellation: cancellation, metadataBudget: metadataBudget, readValues: readValues)]
+            return [try self.slice(file, start: 0, size: size, expectedCPU: nil, expectedSubtype: nil, cancellation: cancellation, metadataBudget: metadataBudget, readValues: readValues, allowRepresentationMismatch: allowRepresentationMismatch)]
         }
         let fat = magic.be32(0)
         guard fat == 0xcafebabe || fat == 0xcafebabf else { throw GGSigningError.malformedMachO }
@@ -59,14 +62,14 @@ enum GGSigningMachOParser {
             let range = start..<(start + length)
             guard !ranges.contains(where: { $0.overlaps(range) }) else { throw GGSigningError.malformedMachO }
             ranges.append(range)
-            result.append(try self.slice(file, start: start, size: length, expectedCPU: cpu, expectedSubtype: subtype, cancellation: cancellation, metadataBudget: metadataBudget, readValues: readValues))
+            result.append(try self.slice(file, start: start, size: length, expectedCPU: cpu, expectedSubtype: subtype, cancellation: cancellation, metadataBudget: metadataBudget, readValues: readValues, allowRepresentationMismatch: allowRepresentationMismatch))
         }
         return result
     }
 
     private static func slice(_ file: FileHandle, start: UInt64, size: UInt64, expectedCPU: UInt32?, expectedSubtype: UInt32?,
                               cancellation: GGSigningCancellation, metadataBudget: GGSigningMetadataBudget,
-                              readValues: Bool) throws -> GGSigningMachOEntitlementInspection {
+                              readValues: Bool, allowRepresentationMismatch: Bool = false) throws -> GGSigningMachOEntitlementInspection {
         let header = try self.read(file, offset: start, count: 28, end: start + size)
         let is64 = header.u32(0) == 0xfeedfacf
         guard is64 || header.u32(0) == 0xfeedface,
@@ -121,7 +124,8 @@ enum GGSigningMachOParser {
         if let signature {
             try metadataBudget.reserve(UInt64(signature.1))
             let blob = try self.read(file, offset: signature.0, count: signature.1, end: start + size)
-            (keys, der, xml, values) = try self.signatureInventory(blob, readValues: readValues, cancellation: cancellation)
+            (keys, der, xml, values) = try self.signatureInventory(blob, readValues: readValues, cancellation: cancellation,
+                                                                  allowRepresentationMismatch: allowRepresentationMismatch)
         }
         try cancellation.check()
         return GGSigningMachOEntitlementInspection(inventory: GGSigningMachOSlice(cpuType: header.u32(4), encrypted: encrypted,
@@ -181,8 +185,8 @@ enum GGSigningMachOParser {
         return UInt64(data.u32(index)) | UInt64(data.u32(index + 4)) << 32
     }
 
-    private static func signatureInventory(_ data: Data, readValues: Bool,
-                                           cancellation: GGSigningCancellation) throws -> ([String], Bool, Bool, GGSigningEntitlements?) {
+    private static func signatureInventory(_ data: Data, readValues: Bool, cancellation: GGSigningCancellation,
+                                           allowRepresentationMismatch: Bool = false) throws -> ([String], Bool, Bool, GGSigningEntitlements?) {
         guard data.count >= 12, data.be32(0) == 0xfade0cc0 else { throw GGSigningError.malformedMachO }
         let size = Int(data.be32(4))
         let count = Int(data.be32(8))
@@ -243,7 +247,7 @@ enum GGSigningMachOParser {
             }
         }
         guard directory else { throw GGSigningError.malformedMachO }
-        if let xmlValues, let derValues, xmlValues != derValues {
+        if let xmlValues, let derValues, xmlValues != derValues, !allowRepresentationMismatch {
             throw GGSigningOriginalEntitlementError.representationsDiffer
         }
         return (keys, der, xml, xmlValues ?? derValues)

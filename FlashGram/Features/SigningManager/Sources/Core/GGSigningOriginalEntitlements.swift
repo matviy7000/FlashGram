@@ -43,30 +43,45 @@ enum GGSigningOriginalEntitlements {
         return try GGSigningEntitlements(propertyList: delegate.values)
     }
 
-    /// Version-1 application wrapper (0x70), dictionary (0xb0), sequence entries,
-    /// UTF8String, DER Boolean and string arrays only. Unknown tags/versions, BER
-    /// lengths, duplicates and trailing bytes fail closed rather than being skipped.
+    /// Two DER shapes occur in the wild. A provisioning profile wraps the
+    /// dictionary as version-1 application blob 0x70 { INTEGER 1, 0xb0 dictionary }.
+    /// A code signature's slot-7 entitlements are a bare SET (0x31) of
+    /// SEQUENCE { UTF8String key, value } entries. Dictionary entries, values and
+    /// limits are shared; anything else fails closed.
     static func der(_ data: Data, cancellation: GGSigningCancellation) throws -> GGSigningEntitlements {
         try cancellation.check()
         guard !data.isEmpty, data.count <= GGSigningEntitlements.byteLimit else { throw GGSigningCompatibilityError.limit }
         var reader = DERReader(data: data, cancellation: cancellation)
-        let wrapper = try reader.read(tag: 0x70)
+        let outer = try reader.read()
         guard reader.atEnd else { throw GGSigningOriginalEntitlementError.unsupportedDER }
-        var contents = DERReader(data: wrapper, cancellation: cancellation)
-        guard try contents.read(tag: 0x02) == Data([1]) else { throw GGSigningOriginalEntitlementError.unsupportedDER }
-        var dictionary = DERReader(data: try contents.read(tag: 0xb0), cancellation: cancellation)
-        guard contents.atEnd else { throw GGSigningOriginalEntitlementError.unsupportedDER }
+        let dictionary: DERReader
+        switch outer.tag {
+        case 0x70:
+            var contents = DERReader(data: outer.data, cancellation: cancellation)
+            guard try contents.read(tag: 0x02) == Data([1]) else { throw GGSigningOriginalEntitlementError.unsupportedDER }
+            dictionary = DERReader(data: try contents.read(tag: 0xb0), cancellation: cancellation)
+            guard contents.atEnd else { throw GGSigningOriginalEntitlementError.unsupportedDER }
+        case 0x31:
+            dictionary = DERReader(data: outer.data, cancellation: cancellation)
+        default:
+            throw GGSigningOriginalEntitlementError.unsupportedDER
+        }
+        var entries = dictionary
         var values: [String: Any] = [:]
-        while !dictionary.atEnd {
+        while !entries.atEnd {
             guard values.count < GGSigningEntitlements.countLimit else { throw GGSigningCompatibilityError.limit }
-            var entry = DERReader(data: try dictionary.read(tag: 0x30), cancellation: cancellation)
+            var entry = DERReader(data: try entries.read(tag: 0x30), cancellation: cancellation)
             let key = try self.string(try entry.read(tag: 0x0c))
             guard values[key] == nil else { throw GGSigningOriginalEntitlementError.duplicateKey }
             let value = try entry.read()
             switch value.tag {
             case 0x01:
-                guard value.data == Data([0]) || value.data == Data([0xff]) else { throw GGSigningOriginalEntitlementError.unsupportedDER }
-                values[key] = value.data == Data([0xff])
+                // DER Boolean true is canonically 0xff, but Apple's code-signature
+                // entitlements encode it as 0x01. Both are unambiguous one-byte values.
+                guard value.data == Data([0]) || value.data == Data([0xff]) || value.data == Data([0x01]) else {
+                    throw GGSigningOriginalEntitlementError.unsupportedDER
+                }
+                values[key] = value.data != Data([0])
             case 0x0c: values[key] = try self.string(value.data)
             case 0x30:
                 var array = DERReader(data: value.data, cancellation: cancellation)

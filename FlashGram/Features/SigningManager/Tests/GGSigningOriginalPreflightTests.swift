@@ -94,10 +94,24 @@ final class GGSigningOriginalPreflightTests: XCTestCase {
         for version in [Data(), Data([0]), Data([2]), Data([0, 1])] {
             XCTAssertThrowsError(try self.der(OriginalEntitlementFixture.wrapper(entry, version: version)))
         }
-        for (tag, payload) in [(UInt8(0x02), Data([1])), (0x04, Data([1])), (0xb0, Data()), (0x01, Data([1])),
+        for (tag, payload) in [(UInt8(0x02), Data([1])), (0x04, Data([1])), (0xb0, Data()), (0x01, Data([2])),
             (0x01, Data([0, 0xff])), (0x0c, Data([0xff])), (0x30, OriginalEntitlementFixture.tlv(0x01, Data([0xff])))] {
             XCTAssertThrowsError(try self.der(OriginalEntitlementFixture.wrapper(OriginalEntitlementFixture.entry("x", tag: tag, payload: payload))))
         }
+        // Apple's code-signature DER entitlements encode BOOLEAN TRUE as 0x01, so
+        // both 0x01 and 0xff are accepted as true while 0x00 stays false.
+        XCTAssertEqual(try self.der(OriginalEntitlementFixture.wrapper(OriginalEntitlementFixture.entry("x", tag: 0x01, payload: Data([1])))),
+                       try GGSigningEntitlements(propertyList: ["x": true]))
+    }
+
+    func testDERAcceptsAppleCodeSignatureSetShape() throws {
+        // Slot-7 entitlements are a bare SET of SEQUENCE entries, not the
+        // provisioning profile's 0x70 wrapper.
+        let entries = OriginalEntitlementFixture.entry("application-identifier", tag: 0x0c, payload: Data("TEAM.test".utf8))
+            + OriginalEntitlementFixture.entry("get-task-allow", tag: 0x01, payload: Data([1]))
+        let set = OriginalEntitlementFixture.tlv(0x31, entries)
+        XCTAssertEqual(try self.der(set), try GGSigningEntitlements(propertyList: ["application-identifier": "TEAM.test", "get-task-allow": true]))
+        XCTAssertThrowsError(try self.der(OriginalEntitlementFixture.tlv(0x30, entries)))
     }
 
     func testDERRejectsEveryTruncationBERNonminimalLengthsAndTrailingBytes() throws {

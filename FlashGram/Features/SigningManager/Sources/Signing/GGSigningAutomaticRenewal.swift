@@ -144,8 +144,11 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                     } else {
                         latestCurrentExpiry = expiry
                     }
-                    if let (_, inspections) = try? storage.inspectEntitlements(id: app.id, cancellation: cancellation) {
-                        for target in GGSigningProvisioner.targets(for: app, inspections: inspections) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
+                    if let (_, inspections) = try? storage.inspectEntitlements(id: app.id, cancellation: cancellation,
+                                                                               allowRepresentationMismatch: currentApplication?.matches(app) != true) {
+                        let rewrite = currentApplication?.matches(app) != true
+                        for target in GGSigningProvisioner.targets(for: app, inspections: inspections,
+                                                                  allowIdentityRewrite: rewrite) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                             mergedTargets.append(target)
                         }
                     }

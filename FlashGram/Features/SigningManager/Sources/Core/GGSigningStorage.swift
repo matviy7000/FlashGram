@@ -245,6 +245,7 @@ final class GGSigningStorage: GGSigningLibraryStore {
     }
 
     func signRevision(id: UUID, cancellation: GGSigningCancellation, progress: (Double) -> Void,
+                      allowRepresentationMismatch: Bool = false,
                       sign: (GGSigningApplication, [Data: [GGSigningMachOEntitlementInspection]], URL, URL) throws -> Date) throws -> GGSigningLocalRevision {
         try cancellation.check()
         guard let application = try self.load().first(where: { $0.id == id }) else { throw GGSigningError.storage }
@@ -255,7 +256,7 @@ final class GGSigningStorage: GGSigningLibraryStore {
         try Self.directory(work, withIntermediateDirectories: false)
         defer { try? self.removeStagingItem(work) }
         let inspections = try self.inspectOriginal(application: application, directory: work, cancellation: cancellation,
-                                                   progress: { progress($0 * 0.25) })
+                                                   progress: { progress($0 * 0.25) }, allowRepresentationMismatch: allowRepresentationMismatch)
         let signed = work.appendingPathComponent("Signed.ipa")
         let expiry = try sign(application, inspections, work, signed)
         let bytes = try Self.regularFile(signed)
@@ -310,14 +311,16 @@ final class GGSigningStorage: GGSigningLibraryStore {
     }
 
     func inspectEntitlements(id: UUID, cancellation: GGSigningCancellation,
-                             progress: (Double) -> Void = { _ in }) throws -> (application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]]) {
+                             progress: (Double) -> Void = { _ in },
+                             allowRepresentationMismatch: Bool = false) throws -> (application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]]) {
         try cancellation.check()
         guard let application = try self.load().first(where: { $0.id == id }) else { throw GGSigningError.storage }
         let directory = self.staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try self.regularLibraryDirectory(self.staging)
         try Self.directory(directory, withIntermediateDirectories: false)
         defer { try? self.removeStagingItem(directory) }
-        let inspections = try self.inspectOriginal(application: application, directory: directory, cancellation: cancellation, progress: progress)
+        let inspections = try self.inspectOriginal(application: application, directory: directory, cancellation: cancellation,
+            progress: progress, allowRepresentationMismatch: allowRepresentationMismatch)
         return (application, inspections)
     }
 
@@ -325,7 +328,8 @@ final class GGSigningStorage: GGSigningLibraryStore {
     /// original. Re-run bounded ZIP/CRC/inventory checks, then enforce value
     /// preservation in every slice. Neither the original nor metadata is written.
     func preflightOriginal(id: UUID, selections: [GGSigningBundleProfileSelection], context: GGSigningCompatibilityContext,
-                           cancellation: GGSigningCancellation, progress: (Double) -> Void = { _ in }) throws -> GGSigningOriginalPreflightResult {
+                           cancellation: GGSigningCancellation, progress: (Double) -> Void = { _ in },
+                           allowIdentityRewrite: Bool = false) throws -> GGSigningOriginalPreflightResult {
         try cancellation.check()
         guard let application = try self.load().first(where: { $0.id == id }) else { throw GGSigningError.storage }
         let directory = self.staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -333,7 +337,7 @@ final class GGSigningStorage: GGSigningLibraryStore {
         try Self.directory(directory, withIntermediateDirectories: false)
         defer { try? self.manager.removeItem(at: directory) }
         return try self.reinspectOriginal(application: application, directory: directory, selections: selections,
-            context: context, cancellation: cancellation, progress: progress)
+            context: context, cancellation: cancellation, progress: progress, allowIdentityRewrite: allowIdentityRewrite)
     }
 
     /// One synchronous job scope: hash-checked copy -> full reinspection/exact
@@ -365,14 +369,16 @@ final class GGSigningStorage: GGSigningLibraryStore {
 
     private func reinspectOriginal(application: GGSigningApplication, directory: URL, selections: [GGSigningBundleProfileSelection],
                                    context: GGSigningCompatibilityContext, cancellation: GGSigningCancellation,
-                                   progress: (Double) -> Void) throws -> GGSigningOriginalPreflightResult {
-        let inspections = try self.inspectOriginal(application: application, directory: directory, cancellation: cancellation, progress: progress)
+                                   progress: (Double) -> Void, allowIdentityRewrite: Bool = false) throws -> GGSigningOriginalPreflightResult {
+        let inspections = try self.inspectOriginal(application: application, directory: directory, cancellation: cancellation,
+            progress: progress, allowRepresentationMismatch: allowIdentityRewrite)
         return try GGSigningOriginalPreflight.assess(application: application, selections: selections, inspections: inspections,
-            context: context, cancellation: cancellation)
+            context: context, cancellation: cancellation, allowIdentityRewrite: allowIdentityRewrite)
     }
 
     private func inspectOriginal(application: GGSigningApplication, directory: URL, cancellation: GGSigningCancellation,
-                                 progress: (Double) -> Void) throws -> [Data: [GGSigningMachOEntitlementInspection]] {
+                                 progress: (Double) -> Void,
+                                 allowRepresentationMismatch: Bool = false) throws -> [Data: [GGSigningMachOEntitlementInspection]] {
         let id = application.id
         let source = self.applications.appendingPathComponent(id.uuidString).appendingPathComponent("original.ipa")
         let original = directory.appendingPathComponent("original.ipa")
@@ -384,7 +390,8 @@ final class GGSigningStorage: GGSigningLibraryStore {
             sha256: copied.sha256, limits: self.limits, cancellation: cancellation, progress: { progress(0.2 + $0 * 0.8) },
             entitlementConsumer: { path, values in
                 guard inspections.updateValue(values, forKey: Data(path.utf8)) == nil else { throw GGSigningAssignmentError.invalidInventory }
-            })
+            },
+            allowRepresentationMismatch: allowRepresentationMismatch)
         guard reinspected == application else { throw GGSigningError.corruptLibrary }
         return inspections
     }

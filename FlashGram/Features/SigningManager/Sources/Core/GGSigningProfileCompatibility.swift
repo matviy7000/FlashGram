@@ -41,7 +41,7 @@ enum GGSigningProfileCompatibility {
     private static let qualifiedIdentifierByteLimit = identifierByteLimit + 1 + bundleIdentifierByteLimit
 
     static func assess(profileData: Data, bundleIdentifier: String, requested: GGSigningEntitlements,
-                       context: GGSigningCompatibilityContext) throws -> GGSigningProfileCompatibilityResult {
+                       context: GGSigningCompatibilityContext, allowIdentityRewrite: Bool = false) throws -> GGSigningProfileCompatibilityResult {
         guard self.validIdentifier(context.teamIdentifier), self.validIdentifier(context.applicationIdentifierPrefix),
               context.certificateSHA256.utf8.count == 64,
               context.certificateSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
@@ -98,9 +98,35 @@ enum GGSigningProfileCompatibility {
 
         var candidate = requested.propertyList
         // Only mandatory target identity is filled when absent. Existing requested
-        // identity values must match; no old prefix/team/keychain group is rewritten.
+        // identity values must match; no old prefix/team/keychain group is rewritten
+        // unless the caller explicitly allows the rewrite.
         if candidate[self.applicationIdentifierKey] == nil { candidate[self.applicationIdentifierKey] = applicationIdentifier }
         if candidate[self.teamIdentifierKey] == nil { candidate[self.teamIdentifierKey] = context.teamIdentifier }
+        if allowIdentityRewrite {
+            // Sideload mode: the signer's identity replaces the original one and
+            // capabilities the profile does not grant are dropped, because iOS
+            // rejects a signature carrying entitlements absent from its profile.
+            candidate[self.applicationIdentifierKey] = applicationIdentifier
+            candidate[self.teamIdentifierKey] = context.teamIdentifier
+            if candidate["keychain-access-groups"] != nil {
+                if grants.values["keychain-access-groups"] != nil {
+                    candidate["keychain-access-groups"] = [applicationIdentifier]
+                } else {
+                    candidate.removeValue(forKey: "keychain-access-groups")
+                }
+            }
+            if candidate["get-task-allow"] == nil, let grant = grants.values["get-task-allow"] {
+                candidate["get-task-allow"] = grant.propertyList
+            }
+            for (key, raw) in candidate.sorted(by: { $0.key < $1.key }) where key != self.applicationIdentifierKey && key != self.teamIdentifierKey {
+                guard let grant = grants.values[key],
+                      let value = (try? GGSigningEntitlements(propertyList: [key: raw]))?.values[key],
+                      self.permits(grant: grant, requested: value, key: key) else {
+                    candidate.removeValue(forKey: key)
+                    continue
+                }
+            }
+        }
         let proposed = try GGSigningEntitlements(propertyList: candidate)
         for key in proposed.values.keys.sorted() {
             let value = proposed.values[key]!

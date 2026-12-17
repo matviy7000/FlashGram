@@ -36,7 +36,8 @@ struct GGSigningProfileAssignmentPreflightResult {
 /// metadata-only entry point deliberately never reports that work as completed.
 enum GGSigningProfileAssignmentPreflight {
     static func assess(application: GGSigningApplication, selections: [GGSigningBundleProfileSelection],
-                       context: GGSigningCompatibilityContext, cancellation: GGSigningCancellation) throws -> GGSigningProfileAssignmentPreflightResult {
+                       context: GGSigningCompatibilityContext, cancellation: GGSigningCancellation,
+                       allowIdentityRewrite: Bool = false) throws -> GGSigningProfileAssignmentPreflightResult {
         try cancellation.check()
         guard !application.bundles.isEmpty, application.bundles.count <= 128, application.dynamicLibraries.count <= 1_024,
               let main = application.mainBundle, main.kind == .application,
@@ -119,12 +120,13 @@ enum GGSigningProfileAssignmentPreflight {
             try cancellation.check()
             guard let selection = byPath[Data(bundle.path.utf8)] else { throw GGSigningAssignmentError.incompleteSelection }
             // Even existing identity keys must be supplied. Only keys absent from
-            // the original inventory may be filled, never an omitted old identity.
-            let missing = Set(bundle.slices.flatMap { $0.entitlementKeys }).subtracting(selection.requestedEntitlements.values.keys)
+            // the original inventory may be filled, never an omitted old identity,
+            // unless identity rewrite is allowed (sideload of a foreign-team IPA).
+            let missing = allowIdentityRewrite ? [] : Set(bundle.slices.flatMap { $0.entitlementKeys }).subtracting(selection.requestedEntitlements.values.keys)
             guard missing.isEmpty else { throw GGSigningAssignmentError.missingEntitlements(bundle.path, missing.sorted()) }
             assignments.append(.init(bundlePath: bundle.path, compatibility: try GGSigningProfileCompatibility.assess(
                 profileData: selection.profileData, bundleIdentifier: bundle.bundleIdentifier,
-                requested: selection.requestedEntitlements, context: context
+                requested: selection.requestedEntitlements, context: context, allowIdentityRewrite: allowIdentityRewrite
             )))
         }
         try cancellation.check()

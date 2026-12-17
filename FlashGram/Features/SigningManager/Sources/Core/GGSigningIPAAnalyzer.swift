@@ -5,7 +5,8 @@ enum GGSigningIPAAnalyzer {
     static func analyze(url: URL, workspace: URL, id: UUID, importedAt: Date, originalFilename: String,
                           archiveBytes: UInt64, sha256: String, limits: GGSigningArchiveLimits,
                           cancellation: GGSigningCancellation, progress: (Double) -> Void,
-                          entitlementConsumer: ((String, [GGSigningMachOEntitlementInspection]) throws -> Void)? = nil) throws -> GGSigningApplication {
+                          entitlementConsumer: ((String, [GGSigningMachOEntitlementInspection]) throws -> Void)? = nil,
+                          allowRepresentationMismatch: Bool = false) throws -> GGSigningApplication {
         let metadataBudget = GGSigningMetadataBudget(bytes: limits.inventoryBytes)
         let indexed = try GGSigningZIPPreflight.read(url: url, limits: limits, cancellation: cancellation)
         let archive: Archive
@@ -88,7 +89,8 @@ enum GGSigningIPAAnalyzer {
                     }
                     try output.close()
                     if let entitlementConsumer {
-                        let inspected = try GGSigningMachOParser.reinspectEntitlements(url: temporary, cancellation: cancellation, metadataBudget: metadataBudget)
+                        let inspected = try GGSigningMachOParser.reinspectEntitlements(url: temporary, cancellation: cancellation,
+                            metadataBudget: metadataBudget, allowRepresentationMismatch: allowRepresentationMismatch)
                         slices[index.path] = inspected.map { $0.inventory }
                         try entitlementConsumer(index.path, inspected)
                     } else {

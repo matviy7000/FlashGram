@@ -15,9 +15,9 @@ struct GGSigningOriginalPreflightResult {
 enum GGSigningOriginalPreflight {
     static func assess(application: GGSigningApplication, selections: [GGSigningBundleProfileSelection],
                        inspections: [Data: [GGSigningMachOEntitlementInspection]], context: GGSigningCompatibilityContext,
-                       cancellation: GGSigningCancellation) throws -> GGSigningOriginalPreflightResult {
+                       cancellation: GGSigningCancellation, allowIdentityRewrite: Bool = false) throws -> GGSigningOriginalPreflightResult {
         let metadata = try GGSigningProfileAssignmentPreflight.assess(application: application, selections: selections,
-            context: context, cancellation: cancellation)
+            context: context, cancellation: cancellation, allowIdentityRewrite: allowIdentityRewrite)
         // The metadata gate has already rejected duplicate/missing/extra selections.
         let byPath = Dictionary(uniqueKeysWithValues: selections.map { (Data($0.bundlePath.utf8), $0.requestedEntitlements) })
         let codePaths = application.bundles.map { Data(($0.path + "/" + $0.executable).utf8) } + application.dynamicLibraries.map { Data($0.path.utf8) }
@@ -35,7 +35,7 @@ enum GGSigningOriginalPreflight {
                 guard !inspected.hasXMLEntitlements, !inspected.inventory.hasDEREntitlements else {
                     throw GGSigningAssignmentError.nonApplicationEntitlements(bundle.path)
                 }
-            } else {
+            } else if !allowIdentityRewrite {
                 guard let requested = byPath[Data(bundle.path.utf8)] else { throw GGSigningAssignmentError.incompleteSelection }
                 for (key, value) in (inspected.entitlements?.values ?? [:]).sorted(by: { $0.key < $1.key }) {
                     try cancellation.check()
