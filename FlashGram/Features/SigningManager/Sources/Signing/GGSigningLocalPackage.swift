@@ -4,7 +4,7 @@ import Security
 import ZIPFoundation
 
 enum GGSigningLocalPackage {
-    static func sign(_ workspace: GGSigningOriginalWorkspace, plan: GGSigningLocalPlan, destination: URL,
+    static func sign(_ workspace: GGSigningOriginalWorkspace, signingApplication: GGSigningApplication, plan: GGSigningLocalPlan, destination: URL,
                      limits: GGSigningArchiveLimits, cancellation: GGSigningCancellation,
                      progress: (Double) -> Void) throws {
         let application = workspace.application
@@ -14,6 +14,28 @@ enum GGSigningLocalPackage {
         let identity = plan.identity
         let team = plan.context.teamIdentifier
         var generated: [Data: GGSigningWorkspaceFile] = [:]
+        let signingBundles = Dictionary(uniqueKeysWithValues: signingApplication.bundles.map { ($0.path, $0) })
+        var rewrittenIdentifiers: [String: String] = [:]
+        for bundle in application.bundles {
+            guard let target = signingBundles[bundle.path] else { throw GGSigningLocalError.invalidPackage }
+            if target.bundleIdentifier != bundle.bundleIdentifier {
+                rewrittenIdentifiers[bundle.bundleIdentifier] = target.bundleIdentifier
+            }
+        }
+        if !rewrittenIdentifiers.isEmpty {
+            for bundle in application.bundles where bundle.kind != .framework {
+                try cancellation.check()
+                guard let target = signingBundles[bundle.path] else { throw GGSigningLocalError.invalidPackage }
+                let info = try workspace.fileURL(path: bundle.path + "/Info.plist")
+                guard try GGSigningStorage.regularFile(info) <= UInt64(GGSigningCodeDirectoryIntegrity.maximumSpecialSlotBytes) else {
+                    throw GGSigningLocalError.invalidPackage
+                }
+                let data = try GGSigningBundleIdentity.rewrittenInfo(Data(contentsOf: info), originalIdentifier: bundle.bundleIdentifier,
+                    replacement: target.bundleIdentifier, identifiers: rewrittenIdentifiers)
+                let updated = try workspace.writeSigningMaterial(data, inside: bundle, named: "Info.plist")
+                generated[Data(updated.path.utf8)] = updated
+            }
+        }
         let steps = workspace.preflight.nestedSigningOrder
         let budget = GGSigningCodeDirectoryBudget()
         for (index, path) in steps.enumerated() {
@@ -36,7 +58,8 @@ enum GGSigningLocalPackage {
                 let size = try GGSigningStorage.regularFile(infoURL)
                 guard size <= UInt64(GGSigningCodeDirectoryIntegrity.maximumSpecialSlotBytes) else { throw GGSigningLocalError.invalidPackage }
                 let info = try Data(contentsOf: infoURL)
-                try self.signCode(workspace.fileURL(path: path + "/" + bundle.executable), identifier: bundle.bundleIdentifier,
+                guard let target = signingBundles[path] else { throw GGSigningLocalError.invalidPackage }
+                try self.signCode(workspace.fileURL(path: path + "/" + bundle.executable), identifier: target.bundleIdentifier,
                                   team: team, info: info, resources: resources, entitlements: entitlements,
                                   identity: identity, cancellation: cancellation, budget: budget)
             } else {

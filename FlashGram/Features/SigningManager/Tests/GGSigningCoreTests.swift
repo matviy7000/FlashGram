@@ -22,6 +22,57 @@ final class GGSigningCoreTests: XCTestCase {
         XCTAssertNoThrow(try GGSigningArchivePolicy.pathKey("Payload/Тест.app/", directory: true))
     }
 
+    func testForeignAppIdentityKeepsExtensionsUnderTheNewRoot() throws {
+        let mainPath = "Payload/Example.app"
+        let originalID = "com.example.original"
+        let extensionID = originalID + ".Safari.Extension"
+        func bundle(_ path: String, _ kind: GGSigningBundleMetadata.Kind, _ identifier: String) -> GGSigningBundleMetadata {
+            GGSigningBundleMetadata(path: path, kind: kind, name: "Example", bundleIdentifier: identifier,
+                version: "1", build: "1", executable: "Executable", slices: [], profile: nil, hasResourceSeal: false, iconPaths: [])
+        }
+        let application = GGSigningApplication(id: UUID(), importedAt: Date(), originalFilename: "Example.ipa",
+            archiveBytes: 1, expandedBytes: 1, archiveSHA256: "fixture", rootBundlePath: mainPath,
+            bundles: [bundle(mainPath, .application, originalID),
+                bundle(mainPath + "/PlugIns/Safari.appex", .appExtension, extensionID),
+                bundle(mainPath + "/Frameworks/Support.framework", .framework, "com.example.support")],
+            dynamicLibraries: [], signature: .unknown, installation: .unknown, lastSignedAt: nil)
+        let root = GGSigningBundleIdentity.rootIdentifier(original: originalID, namespace: "TEAM1")
+        XCTAssertTrue(GGSigningBundleIdentity.isGeneratedRoot(root))
+        XCTAssertEqual(root, GGSigningBundleIdentity.rootIdentifier(original: originalID, namespace: "TEAM1"))
+        XCTAssertNotEqual(root, GGSigningBundleIdentity.rootIdentifier(original: originalID, namespace: "TEAM2"))
+        let mapped = try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: root)
+        XCTAssertEqual(mapped.bundles.map(\.bundleIdentifier), [root, root + ".Safari.Extension", "com.example.support"])
+        XCTAssertEqual(application.mainBundle?.bundleIdentifier, originalID)
+        let originalInfo: [String: Any] = ["CFBundleIdentifier": extensionID, "CFBundleExecutable": "Executable",
+            "NSExtension": ["NSExtensionAttributes": ["WKAppBundleIdentifier": originalID]]]
+        let data = try PropertyListSerialization.data(fromPropertyList: originalInfo, format: .binary, options: 0)
+        let rewritten = try GGSigningBundleIdentity.rewrittenInfo(data, originalIdentifier: extensionID,
+            replacement: root + ".Safari.Extension", identifiers: [originalID: root, extensionID: root + ".Safari.Extension"])
+        let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: rewritten, format: nil) as? [String: Any])
+        XCTAssertEqual(info["CFBundleIdentifier"] as? String, root + ".Safari.Extension")
+        XCTAssertEqual(info["CFBundleExecutable"] as? String, "Executable")
+        let ext = info["NSExtension"] as? [String: Any]
+        let attributes = ext?["NSExtensionAttributes"] as? [String: Any]
+        XCTAssertEqual(attributes?["WKAppBundleIdentifier"] as? String, root)
+    }
+
+    func testSigningIdentifierIsPersistedAcrossRetries() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "unsigned.ipa")
+        let cancellation = GGSigningCancellation()
+        let pending = try store.analyze(source: source, cancellation: cancellation, progress: { _ in })
+        try store.commit(pending, cancellation: cancellation)
+        let id = pending.application.id
+        XCTAssertNil(try store.signingRootIdentifier(id: id, proposed: nil))
+        let first = GGSigningBundleIdentity.rootIdentifier(original: "com.example.original", namespace: "TEAM1")
+        let second = GGSigningBundleIdentity.rootIdentifier(original: "com.example.original", namespace: "TEAM2")
+        XCTAssertEqual(try store.signingRootIdentifier(id: id, proposed: first), first)
+        let reopened = GGSigningStorage(root: store.root)
+        XCTAssertEqual(try reopened.signingRootIdentifier(id: id, proposed: second), first)
+        XCTAssertEqual(try reopened.signingRootIdentifier(id: id, proposed: nil), first)
+        XCTAssertEqual(try reopened.load(), [pending.application])
+    }
+
     func testRejectsCaseAndUnicodeAliasesAndFileParents() {
         for names in [["Payload/A", "payload/a"], ["a/café", "a/cafe\u{301}"], ["a", "a/b"]] {
             XCTAssertThrowsError(try GGSigningArchivePolicy.validatePaths(names.map { self.index($0) }))

@@ -299,6 +299,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private let openPlayerButton = UIButton(type: .system)
     private let rhythm = GGMusicRhythmView(frame: .zero)
     private let seek = GGMusicSeekSlider()
+    private var seekItemKey: String?
+    private var seekDuration: Double = 0
+    private var pendingSeek: (id: UUID, previousSeekId: Int, position: Double)?
     private let lyricsButton = UIButton(type: .system)
     private let equalizerButton = UIButton(type: .system)
     private let elapsed = UILabel()
@@ -437,6 +440,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         if let artwork = self.playerArtwork {
             let scroll = self.nowPlayingScroll
             scroll.contentInsetAdjustmentBehavior = .never
+            scroll.delaysContentTouches = false
             scroll.showsVerticalScrollIndicator = false
             self.displayNode.view.layer.insertSublayer(self.playerSurface, above: self.storm.layer)
             self.displayNode.view.addSubview(scroll)
@@ -763,22 +767,39 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             case .paused: break
             }
         }
-        self.seek.isEnabled = state != nil && (state?.status.duration ?? 0) > 0
+        let seekItemKey: String?
+        if let state, let playlist = state.playlistId as? GGMusicPlaylistIdentity, let item = state.item as? GGMusicPlaybackItem {
+            seekItemKey = "\(state.playerIndex)|\(playlist.value)|\(item.track.id)"
+        } else {
+            seekItemKey = nil
+        }
+        if self.seekItemKey != seekItemKey {
+            self.seekItemKey = seekItemKey
+            self.seekDuration = 0
+            self.pendingSeek = nil
+            if self.seek.isScrubbing { self.seek.cancelTracking(with: nil) }
+        }
+        if let duration = state?.status.duration, duration.isFinite, duration > 0 {
+            self.seekDuration = duration
+        }
+        if let pending = self.pendingSeek, let status = state?.status,
+           status.seekId != pending.previousSeekId, abs(status.timestamp - pending.position) < 2.0 {
+            self.pendingSeek = nil
+        }
+        self.seek.isEnabled = seekItemKey != nil && self.seekDuration > 0
+        if !self.seek.isScrubbing {
+            self.seek.maximumValue = Float(max(1, self.seekDuration))
+            self.seek.value = Float(self.pendingSeek?.position ?? state?.status.timestamp ?? 0)
+        }
         self.lyricsButton.isEnabled = self.currentTrack?.performer.isEmpty == false
         self.equalizerButton.isEnabled = state != nil
         if self.isFullPlayer {
             self.queueButton.isEnabled = self.session.requestedTrack != nil
             self.playerMenu.isEnabled = state != nil
-            let position = Double(self.seek.isScrubbing ? self.seek.value : Float(state?.status.timestamp ?? 0))
+            let position = Double(self.seek.value)
             self.elapsed.text = Self.playerTime(position)
-            self.remaining.text = "−" + Self.playerTime(max(0, (state?.status.duration ?? 0) - position))
+            self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
         }
-        self.seek.maximumValue = Float(state?.status.duration ?? 1)
-        // Never reset the slider to the old position. During scrubbing, use the
-        // slider value (the player has not caught up yet). After release the
-        // player has already received the seek; on next state update it will
-        // report the new timestamp and the slider will sync automatically.
-        self.seek.value = Float(state?.status.timestamp ?? 0)
         let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next]
         let accent = self.musicAccent
         self.rhythm.update(session: self.session, active: self.isFullPlayer && self.isVisible && self.showsPlayer, color: accent)
@@ -803,13 +824,24 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.updatePlaybackArtwork()
     }
 
-    @objc private func seekChanged() { self.session.control(.seek(Double(self.seek.value))) }
+    @objc private func seekChanged() {
+        guard self.seek.isEnabled, let status = self.session.playerState?.status else { return }
+        let position = Double(self.seek.value)
+        let id = UUID()
+        self.pendingSeek = (id, status.seekId, position)
+        self.session.control(.seek(position))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            guard let self, self.pendingSeek?.id == id else { return }
+            self.pendingSeek = nil
+            self.updatePlayer()
+        }
+    }
     @objc private func cancelSeek() { self.updatePlayer() }
 
     @objc private func seekPreviewChanged() {
         guard self.isFullPlayer else { return }
         // Commit once when the slider finishes tracking (finger release).
-        if self.seek.isCommitting { self.seekChanged() }
+        if self.seek.isCommitting || !self.seek.isScrubbing { self.seekChanged() }
         // Update labels while scrubbing (from continueTracking) or after release/cancel.
         let position = Double(self.seek.value)
         self.elapsed.text = Self.playerTime(position)

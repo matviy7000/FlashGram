@@ -11591,7 +11591,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.automaticRenewal")
         }
 
-        /// Uses newly imported Apple profiles to refresh signed copies for the paired device. iOS controls when background work can run and when signing keys are access...
+        /// Automatically renews and reinstalls FlashGram when its installed profile is due to expire on the paired device. Other signed copies are refreshed in the libr...
         public static var automaticRenewalNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.automaticRenewalNotice")
         }
@@ -11601,7 +11601,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.bundleCount")
         }
 
-        /// Bundle ID {id} is already claimed by another team on Apple Developer Portal. Enter a custom Bundle ID.
+        /// Apple did not allow Bundle ID {id} to be registered for the selected developer team.
         public static func bundleIDUnavailableError(id: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("signingManager.bundleIDUnavailableError", [("id", id)])
         }

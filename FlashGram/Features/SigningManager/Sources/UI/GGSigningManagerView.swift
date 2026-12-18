@@ -10,6 +10,7 @@ struct GGSigningManagerView: View {
     @ObservedObject var materials = GGSigningMaterialsViewModel.shared
     @ObservedObject var accountModel = GGSigningAccountViewModel.shared
     @ObservedObject var reminders = GGSigningExpiryReminders.shared
+    @ObservedObject var renewal = GGSigningAutomaticRenewal.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var fileImport: GGSigningImportPresentation?
@@ -129,7 +130,7 @@ struct GGSigningManagerView: View {
                                   systemImage: model.hasDevicePairing ? "iphone.gen3.circle.fill" : "iphone.gen3.circle")
                         }.disabled(!model.canChooseFile)
                     }
-                    let expiringCount = model.expiringApplications.count
+                    let expiringCount = model.expiringCount
                     if expiringCount > 0 {
                         Button { self.requestSigning(.expiring) } label: {
                             Label(GGStrings.SigningManager.localSigningRenewExpiring(count: expiringCount), systemImage: "arrow.clockwise")
@@ -497,7 +498,7 @@ private struct GGSigningApplicationCard: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(application.mainBundle?.name ?? application.originalFilename).font(.headline)
-                Text(application.mainBundle?.bundleIdentifier ?? "").font(.caption).foregroundColor(.secondary)
+                Text(revision?.bundleIdentifier ?? application.mainBundle?.bundleIdentifier ?? "").font(.caption).foregroundColor(.secondary)
                     .lineLimit(2)
                 if let main = application.mainBundle {
                     Text(GGStrings.SigningManager.versionBuild(version: main.version, build: main.build))

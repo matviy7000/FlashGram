@@ -9,8 +9,10 @@ final class GGSigningAutomaticRenewal: ObservableObject {
     static let didRenew = Notification.Name("GGSigningAutomaticRenewalDidRenew")
     private static let preferenceKey = "flashgram.signing.automaticRenewal"
 
-    @Published private(set) var enabled = UserDefaults.standard.bool(forKey: GGSigningAutomaticRenewal.preferenceKey)
+    @Published private(set) var enabled = UserDefaults.standard.object(forKey: GGSigningAutomaticRenewal.preferenceKey) as? Bool ?? true
+    @Published private(set) var isRenewing = false
     private(set) var supported = false
+    private var registered = false
     private var identifier: String?
     private var cancellation: GGSigningCancellation?
     private var backgroundTask: BGTask?
@@ -19,18 +21,21 @@ final class GGSigningAutomaticRenewal: ObservableObject {
     private var unlockedObservation: NSObjectProtocol?
 
     func register() {
-        let identifiers = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        guard self.identifier == nil, let identifier = identifiers.first(where: { $0.hasSuffix(".signing-renewal") }) else { return }
-        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
-            MainActor.assumeIsolated {
-                Self.shared.schedule(after: 12 * 3_600)
-                Self.shared.renew(task: task)
-            }
-        }
-        guard registered else { return }
-        self.identifier = identifier
+        guard !self.registered else { return }
+        self.registered = true
         self.supported = GGSigningOnDeviceInstaller.isAvailable
         guard self.supported else { return }
+        let identifiers = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        if modes.contains("processing"), let identifier = identifiers.first(where: { $0.hasSuffix(".signing-renewal") }) {
+            let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+                MainActor.assumeIsolated {
+                    Self.shared.schedule(after: 12 * 3_600)
+                    Self.shared.renew(task: task)
+                }
+            }
+            if registered { self.identifier = identifier }
+        }
         self.foregroundObservation = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.shared.renew() }
         }
@@ -60,6 +65,10 @@ final class GGSigningAutomaticRenewal: ObservableObject {
         if UIApplication.shared.applicationState == .active { self.renew() }
     }
 
+    func pauseForManualSigning() {
+        self.cancellation?.cancel()
+    }
+
     private func schedule(after interval: TimeInterval) {
         guard self.supported, self.enabled, let identifier = self.identifier else { return }
         let request = BGProcessingTaskRequest(identifier: identifier)
@@ -69,7 +78,8 @@ final class GGSigningAutomaticRenewal: ObservableObject {
     }
 
     private func renew(task: BGTask? = nil) {
-        guard self.enabled, self.supported, self.cancellation == nil, UIApplication.shared.isProtectedDataAvailable else {
+        guard self.enabled, self.supported, self.cancellation == nil, !GGSigningViewModel.shared.isBusy,
+              !GGSigningManagerModule.isPresentingManager, UIApplication.shared.isProtectedDataAvailable else {
             task?.setTaskCompleted(success: false)
             return
         }
@@ -80,6 +90,7 @@ final class GGSigningAutomaticRenewal: ObservableObject {
 
         let cancellation = GGSigningCancellation()
         self.cancellation = cancellation
+        self.isRenewing = true
         self.backgroundTask = task
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -95,6 +106,7 @@ final class GGSigningAutomaticRenewal: ObservableObject {
             )
             guard let self else { return }
             self.cancellation = nil
+            self.isRenewing = false
             let activeTask = self.backgroundTask
             self.backgroundTask = nil
             activeTask?.expirationHandler = nil
@@ -103,6 +115,7 @@ final class GGSigningAutomaticRenewal: ObservableObject {
             if outcome.renewed {
                 NotificationCenter.default.post(name: Self.didRenew, object: nil)
             }
+            if outcome.failed { self.schedule(after: 15 * 60) }
         }
     }
 
@@ -111,24 +124,35 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                                                    isIPad: Bool,
                                                    cancellation: GGSigningCancellation) async -> (renewed: Bool, failed: Bool) {
         do {
-            let prep = try await GGSigningProvisioner.onWorker { () -> (device: String, root: URL, targets: [GGSigningProvisioningBundleTarget], minimumExpiry: Date?)? in
+            let prep = try await GGSigningProvisioner.onWorker { () -> (device: String, root: URL, targets: [GGSigningProvisioningBundleTarget], minimumExpiry: Date?, currentID: UUID?)? in
                 guard let pairing = try GGSigningOnDeviceInstaller.loadPairing(),
                       let device = GGSigningOnDeviceInstaller.deviceIdentifier(from: pairing) else { return nil }
                 let root = try GGSigningStorage.defaultRoot()
                 let storage = GGSigningStorage(root: root)
+                if !FileManager.default.fileExists(atPath: root.appendingPathComponent("Applications").path) {
+                    try storage.prepare()
+                }
                 let deadline = Date().addingTimeInterval(48 * 3_600)
 
+                var currentID: UUID?
                 if let current = currentApplication,
                    let currentExpiry = current.expiresAt,
                    currentExpiry <= deadline {
-                    _ = try? storage.importInstalledApplication(current, cancellation: cancellation, progress: { _ in })
+                    let existing = try storage.load().first {
+                        $0.originalFilename == GGSigningSelfApplication.archiveName && current.matches($0)
+                            && $0.mainBundle?.profile?.expirationDate == currentExpiry
+                    }
+                    let imported = try existing ?? storage.importInstalledApplication(current, cancellation: cancellation, progress: { _ in })
+                    currentID = imported.id
                 }
 
                 let applications = try storage.load()
                 var expiring: [(GGSigningApplication, Date)] = []
                 for app in applications {
-                    let revExpiry = (try? storage.localRevision(id: app.id))?.expiresAt
-                    let effectiveExpiry = revExpiry ?? app.mainBundle?.profile?.expirationDate
+                    let isCurrent = app.id == currentID
+                    if app.originalFilename == GGSigningSelfApplication.archiveName && !isCurrent { continue }
+                    let revExpiry = try storage.localRevision(id: app.id)?.expiresAt
+                    let effectiveExpiry = isCurrent ? currentApplication?.expiresAt : revExpiry
                     if let effectiveExpiry, effectiveExpiry <= deadline {
                         expiring.append((app, effectiveExpiry))
                     }
@@ -139,21 +163,25 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                 var seenBundleIDs = Set<String>()
                 var latestCurrentExpiry: Date?
                 for (app, expiry) in expiring {
+                    if app.id == currentID, let revision = try storage.localRevision(id: app.id),
+                       revision.expiresAt > max(expiry, Date()) {
+                        continue
+                    }
                     if let latest = latestCurrentExpiry {
                         latestCurrentExpiry = max(latest, expiry)
                     } else {
                         latestCurrentExpiry = expiry
                     }
-                    if let (_, inspections) = try? storage.inspectEntitlements(id: app.id, cancellation: cancellation,
-                                                                               allowRepresentationMismatch: currentApplication?.matches(app) != true) {
-                        let rewrite = currentApplication?.matches(app) != true
-                        for target in GGSigningProvisioner.targets(for: app, inspections: inspections,
+                    let rewrite = app.id != currentID
+                    if let (signingApp, inspections) = try? storage.inspectSigningEntitlements(id: app.id,
+                        preservingInstalledIdentity: !rewrite, cancellation: cancellation) {
+                        for target in GGSigningProvisioner.targets(for: signingApp, inspections: inspections,
                                                                   allowIdentityRewrite: rewrite) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                             mergedTargets.append(target)
                         }
                     }
                 }
-                return (device, root, mergedTargets, latestCurrentExpiry)
+                return (device, root, mergedTargets, latestCurrentExpiry, currentID)
             }
 
             guard let prep else { return (false, false) }
@@ -177,60 +205,58 @@ final class GGSigningAutomaticRenewal: ObservableObject {
             }
 
             return try await GGSigningProvisioner.onWorker {
-                try Self.renewEligibleCopies(currentApplication: currentApplication, cancellation: cancellation)
+                try Self.renewEligibleCopies(currentApplication: currentApplication, currentID: prep.currentID, cancellation: cancellation)
             }
         } catch {
             return (false, true)
         }
     }
 
-    nonisolated private static func renewEligibleCopies(currentApplication: GGSigningSelfApplication? = nil,
+    nonisolated private static func renewEligibleCopies(currentApplication: GGSigningSelfApplication?, currentID: UUID?,
                                                         cancellation: GGSigningCancellation) throws -> (renewed: Bool, failed: Bool) {
         guard let pairing = try GGSigningOnDeviceInstaller.loadPairing(),
               let device = GGSigningOnDeviceInstaller.deviceIdentifier(from: pairing) else { return (false, false) }
         let storage = GGSigningStorage(root: try GGSigningStorage.defaultRoot())
         let deadline = Date().addingTimeInterval(48 * 3_600)
         let candidates = try storage.load().compactMap { application -> (GGSigningApplication, Date)? in
-            let expiry = (try? storage.localRevision(id: application.id))?.expiresAt
-                ?? (currentApplication?.matches(application) == true ? (application.mainBundle?.profile?.expirationDate ?? currentApplication?.expiresAt) : nil)
+            if application.originalFilename == GGSigningSelfApplication.archiveName && application.id != currentID { return nil }
+            let expiry = application.id == currentID ? currentApplication?.expiresAt : (try? storage.localRevision(id: application.id))?.expiresAt
             guard let expiry, expiry <= deadline else { return nil }
             return (application, expiry)
         }
         guard !candidates.isEmpty else { return (false, false) }
-        let now = Date()
-        let profiles = try GGSigningProfileStore(root: storage.root).list().map(\.metadata).filter {
-            $0.creationDate <= now && $0.expirationDate > now && $0.deviceCount > 0
-        }
         var renewed = false
         var failed = false
         for (application, expiry) in candidates {
             guard (try? cancellation.check()) != nil else { break }
-            let eligible = profiles.filter { $0.expirationDate > expiry }
-            guard application.bundles.filter({ $0.kind != .framework }).allSatisfy({ bundle in
-                eligible.contains { profile in
-                    guard let pattern = profile.applicationIdentifier else { return false }
-                    return profile.applicationIdentifierPrefixes.contains {
-                        GGSigningProfileCompatibility.identifierPattern(pattern, permits: $0 + "." + bundle.bundleIdentifier)
-                    }
-                }
-            }) else { continue }
-            let preserveIdentity = currentApplication?.matches(application) == true
+            let preserveIdentity = application.id == currentID
             do {
-                _ = try storage.signLocally(
-                    id: application.id,
-                    deviceUDID: device,
-                    laterThan: expiry,
-                    preservingInstalledIdentity: preserveIdentity,
-                    cancellation: cancellation,
-                    progress: { _ in }
-                )
+                let revision = try storage.localRevision(id: application.id)
+                if !preserveIdentity || (revision?.expiresAt ?? .distantPast) <= max(expiry, Date()) {
+                    _ = try storage.signLocally(
+                        id: application.id,
+                        deviceUDID: device,
+                        laterThan: expiry,
+                        preservingInstalledIdentity: preserveIdentity,
+                        cancellation: cancellation,
+                        progress: { _ in }
+                    )
+                }
+                if preserveIdentity {
+                    let copy = try storage.createSignedExport(id: application.id, cancellation: cancellation)
+                    defer { try? storage.discardExport(copy) }
+                    try GGSigningOnDeviceInstaller.installSignedArchive(copy, cancellation: cancellation)
+                }
                 renewed = true
             } catch GGSigningLocalError.renewalMaterialsRequired {
+                if preserveIdentity { failed = true }
                 continue
             } catch GGSigningLocalError.incompatibleMaterials {
+                if preserveIdentity { failed = true }
                 continue
             } catch GGSigningLocalError.missingMaterials {
-                break
+                if preserveIdentity { failed = true }
+                continue
             } catch {
                 failed = true
             }

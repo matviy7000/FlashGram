@@ -1,0 +1,79 @@
+import CryptoKit
+import Foundation
+
+/// An explicit App ID in the user's own development team, stable across updated IPAs.
+enum GGSigningBundleIdentity {
+    private static let prefix = "org.flashgram.sideload."
+
+    private static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.lowercased().utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func rootIdentifier(original: String, namespace: String) -> String {
+        self.prefix + self.digest(namespace) + "." + self.digest(original)
+    }
+
+    static func isGeneratedRoot(_ identifier: String) -> Bool {
+        guard identifier.hasPrefix(self.prefix) else { return false }
+        let components = identifier.dropFirst(self.prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+        return components.count == 2 && components.allSatisfy { component in
+            component.utf8.count == 24 && component.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+    }
+
+    static func replacingIdentifiers(in application: GGSigningApplication, rootIdentifier: String) throws -> GGSigningApplication {
+        guard self.isGeneratedRoot(rootIdentifier), let root = application.mainBundle else { throw GGSigningError.invalidApplication }
+        var identifiers = [root.path: rootIdentifier]
+        let applications = application.bundles.filter { $0.kind != .framework }.sorted { $0.path.count < $1.path.count }
+        for bundle in applications where bundle.path != root.path {
+            guard let parent = applications.filter({ bundle.path.hasPrefix($0.path + "/") }).max(by: { $0.path.count < $1.path.count }),
+                  parent.kind == .application, let parentID = identifiers[parent.path] else { throw GGSigningError.invalidApplication }
+            let originalPrefix = parent.bundleIdentifier + "."
+            let suffix: String
+            if bundle.bundleIdentifier.hasPrefix(originalPrefix) {
+                suffix = String(bundle.bundleIdentifier.dropFirst(originalPrefix.count))
+            } else {
+                guard bundle.kind == .application else { throw GGSigningError.invalidApplication }
+                suffix = "app-" + self.digest(bundle.bundleIdentifier)
+            }
+            let candidate = parentID + "." + suffix
+            identifiers[bundle.path] = candidate.utf8.count <= 255 ? candidate : parentID + ".app-" + self.digest(bundle.bundleIdentifier)
+        }
+        guard identifiers.values.allSatisfy({ $0.utf8.count <= 255 }), Set(identifiers.values.map { $0.lowercased() }).count == identifiers.count else {
+            throw GGSigningError.invalidApplication
+        }
+        let bundles = application.bundles.map { bundle in
+            GGSigningBundleMetadata(path: bundle.path, kind: bundle.kind, name: bundle.name,
+                                    bundleIdentifier: identifiers[bundle.path] ?? bundle.bundleIdentifier,
+                                    version: bundle.version, build: bundle.build, executable: bundle.executable,
+                                    slices: bundle.slices, profile: bundle.profile, hasResourceSeal: bundle.hasResourceSeal,
+                                    iconPaths: bundle.iconPaths)
+        }
+        return GGSigningApplication(id: application.id, importedAt: application.importedAt, originalFilename: application.originalFilename,
+                                    archiveBytes: application.archiveBytes, expandedBytes: application.expandedBytes,
+                                    archiveSHA256: application.archiveSHA256, rootBundlePath: application.rootBundlePath,
+                                    bundles: bundles, dynamicLibraries: application.dynamicLibraries, signature: application.signature,
+                                    installation: application.installation, lastSignedAt: application.lastSignedAt)
+    }
+
+    static func rewrittenInfo(_ data: Data, originalIdentifier: String, replacement: String,
+                              identifiers: [String: String]) throws -> Data {
+        guard var info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              info["CFBundleIdentifier"] as? String == originalIdentifier else { throw GGSigningError.invalidApplication }
+        info["CFBundleIdentifier"] = replacement
+        func rewriteReferences(_ dictionary: [String: Any]) -> [String: Any] {
+            var result = dictionary
+            for key in ["WKCompanionAppBundleIdentifier", "WKAppBundleIdentifier", "NSAppClipParentApplicationBundleIdentifier"] {
+                if let value = dictionary[key] as? String, let identifier = identifiers[value] { result[key] = identifier }
+            }
+            if let values = dictionary["NSExtension"] as? [String: Any] {
+                result["NSExtension"] = rewriteReferences(values)
+            }
+            if let values = dictionary["NSExtensionAttributes"] as? [String: Any] {
+                result["NSExtensionAttributes"] = rewriteReferences(values)
+            }
+            return result
+        }
+        return try PropertyListSerialization.data(fromPropertyList: rewriteReferences(info), format: .xml, options: 0)
+    }
+}

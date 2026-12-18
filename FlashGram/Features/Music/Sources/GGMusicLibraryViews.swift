@@ -6,15 +6,14 @@ import GGCore
 import SwiftSignalKit
 import Display
 
-/// A slider that follows the finger's movement, not its position. A touch
-/// anywhere on the track leaves the thumb where it is; the thumb then travels
-/// by the horizontal distance the finger travels, so scrubbing never starts
-/// with a jump to the touch point. Dragging past either end stops the thumb at
-/// the end, and dragging back answers the finger at once because each value is
-/// computed from the start of the gesture.
+/// Dragging moves the thumb by the finger's horizontal travel, without a jump
+/// at the start of the gesture. A tap on the track seeks to that position.
+/// Each drag value is computed from the start of the gesture so reversing
+/// direction responds immediately, including after reaching either endpoint.
 final class GGMusicSeekSlider: UISlider {
     private var startValue: Float = 0
     private var startTouchX: CGFloat = 0
+    private var didDrag = false
     private(set) var isScrubbing = false
     /// True only while `endTracking` dispatches the release `.valueChanged`,
     /// so the owner commits one seek on release and not on every drag update.
@@ -38,6 +37,7 @@ final class GGMusicSeekSlider: UISlider {
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         self.startValue = self.value
         self.startTouchX = touch.location(in: self).x
+        self.didDrag = false
         self.isScrubbing = true
         return true
     }
@@ -46,6 +46,7 @@ final class GGMusicSeekSlider: UISlider {
         guard self.isScrubbing, self.maximumValue > self.minimumValue else { return true }
         let span = self.maximumValue - self.minimumValue
         let distance = touch.location(in: self).x - self.startTouchX
+        self.didDrag = self.didDrag || abs(distance) >= 2
         let value = self.startValue + Float(distance / self.travel) * span
         self.value = min(self.maximumValue, max(self.minimumValue, value))
         self.sendActions(for: .valueChanged)
@@ -53,9 +54,20 @@ final class GGMusicSeekSlider: UISlider {
     }
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
-        // The seek is committed once, on release. A tap that did not move the
-        // thumb must not restart playback at the current position.
-        let moved = self.isScrubbing && self.value != self.startValue
+        guard self.isScrubbing else { return }
+        if let touch {
+            let distance = touch.location(in: self).x - self.startTouchX
+            let span = self.maximumValue - self.minimumValue
+            if self.didDrag || abs(distance) >= 2 {
+                self.value = min(self.maximumValue, max(self.minimumValue, self.startValue + Float(distance / self.travel) * span))
+            } else {
+                let track = self.trackRect(forBounds: self.bounds)
+                let thumb = self.thumbRect(forBounds: self.bounds, trackRect: track, value: self.value)
+                let fraction = min(1.0, max(0.0, (touch.location(in: self).x - track.minX - thumb.width / 2) / self.travel))
+                self.value = self.minimumValue + Float(fraction) * span
+            }
+        }
+        let moved = self.value != self.startValue
         if moved {
             self.isCommitting = true
             self.sendActions(for: .valueChanged)

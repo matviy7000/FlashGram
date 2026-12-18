@@ -53,9 +53,12 @@ final class GGSigningOriginalWorkspace {
 
     func writeSigningMaterial(_ data: Data, inside bundle: GGSigningBundleMetadata, named name: String) throws -> GGSigningWorkspaceFile {
         guard self.active, self.application.bundles.contains(bundle),
-              name == "embedded.mobileprovision" || name == "_CodeSignature/CodeResources",
+              name == "embedded.mobileprovision" || name == "_CodeSignature/CodeResources" || name == "Info.plist",
               !data.isEmpty, data.count <= 4 * 1024 * 1024 else { throw GGSigningError.storage }
         let relative = bundle.path + "/" + name
+        if name == "Info.plist" {
+            guard self.filePaths.contains(Data(relative.utf8)) else { throw GGSigningError.invalidApplication }
+        }
         let target = self.contents.appendingPathComponent(relative)
         let folder = target.deletingLastPathComponent()
         if name == "_CodeSignature/CodeResources" {

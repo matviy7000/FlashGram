@@ -70,22 +70,17 @@ final class GGSigningViewModel: ObservableObject {
 
     var isBusy: Bool { self.operation != nil }
     var isMutating: Bool { self.operation == .committing || self.operation == .removing }
-    var canChooseFile: Bool { self.ready && !self.isBusy && self.selectedIPA == nil && self.export == nil && self.fileSelection == nil }
+    var canChooseFile: Bool {
+        self.ready && !self.isBusy && !GGSigningAutomaticRenewal.shared.isRenewing && self.selectedIPA == nil && self.export == nil && self.fileSelection == nil
+    }
     var listedApplications: [GGSigningApplication] {
         guard let current = self.currentApplication else { return self.applications }
-        return self.applications.filter { $0.originalFilename != GGSigningSelfApplication.archiveName || !current.matches($0) }
+        return self.applications.filter {
+            $0.originalFilename != GGSigningSelfApplication.archiveName || $0.mainBundle?.bundleIdentifier != current.bundleIdentifier
+        }
     }
     var currentApplicationExpiry: Date? {
-        guard let current = self.currentApplication else { return nil }
-        let matchedRevisionExpiry = self.applications
-            .first(where: { $0.originalFilename == GGSigningSelfApplication.archiveName && current.matches($0) })
-            .flatMap { self.revisions[$0.id]?.expiresAt }
-        switch (current.expiresAt, matchedRevisionExpiry) {
-        case let (lhs?, rhs?): return max(lhs, rhs)
-        case let (lhs?, nil): return lhs
-        case let (nil, rhs?): return rhs
-        case (nil, nil): return nil
-        }
+        return self.currentApplication?.expiresAt
     }
     var currentApplicationIcon: UIImage? {
         guard let current = self.currentApplication else { return nil }
@@ -115,11 +110,17 @@ final class GGSigningViewModel: ObservableObject {
     }
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
-        return self.applications.compactMap { application in
+        return self.listedApplications.compactMap { application in
             guard let expiry = self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate,
                   expiry <= cutoff else { return nil }
             return (application.id, expiry)
         }
+    }
+    var currentApplicationNeedsRenewal: Bool {
+        self.currentApplicationExpiry.map { $0 <= Date().addingTimeInterval(48 * 3_600) } ?? false
+    }
+    var expiringCount: Int {
+        self.expiringApplications.count + (self.currentApplicationNeedsRenewal ? 1 : 0)
     }
     // A new owning controller must not present an old controller's still-retained
     // source. Only the old picker can release that source, by its exact export id.
@@ -371,8 +372,8 @@ final class GGSigningViewModel: ObservableObject {
 
     func signLocally(id: UUID, deviceUDID: String, revokeCertificateID: String? = nil) {
         guard let application = self.applications.first(where: { $0.id == id }) else { return }
-        let expiry = self.revisions[id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
         let preserveIdentity = self.currentApplication?.matches(application) == true
+        let expiry = preserveIdentity ? self.currentApplicationExpiry : self.revisions[id]?.expiresAt
         self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: preserveIdentity)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
     }
 
@@ -488,8 +489,8 @@ final class GGSigningViewModel: ObservableObject {
                 let prep = try await self.runOnWorker { storage -> (root: URL, targets: [GGSigningProvisioningBundleTarget]) in
                     try Self.checkPairedDevice(device)
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let (application, inspections) = try concrete.inspectEntitlements(id: id, cancellation: cancellation,
-                        allowRepresentationMismatch: !preserveIdentity)
+                    let (application, inspections) = try concrete.inspectSigningEntitlements(id: id,
+                        preservingInstalledIdentity: preserveIdentity, cancellation: cancellation)
                     return (concrete.root, GGSigningProvisioner.targets(for: application, inspections: inspections,
                                                                        allowIdentityRewrite: !preserveIdentity))
                 }
@@ -559,12 +560,12 @@ final class GGSigningViewModel: ObservableObject {
 
     func renewExpiringSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.expiringApplications.map { LocalSigningRequest(id: $0.id, expiry: $0.expiry, preserveInstalledIdentity: false) }
-        self.signLocally(requests, includeCurrent: false, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
+        self.signLocally(requests, includeCurrent: self.currentApplicationNeedsRenewal, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
     }
 
     func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.listedApplications.map { application -> LocalSigningRequest in
-            let expiry = self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
+            let expiry = self.revisions[application.id]?.expiresAt
             return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: false)
         }
         if requests.isEmpty, self.currentApplication != nil {
@@ -594,6 +595,8 @@ final class GGSigningViewModel: ObservableObject {
         }
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
+        let installCurrent = includeCurrent && GGSigningOnDeviceInstaller.isAvailable
+            && self.pairingDeviceID?.caseInsensitiveCompare(device) == .orderedSame
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
@@ -621,8 +624,8 @@ final class GGSigningViewModel: ObservableObject {
                         if let exp = request.expiry {
                             latestExpiry = latestExpiry.map { max($0, exp) } ?? exp
                         }
-                        if let (application, inspections) = try? concrete.inspectEntitlements(id: request.id, cancellation: cancellation,
-                                                                                               allowRepresentationMismatch: !request.preserveInstalledIdentity) {
+                        if let (application, inspections) = try? concrete.inspectSigningEntitlements(id: request.id,
+                            preservingInstalledIdentity: request.preserveInstalledIdentity, cancellation: cancellation) {
                             for target in GGSigningProvisioner.targets(for: application, inspections: inspections,
                                                                       allowIdentityRewrite: !request.preserveInstalledIdentity) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                                 mergedTargets.append(target)
@@ -671,6 +674,15 @@ final class GGSigningViewModel: ObservableObject {
                             }
                         } catch {
                             guard (try? cancellation.check()) != nil else { break }
+                            failures += 1
+                            if firstError == nil { firstError = error }
+                        }
+                    }
+                    if installCurrent, let importedCurrent, completed[importedCurrent.id] != nil,
+                       (try? cancellation.check()) != nil {
+                        do {
+                            try Self.installSignedCopy(id: importedCurrent.id, storage: concrete, cancellation: cancellation)
+                        } catch {
                             failures += 1
                             if firstError == nil { firstError = error }
                         }

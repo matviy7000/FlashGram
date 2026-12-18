@@ -15,6 +15,7 @@ struct GGSigningLocalRevision: Codable, Equatable {
     let signedAt: Date
     let expiresAt: Date
     let earlierEvents: [Event]?
+    let bundleIdentifier: String?
 
     var fileName: String { return "Signed-\(self.id.uuidString).ipa" }
     var events: [Event] { return [Event(id: self.id, signedAt: self.signedAt, expiresAt: self.expiresAt)] + (self.earlierEvents ?? []) }
@@ -226,6 +227,26 @@ final class GGSigningStorage: GGSigningLibraryStore {
         return revision
     }
 
+    /// Keep the chosen App ID across retries and renewals. Older signed copies
+    /// already have an installed identity and retain their original Bundle ID.
+    func signingRootIdentifier(id: UUID, proposed: String?) throws -> String? {
+        let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
+        try Self.regularDirectory(folder)
+        let file = folder.appendingPathComponent("signing-identifier.json")
+        if self.manager.fileExists(atPath: file.path) {
+            let identifier = try JSONDecoder().decode(String.self, from: self.readMetadata(file))
+            guard GGSigningBundleIdentity.isGeneratedRoot(identifier) else { throw GGSigningError.corruptLibrary }
+            return identifier
+        }
+        if let revision = try self.localRevision(id: id) {
+            return revision.bundleIdentifier.flatMap { GGSigningBundleIdentity.isGeneratedRoot($0) ? $0 : nil }
+        }
+        guard let proposed else { return nil }
+        guard GGSigningBundleIdentity.isGeneratedRoot(proposed) else { throw GGSigningError.invalidApplication }
+        try JSONEncoder().encode(proposed).write(to: file, options: [.atomic])
+        return proposed
+    }
+
     func createSignedExport(id: UUID, cancellation: GGSigningCancellation) throws -> URL {
         try cancellation.check()
         guard let revision = try self.localRevision(id: id), revision.expiresAt > Date() else { throw GGSigningError.malformedProfile }
@@ -246,7 +267,7 @@ final class GGSigningStorage: GGSigningLibraryStore {
 
     func signRevision(id: UUID, cancellation: GGSigningCancellation, progress: (Double) -> Void,
                       allowRepresentationMismatch: Bool = false,
-                      sign: (GGSigningApplication, [Data: [GGSigningMachOEntitlementInspection]], URL, URL) throws -> Date) throws -> GGSigningLocalRevision {
+                      sign: (GGSigningApplication, [Data: [GGSigningMachOEntitlementInspection]], URL, URL) throws -> (expiry: Date, bundleIdentifier: String)) throws -> GGSigningLocalRevision {
         try cancellation.check()
         guard let application = try self.load().first(where: { $0.id == id }) else { throw GGSigningError.storage }
         let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -258,7 +279,8 @@ final class GGSigningStorage: GGSigningLibraryStore {
         let inspections = try self.inspectOriginal(application: application, directory: work, cancellation: cancellation,
                                                    progress: { progress($0 * 0.25) }, allowRepresentationMismatch: allowRepresentationMismatch)
         let signed = work.appendingPathComponent("Signed.ipa")
-        let expiry = try sign(application, inspections, work, signed)
+        let result = try sign(application, inspections, work, signed)
+        let expiry = result.expiry
         let bytes = try Self.regularFile(signed)
         let jobID = UUID()
         let fileName = "Signed-\(jobID.uuidString).ipa"
@@ -271,7 +293,7 @@ final class GGSigningStorage: GGSigningLibraryStore {
         guard bytes == copied.bytes, expiry > signedAt else { throw GGSigningError.invalidArchive }
         let history = previous.map { Array($0.events.prefix(19)) }
         let revision = GGSigningLocalRevision(id: jobID, bytes: copied.bytes, sha256: copied.sha256, signedAt: signedAt,
-                                             expiresAt: expiry, earlierEvents: history)
+                                             expiresAt: expiry, earlierEvents: history, bundleIdentifier: result.bundleIdentifier)
         let pointer = folder.appendingPathComponent("signed.json")
         try cancellation.check()
         try JSONEncoder().encode(revision).write(to: pointer, options: [.atomic])

@@ -8,6 +8,7 @@ import UIKit
 public enum GGSigningManagerModule {
     private static var registered = false
     private static var activeControllers = 0
+    @MainActor static var isPresentingManager: Bool { self.activeControllers > 0 }
 
     public static func register() {
         assert(Thread.isMainThread)
@@ -40,10 +41,14 @@ public enum GGSigningManagerModule {
 
     @MainActor private static func makeController(dark: Bool) -> UIViewController {
         GGSigningManagerModule.activeControllers += 1
+        GGSigningAutomaticRenewal.shared.pauseForManualSigning()
         let controller = GGSigningManagerController(rootView: GGSigningManagerView(model: .shared)) {
             GGSigningManagerModule.activeControllers = max(0, GGSigningManagerModule.activeControllers - 1)
             GGSigningViewModel.shared.close()
             GGSigningMaterialsViewModel.shared.close()
+            if !GGSigningManagerModule.isPresentingManager {
+                GGSigningAutomaticRenewal.shared.materialsDidChange()
+            }
         }
         controller.modalPresentationStyle = .fullScreen
         controller.overrideUserInterfaceStyle = dark ? .dark : .light
