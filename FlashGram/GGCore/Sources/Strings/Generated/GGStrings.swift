@@ -11731,6 +11731,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.currentApplication")
         }
 
+        /// This certificate is used by the installed FlashGram. Revoking it would prevent FlashGram from launching. Import the existing certificate and private key as a...
+        public static var currentApplicationCertificateError: Swift.String {
+            return GGLocalization.shared.string("signingManager.currentApplicationCertificateError")
+        }
+
         /// Renew and reinstall FlashGram on this iPhone? iOS may close the app during the update.
         public static var currentApplicationConfirm: Swift.String {
             return GGLocalization.shared.string("signingManager.currentApplicationConfirm")

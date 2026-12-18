@@ -1299,6 +1299,10 @@ public final class ReactionListContextMenuContent: ContextControllerItemsContent
             }
             if reaction == nil {
                 reactions.insert((nil, totalCount), at: 0)
+            } else if reactions.isEmpty {
+                // The reaction can disappear while the context menu is opening.
+                // Keep its filter so the tab can load an empty or updated list safely.
+                reactions.append((reaction, 0))
             }
             
             if reactions.count > 2 && totalCount > 10 {
@@ -1343,8 +1347,13 @@ public final class ReactionListContextMenuContent: ContextControllerItemsContent
                 guard let strongSelf = self else {
                     return []
                 }
+                guard strongSelf.reactions.count > 1 else {
+                    return []
+                }
                 if strongSelf.currentTabIndex == 0 {
                     return .left
+                } else if strongSelf.currentTabIndex == strongSelf.reactions.count - 1 {
+                    return .right
                 }
                 return [.left, .right]
             })
@@ -1381,8 +1390,15 @@ public final class ReactionListContextMenuContent: ContextControllerItemsContent
                         toIndex = self.currentTabIndex - 1
                     }
                     toIndex = max(0, min(toIndex, self.reactions.count - 1))
-                    self.interactiveTransitionState = InteractiveTransitionState(toIndex: toIndex, progress: abs(progress))
-                    self.requestUpdate(.immediate)
+                    if toIndex == self.currentTabIndex {
+                        if self.interactiveTransitionState != nil {
+                            self.interactiveTransitionState = nil
+                            self.requestUpdate(.immediate)
+                        }
+                    } else {
+                        self.interactiveTransitionState = InteractiveTransitionState(toIndex: toIndex, progress: min(1.0, abs(progress)))
+                        self.requestUpdate(.immediate)
+                    }
                 }
             case .cancelled, .ended:
                 if let interactiveTransitionState = self.interactiveTransitionState {

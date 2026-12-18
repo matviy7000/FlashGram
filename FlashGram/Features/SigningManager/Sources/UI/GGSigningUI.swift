@@ -71,6 +71,7 @@ enum GGSigningUI {
         case let .teamMismatch(team): return GGStrings.SigningManager.teamMismatchError(team: team)
         case .invalidDeviceUDID: return GGStrings.SigningManager.localSigningDeviceRequired
         case .certificateLimitReached: return GGStrings.SigningManager.certificateLimitError
+        case .currentApplicationCertificate: return GGStrings.SigningManager.currentApplicationCertificateError
         case .certificateIssuancePending: return GGStrings.SigningManager.certificateRetryError
         case .appIDQuotaExceeded: return GGStrings.SigningManager.appIDQuotaExceededError(used: "10", limit: "10")
         case let .bundleIdentifierUnavailable(id), let .invalidBundleIdentifier(id):

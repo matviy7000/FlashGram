@@ -59,9 +59,13 @@ struct FFMpegMediaFrameSourceContextInfo {
 private var maxOffset: Int = 0
 
 private func readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<UInt8>?, bufferSize: Int32) -> Int32 {
-    let context = Unmanaged<FFMpegMediaFrameSourceContext>.fromOpaque(userData!).takeUnretainedValue()
+    guard let userData, let buffer, bufferSize > 0 else {
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
+    let context = Unmanaged<FFMpegMediaFrameSourceContext>.fromOpaque(userData).takeUnretainedValue()
     guard !context.isCancelled, let postbox = context.postbox, let resourceReference = context.resourceReference, let streamable = context.streamable else {
-        return 0
+        // AVIO retries zero-byte reads indefinitely during input probing.
+        return FFMPEG_CONSTANT_AVERROR_EOF
     }
     if context.readingError {
         return FFMPEG_CONSTANT_AVERROR_EOF
@@ -178,13 +182,18 @@ private func readPacketCallback(userData: UnsafeMutableRawPointer?, buffer: Unsa
         context.readingError = true
         return FFMPEG_CONSTANT_AVERROR_EOF
     }
+    if fetchedCount == 0 {
+        context.readingError = true
+        return FFMPEG_CONSTANT_AVERROR_EOF
+    }
     return fetchedCount
 }
 
 private func seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whence: Int32) -> Int64 {
-    let context = Unmanaged<FFMpegMediaFrameSourceContext>.fromOpaque(userData!).takeUnretainedValue()
+    guard let userData else { return -Int64(EINVAL) }
+    let context = Unmanaged<FFMpegMediaFrameSourceContext>.fromOpaque(userData).takeUnretainedValue()
     guard !context.isCancelled, let postbox = context.postbox, let resourceReference = context.resourceReference, let streamable = context.streamable, let userLocation = context.userLocation, let userContentType = context.userContentType, let statsCategory = context.statsCategory else {
-        return 0
+        return -Int64(ECANCELED)
     }
     
     var result: Int64 = offset
@@ -193,7 +202,7 @@ private func seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whe
     if let path = context.tempFilePath {
         guard let size = fileSize(path), size >= 0 else {
             context.readingError = true
-            return 0
+            return -Int64(EIO)
         }
         resourceSize = size
     } else if let size = resourceReference.resource.size {
@@ -206,7 +215,7 @@ private func seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whe
                 let data = postbox.mediaBox.resourceData(resourceReference.resource, pathExtension: nil, option: .complete(waitUntilFetchStatus: false))
                 guard let next = context.waitForData(data, accept: { $0.complete }) else {
                     context.readingError = true
-                    return 0
+                    return -Int64(EIO)
                 }
                 resourceSize = next.size
             }
@@ -261,7 +270,7 @@ private func seekCallback(userData: UnsafeMutableRawPointer?, offset: Int64, whe
     
     if context.closed || context.isCancelled {
         context.readingError = true
-        return 0
+        return -Int64(ECANCELED)
     }
     
     return result

@@ -790,7 +790,7 @@ private struct GGSigningCertificateRevocationSheet: View {
     init(prompt: GGSigningViewModel.CertificateRevocationPrompt, onCancel: @escaping () -> Void) {
         self.prompt = prompt
         self.onCancel = onCancel
-        self._selectedID = State(initialValue: prompt.certificates.first?.id ?? "")
+        self._selectedID = State(initialValue: "")
     }
 
     var body: some View {

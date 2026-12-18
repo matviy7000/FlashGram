@@ -9,6 +9,7 @@ enum GGSigningProvisioningError: Error, Equatable {
     case teamMismatch(expectedTeamID: String)
     case invalidDeviceUDID
     case certificateLimitReached([GGSigningApplePortalCertificate])
+    case currentApplicationCertificate
     case certificateIssuancePending
     case appIDQuotaExceeded
     case bundleIdentifierUnavailable(String)
@@ -240,6 +241,9 @@ enum GGSigningProvisioner {
                 cancellation: cancellation
             )
             if let revokeID = revokeCertificateID, !revokeID.isEmpty {
+                guard !self.currentApplicationCertificateIDs(in: portalCerts).contains(revokeID) else {
+                    throw GGSigningProvisioningError.currentApplicationCertificate
+                }
                 try await portal.revokeCertificate(
                     id: revokeID,
                     teamID: team.id,
@@ -423,6 +427,28 @@ enum GGSigningProvisioner {
 
     // MARK: - Helpers
 
+    /// Keep the development certificate used by the running application valid.
+    /// A provisioning profile may name more than one signing certificate.
+    private static func currentApplicationCertificateIDs(in certificates: [GGSigningApplePortalCertificate]) -> Set<String> {
+        guard Bundle.main.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true else { return [] }
+        let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard let size = try? GGSigningStorage.regularFile(profile), size <= 4 * 1_024 * 1_024,
+              let data = try? Data(contentsOf: profile),
+              let properties = try? GGSigningProfileParser.parseContents(data).properties,
+              let developers = properties["DeveloperCertificates"] as? [Data] else { return [] }
+        let hashes = Set(developers.map(GGSigningIdentity.hash))
+        let serials = Set(developers.compactMap { data -> String? in
+            guard let certificate = SecCertificateCreateWithData(nil, data as CFData),
+                  let serial = SecCertificateCopySerialNumberData(certificate, nil) as Data? else { return nil }
+            let value = self.normalizeHex(serial.map { String(format: "%02X", $0) }.joined())
+            return value.isEmpty ? nil : value
+        })
+        return Set(certificates.filter { certificate in
+            if let data = certificate.derData, hashes.contains(GGSigningIdentity.hash(data)) { return true }
+            return serials.contains(self.normalizeHex(certificate.serialNumber))
+        }.map(\.id))
+    }
+
     private static func findMatchingLocalCertificate(portalCertificates: [GGSigningApplePortalCertificate],
                                                      teamID: String,
                                                      cancellation: GGSigningCancellation) async throws -> String? {
@@ -482,7 +508,12 @@ enum GGSigningProvisioner {
                 cancellation: cancellation
             )
         } catch GGSigningApplePortalError.certificateLimitReached {
-            throw GGSigningProvisioningError.certificateLimitReached(existingPortalCertificates)
+            let protected = self.currentApplicationCertificateIDs(in: existingPortalCertificates)
+            let available = existingPortalCertificates.filter { !protected.contains($0.id) }
+            if available.isEmpty && !protected.isEmpty {
+                throw GGSigningProvisioningError.currentApplicationCertificate
+            }
+            throw GGSigningProvisioningError.certificateLimitReached(available)
         }
 
         var candidateCerts: [GGSigningApplePortalCertificate] = []

@@ -58,6 +58,7 @@
   "signingManager.confirmBeforeProcessing": "Only the filename is shown here. Add to Library authorizes downloading if needed, reading, copying and analyzing the IPA.",
   "signingManager.corruptLibraryError": "The library contains missing or inconsistent files. Existing files were not reset or overwritten.",
   "signingManager.currentApplication": "FlashGram on This iPhone",
+  "signingManager.currentApplicationCertificateError": "This certificate is used by the installed FlashGram. Revoking it would prevent FlashGram from launching. Import the existing certificate and private key as a .p12 file, or renew FlashGram with another valid development certificate.",
   "signingManager.currentApplicationConfirm": "Renew and reinstall FlashGram on this iPhone? iOS may close the app during the update.",
   "signingManager.currentApplicationExport": "Sign and Save FlashGram IPA",
   "signingManager.currentApplicationNotice": "Signing Manager uses the installed copy of FlashGram. To update it in place, import newer profiles for the same signing team, bundle ID and extensions.",
