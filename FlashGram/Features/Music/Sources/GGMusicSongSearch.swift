@@ -10,6 +10,12 @@ enum GGMusicSongSearch {
         let complete: Bool
     }
 
+    struct EpisodeVideo {
+        let track: GGMusicTrack
+        let description: String
+        let verified: Bool
+    }
+
     private static let browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     static func search(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
@@ -41,7 +47,14 @@ enum GGMusicSongSearch {
     /// without a duration can neither be matched to a recording nor played, so
     /// the length comes from the player endpoint, which still reports it.
     static func resolveDurations(_ tracks: [GGMusicTrack]) -> Signal<[GGMusicTrack], NoError> {
-        let indexes = tracks.indices.filter { tracks[$0].duration <= 0 && self.videoID(of: tracks[$0]) != nil }
+        let indexes = tracks.indices.filter { index in
+            let track = tracks[index]
+            if let url = track.externalURL, let link = GGMusicServiceLink(url), link.isSpotifyItem {
+                // Previously imported individual items may have stored milliseconds as seconds.
+                return link.isSpotifyEpisode || track.duration <= 0 || track.duration > 3_600
+            }
+            return track.duration <= 0 && self.videoID(of: track) != nil
+        }
         guard !indexes.isEmpty else { return .single(tracks) }
         return combineLatest(indexes.map { index in
             return self.duration(for: tracks[index])
@@ -60,6 +73,14 @@ enum GGMusicSongSearch {
 
     /// `videoDetails.lengthSeconds` is the only place a song's length appears now.
     private static func duration(for track: GGMusicTrack) -> Signal<Int?, NoError> {
+        if let url = track.externalURL, let link = GGMusicServiceLink(url), link.isSpotifyItem {
+            let request = GGNetworkRequest(url: link.embed, maxBytes: 1024 * 1024,
+                                           allowedHosts: ["open.spotify.com"], userAgent: self.browserAgent)
+            return self.fetch(request)
+            |> map { $0.flatMap { link.spotifyItemDuration(in: $0) } }
+            |> then(.single(nil))
+            |> take(1)
+        }
         guard let id = self.videoID(of: track) else { return .single(nil) }
         let payload: [String: Any] = [
             "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
@@ -209,14 +230,44 @@ enum GGMusicSongSearch {
                           performer: performer, duration: duration, artworkURL: Self.thumbnailURL(card["thumbnail"]))
     }
 
+    private static func webTrack(_ row: [String: Any]) -> GGMusicTrack? {
+        guard let duration = Self.label(row["lengthText"]).flatMap(Self.duration) else { return nil }
+        return Self.track(id: row["videoId"] as? String, title: Self.label(row["title"]),
+                          performer: Self.label(row["ownerText"]) ?? Self.label(row["longBylineText"]) ?? "", duration: duration)
+    }
+
     static func webResults(_ data: Data) -> [GGMusicTrack]? {
         guard let contents = self.webContents(data) else { return nil }
         return self.tracks(in: contents) { dictionary in
-            guard let row = dictionary["videoRenderer"] as? [String: Any],
-                  let duration = Self.label(row["lengthText"]).flatMap(Self.duration) else { return nil }
-            return Self.track(id: row["videoId"] as? String, title: Self.label(row["title"]),
-                              performer: Self.label(row["ownerText"]) ?? Self.label(row["longBylineText"]) ?? "", duration: duration)
+            guard let row = dictionary["videoRenderer"] as? [String: Any] else { return nil }
+            return Self.webTrack(row)
         }
+    }
+
+    static func episodeVideoSearch(_ query: String) -> Signal<[EpisodeVideo], NoError> {
+        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        guard !query.isEmpty else { return .single([]) }
+        return self.webPage(query)
+        |> map { $0.flatMap(Self.episodeVideoResults) ?? [] }
+        |> then(.single([]))
+        |> take(1)
+    }
+
+    static func episodeVideoResults(_ data: Data) -> [EpisodeVideo]? {
+        guard let contents = self.webContents(data) else { return nil }
+        var details: [String: EpisodeVideo] = [:]
+        let tracks = self.tracks(in: contents) { dictionary in
+            guard let row = dictionary["videoRenderer"] as? [String: Any], let track = Self.webTrack(row) else { return nil }
+            let snippets = row["detailedMetadataSnippets"] as? [[String: Any]] ?? []
+            let description = String(snippets.compactMap { Self.label($0["snippetText"]) }.joined(separator: " ").prefix(1024))
+            let badges = row["ownerBadges"] as? [[String: Any]] ?? []
+            let verified = badges.contains { ($0["metadataBadgeRenderer"] as? [String: Any])?["style"] as? String == "BADGE_STYLE_TYPE_VERIFIED" }
+            if details[track.sourceKey] == nil {
+                details[track.sourceKey] = EpisodeVideo(track: track, description: description, verified: verified)
+            }
+            return track
+        }
+        return tracks.compactMap { details[$0.sourceKey] }
     }
 
     static func webPlaylistResults(_ data: Data) -> [GGMusicTrack]? {
@@ -353,7 +404,7 @@ enum GGMusicSongSearch {
         guard let thumbnails = inner["thumbnails"] as? [[String: Any]], !thumbnails.isEmpty else { return nil }
         let best = thumbnails.max { ($0["width"] as? Int ?? 0) < ($1["width"] as? Int ?? 0) }
         guard let raw = best?["url"] as? String, let url = GGMusicArtwork.allowedURL(raw) else { return nil }
-        return GGMusicArtwork.upgradedURL(url).absoluteString
+        return url.absoluteString
     }
 
     private static func isVideoIdentifier(_ value: String) -> Bool {

@@ -22,6 +22,26 @@ struct GGMusicServiceLink {
         return "/" + parts.dropFirst().joined(separator: "/")
     }
 
+    var isSpotifyEpisode: Bool {
+        self.spotifyTrackPath?.hasPrefix("/episode/") == true
+    }
+
+    /// Spotify's embedded entity expresses both track and episode lengths in milliseconds.
+    func spotifyItemDuration(in data: Data) -> Int? {
+        guard let path = self.spotifyTrackPath, let html = String(data: data, encoding: .utf8),
+              let expression = try? NSRegularExpression(pattern: #"<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>(.*?)</script>"#, options: .dotMatchesLineSeparators),
+              let match = expression.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html),
+              let root = (try? JSONSerialization.jsonObject(with: Data(html[range].utf8))) as? [String: Any],
+              let props = root["props"] as? [String: Any], let page = props["pageProps"] as? [String: Any],
+              let state = page["state"] as? [String: Any], let payload = state["data"] as? [String: Any],
+              let entity = payload["entity"] as? [String: Any],
+              entity["uri"] as? String == "spotify:" + path.dropFirst().replacingOccurrences(of: "/", with: ":"),
+              let milliseconds = (entity["durationMs"] as? Double) ?? (entity["duration"] as? Double),
+              milliseconds.isFinite, milliseconds >= 1000, milliseconds <= 604_800_000 else { return nil }
+        return Int(milliseconds / 1000)
+    }
+
     var youtubePlaylistID: String? {
         guard self.service == .youtube,
               let value = URLComponents(url: self.original, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "list" })?.value,

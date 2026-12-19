@@ -430,6 +430,40 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(link.embed.path, "/embed/abcdefghijk")
     }
 
+    func testSpotifyEmbedDurationUsesMillisecondsForTracksAndEpisodes() throws {
+        let episode = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/episode/3mMHx0ObIQNiewiCeucxkf"))
+        let track = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P"))
+        func page(_ uri: String, milliseconds: Int) throws -> Data {
+            let entity: [String: Any] = ["uri": uri, "duration": milliseconds]
+            let root: [String: Any] = ["props": ["pageProps": ["state": ["data": ["entity": entity]]]]]
+            let json = try JSONSerialization.data(withJSONObject: root)
+            return Data(("<script id=\"__NEXT_DATA__\" type=\"application/json\">" + String(decoding: json, as: UTF8.self) + "</script>").utf8)
+        }
+        let episodePage = try page("spotify:episode:3mMHx0ObIQNiewiCeucxkf", milliseconds: 96_548)
+        let trackPage = try page("spotify:track:7ouMYWpwJ422jRcDASZB7P", milliseconds: 366_213)
+        XCTAssertTrue(episode.isSpotifyEpisode)
+        XCTAssertEqual(episode.spotifyItemDuration(in: episodePage), 96)
+        XCTAssertEqual(track.spotifyItemDuration(in: trackPage), 366)
+        XCTAssertNil(track.spotifyItemDuration(in: episodePage))
+    }
+
+    func testEpisodeVideoMatchesPerformanceInPublicDescriptionAndDuration() throws {
+        let reference = GGMusicTrack(url: "https://open.spotify.com/episode/3mMHx0ObIQNiewiCeucxkf",
+                                     title: "Rapture - Soldier Boy/Jensen Ackles", performer: "Soldier Boy Rapture", duration: 96)
+        let video = GGMusicTrack(url: "https://music.youtube.com/watch?v=li2WDMgHxD0",
+                                 title: "Soldier Boy | Guest Appearance on Solid Gold", performer: "Vought International", duration: 97)
+        let candidate = GGMusicSongSearch.EpisodeVideo(track: video, description: "Soldier Boy sings Blondie's Rapture", verified: true)
+        XCTAssertNotNil(GGMusicYouTubeAudio.episodeVideoMatchScore(reference: reference, candidate: candidate))
+        let wrongVersion = GGMusicTrack(url: "https://music.youtube.com/watch?v=ocI-ExW-jMg",
+                                       title: "Soldier Boy Singing Rapture", performer: "Jensen Ackles", duration: 82)
+        XCTAssertNil(GGMusicYouTubeAudio.episodeVideoMatchScore(reference: reference,
+            candidate: .init(track: wrongVersion, description: "", verified: false)))
+        let wrongArtist = GGMusicTrack(url: "https://music.youtube.com/watch?v=pHCdS7O248g",
+                                      title: "Rapture", performer: "Blondie", duration: 97)
+        XCTAssertNil(GGMusicYouTubeAudio.episodeVideoMatchScore(reference: reference,
+            candidate: .init(track: wrongArtist, description: "", verified: true)))
+    }
+
     func testSpotifyPagesKeepUnindexedRowsAndReconcileLaterPositions() {
         let first = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
         let second = "https://open.spotify.com/track/ZYXWVUTSRQPONMLKJIHGFE"

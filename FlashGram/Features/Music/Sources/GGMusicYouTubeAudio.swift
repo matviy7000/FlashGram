@@ -62,6 +62,9 @@ enum GGMusicYouTubeAudio {
     /// title, artist and length, so an unrelated video is not picked.
     static func lookup(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
         guard track.canSearchFullAudio else { return .single(nil) }
+        if let url = track.externalURL, GGMusicServiceLink(url)?.isSpotifyEpisode == true {
+            return self.lookupEpisode(track)
+        }
         if let videoID = GGMusicSongSearch.videoID(of: track) {
             // The row already names the exact video: no length veto.
             return self.source(videoID: videoID, matching: track, check: .none)
@@ -97,6 +100,60 @@ enum GGMusicYouTubeAudio {
         |> timeout(40.0, queue: .mainQueue(), alternate: .single(nil))
         |> then(.single(nil))
         |> take(1)
+    }
+
+    /// Episodes can be uploads of music performances as well as spoken audio.
+    /// Search public video metadata (including the description), since many
+    /// such recordings are not present in YouTube Music's song catalogue.
+    private static func lookupEpisode(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+        guard track.duration > 0 else { return .single(nil) }
+        return GGMusicSongSearch.episodeVideoSearch(track.title)
+        |> mapToSignal { candidates -> Signal<GGMusicInternetAudio.Source?, NoError> in
+            let ranked = candidates.compactMap { candidate -> (id: String, score: Int)? in
+                guard let id = GGMusicSongSearch.videoID(of: candidate.track),
+                      let score = self.episodeVideoMatchScore(reference: track, candidate: candidate) else { return nil }
+                return (id, score)
+            }.sorted { $0.score > $1.score }
+            guard let best = ranked.first, ranked.dropFirst().first?.score != best.score else { return .single(nil) }
+            return self.source(videoID: best.id, matching: track, check: .strict)
+        }
+        |> timeout(30.0, queue: .mainQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    static func episodeVideoMatchScore(reference: GGMusicTrack, candidate: GGMusicSongSearch.EpisodeVideo) -> Int? {
+        guard reference.duration > 0, candidate.track.duration > 0 else { return nil }
+        let difference = abs(reference.duration - candidate.track.duration)
+        guard Double(difference) <= GGMusicRecordingMatch.durationTolerance(Double(reference.duration)) else { return nil }
+
+        func words(_ value: String) -> Set<String> {
+            Set(value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+        }
+        let parts = reference.title.components(separatedBy: " - ")
+        let expectedTitle = words(parts[0])
+        guard !expectedTitle.isEmpty else { return nil }
+        let videoTitle = words(candidate.track.title)
+        let videoMetadata = videoTitle.union(words(candidate.track.performer)).union(words(candidate.description))
+        guard expectedTitle.isSubset(of: videoMetadata) else { return nil }
+
+        let alternateVersions: Set<String> = ["remix", "slowed", "sped", "reverb", "instrumental", "karaoke", "extended"]
+        if !videoTitle.intersection(alternateVersions).subtracting(words(reference.title)).isEmpty { return nil }
+
+        // Music published as a podcast often puts the performer in the title,
+        // while the subtitle names the show. Keep the explicit performance
+        // credits as well as the episode title and the verified duration.
+        let credits = words(parts.dropFirst().joined(separator: " "))
+        let sharedCredits = credits.intersection(videoMetadata).count
+        if !credits.isEmpty {
+            guard sharedCredits >= min(2, credits.count) else { return nil }
+        } else if expectedTitle.count <= 2 {
+            let publisher = words(reference.performer).subtracting(expectedTitle)
+            guard publisher.isEmpty || !publisher.isDisjoint(with: videoMetadata) else { return nil }
+        }
+        return expectedTitle.intersection(videoTitle).count * 2 + sharedCredits * 2
+            + (candidate.verified ? 12 : 0) - difference
     }
 
     /// The closest song row when the exact recording is missing. A remix, live
@@ -530,7 +587,8 @@ enum GGMusicYouTubeAudio {
                                                                         expectedDuration: expectedDuration ?? source.duration,
                                                                         internetFilename: source.filename,
                                                                         expectedISRC: source.isrc,
-                                                                        verifiesRecording: !source.lenient)
+                                                                        verifiesRecording: !source.lenient,
+                                                                        verifiesRecordingTags: track.externalURL.flatMap(GGMusicServiceLink.init)?.isSpotifyEpisode != true)
                     if lease.isActive {
                         subscriber.putNext(GGMusicInternetAudio.Prepared(track: imported, directory: directory))
                     }

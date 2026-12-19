@@ -53,10 +53,12 @@ public struct SharedMediaPlaybackData: Equatable {
 public struct SharedMediaPlaybackAlbumArt: Equatable {
     public let thumbnailResource: ExternalMusicAlbumArtResource
     public let fullSizeResource: ExternalMusicAlbumArtResource
+    public let resolvedImageData: Data?
     
-    public init(thumbnailResource: ExternalMusicAlbumArtResource, fullSizeResource: ExternalMusicAlbumArtResource) {
+    public init(thumbnailResource: ExternalMusicAlbumArtResource, fullSizeResource: ExternalMusicAlbumArtResource, resolvedImageData: Data? = nil) {
         self.thumbnailResource = thumbnailResource
         self.fullSizeResource = fullSizeResource
+        self.resolvedImageData = resolvedImageData
     }
 }
 

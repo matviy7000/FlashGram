@@ -1,5 +1,6 @@
 import Foundation
 import GGCore
+import GGAppearanceSettings
 import UIKit
 import SwiftSignalKit
 import Display
@@ -104,10 +105,13 @@ final class GGMusicLyricsController: ViewController {
     private let session: GGMusicSession
     private let track: GGMusicTrack
     private let lyrics = GGMusicLyricsView()
+    private let storm = GGFlashStormView(style: .settings)
     private let cover = UIImageView()
     private let coverBlur = UIVisualEffectView()
+    private let tint = UIView()
     private var playback: Disposable?
     private var artwork: Disposable?
+    private var isVisible = false
 
     init(session: GGMusicSession, track: GGMusicTrack) {
         self.session = session
@@ -122,29 +126,31 @@ final class GGMusicLyricsController: ViewController {
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
         self.displayNodeDidLoad()
-        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
-        self.displayNode.backgroundColor = data.theme.list.blocksBackgroundColor
         self.lyrics.backgroundColor = .clear
-        self.lyrics.textColor = data.theme.list.itemPrimaryTextColor
         self.lyrics.font = .preferredFont(forTextStyle: .title3)
         self.lyrics.adjustsFontForContentSizeCategory = true
         self.lyrics.isEditable = false
         self.lyrics.contentInsetAdjustmentBehavior = .never
         self.lyrics.textContainerInset = UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        self.storm.isUserInteractionEnabled = false
+        self.cover.contentMode = .scaleAspectFill
+        self.cover.clipsToBounds = true
+        self.coverBlur.effect = UIBlurEffect(style: .systemMaterialDark)
+        self.tint.isUserInteractionEnabled = false
+        self.displayNode.view.addSubview(self.storm)
+        self.displayNode.view.addSubview(self.cover)
+        self.displayNode.view.addSubview(self.coverBlur)
+        self.displayNode.view.addSubview(self.tint)
+        self.displayNode.view.addSubview(self.lyrics)
+        self.updateAppearance()
         if !UIAccessibility.isReduceTransparencyEnabled,
            let item = self.session.playerState?.item as? GGMusicPlaybackItem, item.track.id == self.track.id {
-            self.cover.contentMode = .scaleAspectFill
-            self.cover.clipsToBounds = true
-            self.coverBlur.effect = UIBlurEffect(style: data.theme.overallDarkAppearance ? .systemThickMaterialDark : .systemThickMaterialLight)
-            self.displayNode.view.addSubview(self.cover)
-            self.displayNode.view.addSubview(self.coverBlur)
-            self.coverBlur.isHidden = true
             self.artwork = (ggMusicCover(context: self.session.context, item: item) |> deliverOnMainQueue).start(next: { [weak self] image in
-                self?.cover.image = image
-                self?.coverBlur.isHidden = image == nil
+                guard let self else { return }
+                self.cover.image = image
+                self.updateAppearance()
             })
         }
-        self.displayNode.view.addSubview(self.lyrics)
         self.lyrics.open(track: self.track)
         self.playback = (self.session.changes |> deliverOnMainQueue).start(next: { [weak self] _ in
             guard let self, let state = self.session.playerState,
@@ -153,11 +159,56 @@ final class GGMusicLyricsController: ViewController {
         })
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.isVisible = true
+        self.updateAppearance()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.isVisible = false
+        self.updateAppearance()
+    }
+
+    private func updateAppearance() {
+        guard self.isNodeLoaded else { return }
+        let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
+        let style = GGMusicAppearance.current
+        let appearance = GGAppearanceSnapshot.current
+        let variant = style.flashVariant
+        let surface = style.playerBackground(dark: true)
+        let accent = style.accent(dark: true)
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        let showsStorm = variant != .off
+        let showsCover = !showsStorm && !reduceTransparency && self.cover.image != nil
+        self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? surface
+        self.storm.configure(active: showsStorm, animate: self.isVisible && appearance.flashAnimations,
+                             variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
+                             showsCity: appearance.showsStormCity)
+        self.cover.isHidden = !showsCover
+        self.coverBlur.isHidden = !showsCover
+        self.tint.backgroundColor = surface.withAlphaComponent(reduceTransparency ? 1.0 : (showsStorm ? 0.60 : 0.82))
+        self.lyrics.textColor = .white
+        self.lyrics.tintColor = accent
+
+        self.setStatusBarStyle(.White, animated: false)
+        let base = NavigationBarPresentationData(presentationData: data, hideBackground: true, hideBadge: true)
+        let theme = NavigationBarTheme(overallDarkAppearance: true, buttonColor: .white, disabledButtonColor: UIColor.white.withAlphaComponent(0.45),
+                                       primaryTextColor: .white, badgeBackgroundColor: .clear, badgeTextColor: .clear, edgeEffectColor: .clear,
+                                       accentButtonColor: accent, accentDisabledButtonColor: base.theme.accentDisabledButtonColor,
+                                       accentForegroundColor: .white, glassStyle: base.theme.glassStyle,
+                                       glassTintColor: surface.withAlphaComponent(0.75))
+        self.setNavigationBarPresentationData(NavigationBarPresentationData(theme: theme, strings: base.strings), animated: false)
+    }
+
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
-        self.cover.frame = CGRect(x: 0, y: top, width: layout.size.width, height: max(0, layout.size.height - top))
+        self.storm.frame = CGRect(origin: .zero, size: layout.size)
+        self.cover.frame = self.storm.frame
         self.coverBlur.frame = self.cover.frame
+        self.tint.frame = self.storm.frame
         self.lyrics.frame = CGRect(x: layout.safeInsets.left, y: top,
                                   width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
                                   height: max(0, layout.size.height - top - layout.intrinsicInsets.bottom))

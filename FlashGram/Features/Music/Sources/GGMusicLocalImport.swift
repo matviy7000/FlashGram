@@ -15,7 +15,7 @@ enum GGMusicLocalImport {
     /// playable audio either way.
     static func prepare(_ url: URL, directory: URL, lease: GGMusicFileLease, catalogTrack: GGMusicTrack? = nil,
                         expectedDuration: Int? = nil, internetFilename: String? = nil,
-                        expectedISRC: String? = nil, verifiesRecording: Bool = true,
+                        expectedISRC: String? = nil, verifiesRecording: Bool = true, verifiesRecordingTags: Bool = true,
                         matchCatalog: ((GGMusicTrack.Recording?, Double, String?) -> GGMusicTrack?)? = nil) async throws -> GGMusicTrack {
         guard url.isFileURL, lease.isActive else { throw Failure.invalidAudio }
         let accessed = url.startAccessingSecurityScopedResource()
@@ -44,7 +44,7 @@ enum GGMusicLocalImport {
         if verifiesRecording, let advertised = expectedISRC ?? catalogTrack?.isrc, let isrc, advertised != isrc {
             throw Failure.noCatalogMatch
         }
-        let verifyDownloadedTags = verifiesRecording && internetFilename != nil && expectedDuration != nil
+        let verifyDownloadedTags = verifiesRecording && verifiesRecordingTags && internetFilename != nil && expectedDuration != nil
         let target: GGMusicTrack?
         if matchCatalog != nil || verifyDownloadedTags {
             let metadata = try await asset.load(.commonMetadata)

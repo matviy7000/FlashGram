@@ -285,6 +285,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         
         var previousState: SharedMediaPlayerItemPlaybackState?
         var previousDisplayData: SharedMediaPlaybackDisplayData?
+        var requestedArtwork: (Account, SharedMediaPlaybackAlbumArt)?
         let globalControlsArtwork = self.globalControlsArtwork
         let globalControlsStatus = self.globalControlsStatus
         
@@ -334,11 +335,18 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                             nowPlayingInfo[MPMediaItemPropertyTitle] = titleText
                     }
                     
-                    globalControlsArtwork.set(.single(artwork.flatMap({ (account, $0) })))
-                    
+                    let nextArtwork = artwork.map { (account, $0) }
+                    let artworkChanged = requestedArtwork?.0 !== nextArtwork?.0 || requestedArtwork?.1 != nextArtwork?.1
+                    if !artworkChanged, let image = baseNowPlayingInfo?[MPMediaItemPropertyArtwork] {
+                        nowPlayingInfo[MPMediaItemPropertyArtwork] = image
+                    }
                     baseNowPlayingInfo = nowPlayingInfo
-                    
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+                    requestedArtwork = nextArtwork
+                    if artworkChanged {
+                        globalControlsArtwork.set(.single(nextArtwork))
+                    }
+                    previousState = nil
                 }
                 
                 if previousState != state {
@@ -348,6 +356,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
             } else {
                 previousState = nil
                 previousDisplayData = nil
+                requestedArtwork = nil
                 globalControlsStatus.set(.single(nil))
                 globalControlsArtwork.set(.single(nil))
                 
@@ -391,17 +400,22 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         
         self.globalControlsArtworkDisposable.set((self.globalControlsArtwork.get()
         |> distinctUntilChanged(isEqual: { $0?.0 === $1?.0 && $0?.1 == $1?.1 })
-        |> mapToSignal { value -> Signal<UIImage?, NoError> in
-            if let (account, value) = value {
-                return playerAlbumArt(engine: TelegramEngine(account: account), fileReference: value.fullSizeResource.file, albumArt: value, thumbnail: false)
-                |> map { generator -> UIImage? in
+        |> mapToSignal { value -> Signal<((Account, SharedMediaPlaybackAlbumArt)?, UIImage?), NoError> in
+            if let (account, artwork) = value {
+                if let data = artwork.resolvedImageData,
+                   let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) {
+                    return .single((value, UIImage(cgImage: image)))
+                }
+                return playerAlbumArt(engine: TelegramEngine(account: account), fileReference: artwork.fullSizeResource.file, albumArt: artwork, thumbnail: false, drawPlaceholderWhenEmpty: false)
+                |> map { generator in
                     let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 640, height: 640), boundingSize: CGSize(width: 640, height: 640), intrinsicInsets: .zero)
-                    return generator(arguments)?.generateImage()
+                    return (value, generator(arguments)?.generateImage())
                 }
             } else {
-                return .single(nil)
+                return .single((nil, nil))
             }
-        } |> deliverOnMainQueue).startStrict(next: { image in
+        } |> deliverOnMainQueue).startStrict(next: { request, image in
+            guard requestedArtwork?.0 === request?.0, requestedArtwork?.1 == request?.1 else { return }
             if var nowPlayingInfo = baseNowPlayingInfo {
                 if let image = image {
                     if #available(iOSApplicationExtension 10.0, iOS 10.0, *) {
@@ -432,6 +446,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     }
                     nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = next.timestamp as NSNumber
                     
+                    baseNowPlayingInfo = nowPlayingInfo
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
                 }
             }

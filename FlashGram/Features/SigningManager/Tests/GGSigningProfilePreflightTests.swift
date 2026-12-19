@@ -127,10 +127,12 @@ final class GGSigningProfilePreflightTests: XCTestCase {
         }
     }
 
-    func testOnlyAnExplicitSinglePlatformIOSDevelopmentProfileIsConsidered() throws {
+    func testOnlyProfilesExplicitlyAuthorizingIOSDevelopmentAreConsidered() throws {
+        XCTAssertTrue(try self.assess(PreflightFixture.profile { $0["Platform"] = ["iOS", "xrOS", "visionOS"] }).isMetadataCompatible)
+        XCTAssertTrue(try self.assess(PreflightFixture.profile { $0["Platform"] = ["iOS", "tvOS"] }).isMetadataCompatible)
         let mutations: [(inout [String: Any]) -> Void] = [
             { $0.removeValue(forKey: "Platform") }, { $0["Platform"] = [] as [String] },
-            { $0["Platform"] = ["tvOS"] }, { $0["Platform"] = ["iOS", "tvOS"] },
+            { $0["Platform"] = ["tvOS"] }, { $0["Platform"] = ["xrOS", "visionOS"] },
             { $0["ProvisionsAllDevices"] = true }, { $0["ProvisionedDevices"] = [] as [String] },
             { $0.removeValue(forKey: "ProvisionedDevices") }
         ]

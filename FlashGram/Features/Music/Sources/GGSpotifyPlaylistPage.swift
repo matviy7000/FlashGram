@@ -272,11 +272,9 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                     const total = Number.isSafeInteger(entity.totalCount) && entity.totalCount >= rows.length ? entity.totalCount : 0;
                     return { total, rows, title: String(entity.name ?? entity.title ?? '').slice(0, 256) };
                 }
-                // A single track/episode embed carries the item itself. The
-                // duration is in milliseconds on episode embeds, seconds on the
-                // plain track page; it comes with no list, so total is 1.
-                const seconds = entity.durationMs != null ? Math.floor(entity.durationMs / 1000)
-                    : Number.isFinite(entity.duration) ? Math.floor(entity.duration) : 0;
+                // Both episode and track embeds report milliseconds. Store seconds.
+                const milliseconds = entity.durationMs ?? entity.duration;
+                const seconds = Number.isFinite(milliseconds) ? Math.floor(milliseconds / 1000) : 0;
                 const image = entityCover;
                 const artist = String(entity.artist?.name ?? entity.artists?.[0]?.name ?? entity.publisher ?? entity.subtitle ?? '').slice(0, 512);
                 const title = String(entity.name ?? entity.title ?? '').slice(0, 512);

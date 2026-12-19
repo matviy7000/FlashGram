@@ -78,8 +78,9 @@ enum GGSigningProfileCompatibility {
               Set(devices.map { $0.lowercased() }).count == devices.count else { throw GGSigningError.malformedProfile }
 
         var blockers: [GGSigningProfileIncompatibility] = []
-        // Other or mixed platforms need their own policy; do not infer iOS support.
-        if platforms != ["iOS"] || allDevices || devices.isEmpty || grants.values["get-task-allow"] != .boolean(true) {
+        // Apple issues development profiles authorizing iOS alongside xrOS and
+        // visionOS. Explicit iOS authorization is sufficient for this iOS target.
+        if !platforms.contains("iOS") || allDevices || devices.isEmpty || grants.values["get-task-allow"] != .boolean(true) {
             blockers.append(.notIOSDevelopmentProfile)
         }
         if metadata.creationDate > context.now { blockers.append(.notYetValid) }

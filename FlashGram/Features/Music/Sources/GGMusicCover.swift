@@ -11,6 +11,10 @@ import MusicAlbumArtResources
 func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail: Bool = false) -> Signal<UIImage?, NoError> {
     let edge: CGFloat = thumbnail ? 256 : 640
     let size = CGSize(width: edge, height: edge)
+    if let data = item.albumArt?.resolvedImageData,
+       let image = decodeUntrustedImage(data, fittingPixelSize: size) {
+        return .single(UIImage(cgImage: image))
+    }
     let channelAvatar = GGMusicArtwork.channelAvatar(item.track, context: context, size: size, thumbnail: thumbnail)
     let discovered = GGMusicArtwork.discoveredServiceImage(item.track)
 
@@ -48,7 +52,7 @@ func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail:
     }
 
     if let url = item.track.artworkURL.flatMap(GGMusicArtwork.allowedURL) {
-        return GGMusicArtwork.serviceImage(GGMusicArtwork.upgradedURL(url))
+        return GGMusicArtwork.serviceImage(url)
         |> mapToSignal { image in
             if let image { return .single(image) }
             return playerOrFallback
@@ -134,9 +138,7 @@ enum GGMusicArtwork {
         )
     }
 
-    /// Resolves and seeds full-size cover JPEG bytes into `MediaBox` custom resource storage so
-    /// `MPNowPlayingInfoCenter` (iOS Lock Screen / Dynamic Island) and global controls display
-    /// crisp artwork even when downloaded `.m4a`/`.webm` streams have no embedded cover tags.
+    /// Publishes the resolved cover with playback metadata and caches it for other artwork consumers.
     static func playbackAlbumArt(_ track: GGMusicTrack, reference: FileMediaReference, context: AccountContext) -> Signal<SharedMediaPlaybackAlbumArt?, NoError> {
         let title = track.title.isEmpty ? "FlashGram" : track.title
         let performerKey = "\(track.performer.isEmpty ? "FlashGram" : track.performer)#\(track.id)"
@@ -144,17 +146,20 @@ enum GGMusicArtwork {
             thumbnailResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performerKey, isThumbnail: true),
             fullSizeResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performerKey, isThumbnail: false)
         )
-        let cacheKey = track.sourceKey as NSString
+        let cacheKey = "\(context.account.id.gg):\(track.sourceKey)" as NSString
+        func resolvedArtwork(_ data: Data) -> SharedMediaPlaybackAlbumArt {
+            context.engine.resources.storeResourceData(id: seeded.thumbnailResource.id, data: data, synchronous: true)
+            context.engine.resources.storeResourceData(id: seeded.fullSizeResource.id, data: data, synchronous: true)
+            return SharedMediaPlaybackAlbumArt(thumbnailResource: seeded.thumbnailResource, fullSizeResource: seeded.fullSizeResource, resolvedImageData: data)
+        }
         if let cached = self.encodedDataCache.object(forKey: cacheKey) as Data? {
-            context.engine.resources.storeResourceData(id: seeded.thumbnailResource.id, data: cached, synchronous: true)
-            context.engine.resources.storeResourceData(id: seeded.fullSizeResource.id, data: cached, synchronous: true)
-            return .single(seeded)
+            return .single(resolvedArtwork(cached))
         }
         let probeItem = GGMusicPlaybackItem(track: track, reference: reference, albumArt: self.defaultAlbumArt(for: track, reference: reference))
         return ggMusicCover(context: context, item: probeItem, thumbnail: false)
         |> filter { $0 != nil }
         |> take(1)
-        |> timeout(8.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+        |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
         |> then(.single(nil))
         |> take(1)
         |> deliverOn(Queue.concurrentDefaultQueue())
@@ -163,9 +168,7 @@ enum GGMusicArtwork {
                 return self.defaultAlbumArt(for: track, reference: reference)
             }
             self.encodedDataCache.setObject(data as NSData, forKey: cacheKey, cost: data.count)
-            context.engine.resources.storeResourceData(id: seeded.thumbnailResource.id, data: data, synchronous: true)
-            context.engine.resources.storeResourceData(id: seeded.fullSizeResource.id, data: data, synchronous: true)
-            return seeded
+            return resolvedArtwork(data)
         }
     }
 
@@ -180,9 +183,6 @@ enum GGMusicArtwork {
     }
 
     static func image(_ track: GGMusicTrack, context: AccountContext, thumbnail: Bool = true) -> Signal<UIImage?, NoError> {
-        if let url = track.artworkURL.flatMap(Self.allowedURL) {
-            return self.serviceImage(self.upgradedURL(url))
-        }
         return GGMusicLibrary.artworkReference(track, context: context)
         |> mapToSignal { reference in
             let item = GGMusicPlaybackItem(track: track, reference: reference)
@@ -206,7 +206,7 @@ enum GGMusicArtwork {
                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                           let thumb = json["thumbnail_url"] as? String,
                           let allowed = self.allowedURL(thumb) else { return nil }
-                    return self.upgradedURL(allowed)
+                    return allowed
                 }
                 |> `catch` { _ -> Signal<URL?, NoError> in .single(nil) }
                 |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
@@ -238,7 +238,7 @@ enum GGMusicArtwork {
                     return false
                 } ?? results.first
                 guard let raw = matched?.artworkURL, let allowed = self.allowedURL(raw) else { return nil }
-                return self.upgradedURL(allowed)
+                return allowed
             }
             |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
             |> then(.single(nil))
@@ -252,7 +252,16 @@ enum GGMusicArtwork {
     }
 
     fileprivate static func serviceImage(_ url: URL) -> Signal<UIImage?, NoError> {
-        let url = self.upgradedURL(url)
+        let upgraded = self.upgradedURL(url)
+        return self.fetchImage(upgraded)
+        |> mapToSignal { image -> Signal<UIImage?, NoError> in
+            if let image { return .single(image) }
+            guard upgraded != url else { return .single(nil) }
+            return self.fetchImage(url)
+        }
+    }
+
+    private static func fetchImage(_ url: URL) -> Signal<UIImage?, NoError> {
         if let cached = self.cache.object(forKey: url as NSURL) { return .single(cached) }
         return GGNetwork.shared.fetch(GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024, allowedHosts: self.hosts))
         |> map { response -> UIImage? in
@@ -263,5 +272,8 @@ enum GGMusicArtwork {
             return result
         }
         |> `catch` { _ -> Signal<UIImage?, NoError> in .single(nil) }
+        |> timeout(8.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+        |> then(.single(nil))
+        |> take(1)
     }
 }
