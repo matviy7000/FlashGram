@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import SwiftSignalKit
 import AVFoundation
 import MobileCoreServices
@@ -288,6 +289,23 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         var requestedArtwork: (Account, SharedMediaPlaybackAlbumArt)?
         let globalControlsArtwork = self.globalControlsArtwork
         let globalControlsStatus = self.globalControlsStatus
+
+        func makeNowPlayingArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+            if #available(iOSApplicationExtension 10.0, iOS 10.0, *) {
+                return MPMediaItemArtwork(boundsSize: image.size, requestHandler: { size in
+                    guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return image }
+                    let target = CGSize(width: min(image.size.width, size.width), height: min(image.size.height, size.height))
+                    guard target != image.size else { return image }
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1.0
+                    return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+                        image.draw(in: CGRect(origin: .zero, size: target))
+                    }
+                })
+            } else {
+                return MPMediaItemArtwork(image: image)
+            }
+        }
         
         var currentGlobalControlsOptions = GlobalControlOptions()
         
@@ -337,14 +355,23 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     
                     let nextArtwork = artwork.map { (account, $0) }
                     let artworkChanged = requestedArtwork?.0 !== nextArtwork?.0 || requestedArtwork?.1 != nextArtwork?.1
+                    var needsArtworkFetch = artworkChanged
                     if !artworkChanged, let image = baseNowPlayingInfo?[MPMediaItemPropertyArtwork] {
                         nowPlayingInfo[MPMediaItemPropertyArtwork] = image
+                    } else if let data = artwork?.resolvedImageData,
+                              let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) {
+                        // Keep image, title and playback position in the same system update.
+                        nowPlayingInfo[MPMediaItemPropertyArtwork] = makeNowPlayingArtwork(UIImage(cgImage: image))
+                        needsArtworkFetch = false
                     }
+                    nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = state.status.duration as NSNumber
+                    nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = state.status.timestamp as NSNumber
+                    nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = (updatedGlobalControlOptions.contains(.pause) ? 1.0 : 0.0) as NSNumber
                     baseNowPlayingInfo = nowPlayingInfo
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
                     requestedArtwork = nextArtwork
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
                     if artworkChanged {
-                        globalControlsArtwork.set(.single(nextArtwork))
+                        globalControlsArtwork.set(.single(needsArtworkFetch ? nextArtwork : nil))
                     }
                     previousState = nil
                 }
@@ -402,10 +429,6 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         |> distinctUntilChanged(isEqual: { $0?.0 === $1?.0 && $0?.1 == $1?.1 })
         |> mapToSignal { value -> Signal<((Account, SharedMediaPlaybackAlbumArt)?, UIImage?), NoError> in
             if let (account, artwork) = value {
-                if let data = artwork.resolvedImageData,
-                   let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) {
-                    return .single((value, UIImage(cgImage: image)))
-                }
                 return playerAlbumArt(engine: TelegramEngine(account: account), fileReference: artwork.fullSizeResource.file, albumArt: artwork, thumbnail: false, drawPlaceholderWhenEmpty: false)
                 |> map { generator in
                     let arguments = TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 640, height: 640), boundingSize: CGSize(width: 640, height: 640), intrinsicInsets: .zero)
@@ -415,19 +438,9 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                 return .single((nil, nil))
             }
         } |> deliverOnMainQueue).startStrict(next: { request, image in
-            guard requestedArtwork?.0 === request?.0, requestedArtwork?.1 == request?.1 else { return }
+            guard requestedArtwork?.0 === request?.0, requestedArtwork?.1 == request?.1, let image else { return }
             if var nowPlayingInfo = baseNowPlayingInfo {
-                if let image = image {
-                    if #available(iOSApplicationExtension 10.0, iOS 10.0, *) {
-                        nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size, requestHandler: { size in
-                            return image
-                        })
-                    } else {
-                        nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(image: image)
-                    }
-                } else {
-                    nowPlayingInfo.removeValue(forKey: MPMediaItemPropertyArtwork)
-                }
+                nowPlayingInfo[MPMediaItemPropertyArtwork] = makeNowPlayingArtwork(image)
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
                 baseNowPlayingInfo = nowPlayingInfo
             }

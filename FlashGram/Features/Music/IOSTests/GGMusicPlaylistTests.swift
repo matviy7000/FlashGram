@@ -7,6 +7,31 @@ import TelegramUIPreferences
 @testable import GGMusic
 
 final class GGMusicPlaylistTests: GGMusicTestCase {
+    func testArtworkUpdatesCurrentMetadataWithoutResolvingAudioAgain() {
+        ggMusicOnMain {
+            let tracks = [GGMusicFixtures.track(1), GGMusicFixtures.track(2)]
+            let reference = FileMediaReference.standalone(media: GGMusicFixtures.file())
+            var resolved: [String] = []
+            let playlist = GGMusicPlaybackPlaylist(id: "artwork", tracks: tracks, startId: tracks[0].id, resolver: {
+                resolved.append($0.id)
+                return .single(reference)
+            })
+            var latest: SharedMediaPlaylistState?
+            let subscription = playlist.state.start(next: { latest = $0 })
+            defer { playlist.invalidate(); subscription.dispose() }
+            let initial = latest?.item?.playbackData
+            let cover = GGMusicArtwork.resolvedPlaybackAlbumArt(Data([1, 2, 3]), track: tracks[0], reference: reference)
+            playlist.updateArtwork(cover, trackID: tracks[0].id)
+            XCTAssertEqual((latest?.item as? GGMusicPlaybackItem)?.albumArt?.resolvedImageData, Data([1, 2, 3]))
+            XCTAssertEqual(latest?.item?.playbackData, initial)
+            XCTAssertEqual(resolved, [tracks[0].id])
+            playlist.control(.next)
+            playlist.updateArtwork(cover, trackID: tracks[0].id)
+            XCTAssertNil((latest?.item as? GGMusicPlaybackItem)?.albumArt?.resolvedImageData)
+            XCTAssertEqual(resolved, tracks.map(\.id))
+        }
+    }
+
     func testNestedSelectionSkipsObsoleteLoadingSnapshotForRemainingObservers() {
         ggMusicOnMain {
             let tracks = [GGMusicFixtures.track(1), GGMusicFixtures.track(2), GGMusicFixtures.track(3)]

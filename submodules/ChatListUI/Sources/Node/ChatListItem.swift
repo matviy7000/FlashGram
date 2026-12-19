@@ -5983,7 +5983,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
                     } else if case .chatList = item.index, !item.interaction.isSearchMode,
                               item.presentationData.theme.overallDarkAppearance, GGFlashState.shared.isDesignEnabled {
-                        backgroundColor = theme.itemBackgroundColor.withAlphaComponent(0.80)
+                        backgroundColor = theme.itemBackgroundColor.withAlphaComponent(CGFloat(GGAppearanceSnapshot.current.chatListBackgroundAlpha))
                         highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
                     } else if isPinned && item.appearsPinned {
                         if case let .groupReference(groupReferenceData) = item.content, groupReferenceData.hiddenByDefault {

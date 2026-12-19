@@ -78,6 +78,7 @@ public enum GGAppearanceSettings {
     public static let splash = GGSetting<Bool>("appearance.flash.splash", default: true)
     public static let stormIntensity = GGSetting<Double>("appearance.flash.stormIntensity", default: 100.0)
     public static let stormCitySilhouette = GGSetting<Bool>("appearance.flash.stormCity", default: true)
+    public static let chatListTransparency = GGSetting<Double>("appearance.flash.chatListTransparency", default: 20.0)
 
     public static let amoled = GGSetting<Bool>("appearance.theme.amoled", default: false)
     public static let amoledKeyboard = GGSetting<Bool>("appearance.theme.amoledKeyboard", default: false)
@@ -170,6 +171,7 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.splash
         let _ = GGAppearanceSettings.stormIntensity
         let _ = GGAppearanceSettings.stormCitySilhouette
+        let _ = GGAppearanceSettings.chatListTransparency
         let _ = GGFlashState.voiceBolt
         let _ = GGFlashState.recordingRing
         let _ = GGFlashState.roundVideoRing

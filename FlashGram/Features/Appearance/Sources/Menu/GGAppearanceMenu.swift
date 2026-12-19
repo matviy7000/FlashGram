@@ -349,6 +349,13 @@ enum GGAppearanceMenu {
             title: { GGStrings.Appearance.Theme.stormIntensity },
             kind: .slider(.global(GGAppearanceSettings.stormIntensity), range: 0.0 ... 100.0, step: 5.0, format: GGAppearanceMenu.percent)
         ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.theme.chatListTransparency",
+            section: main,
+            order: 435,
+            title: { GGStrings.Appearance.Theme.chatListTransparency },
+            kind: .slider(.global(GGAppearanceSettings.chatListTransparency), range: 0.0 ... 100.0, step: 5.0, format: GGAppearanceMenu.percent)
+        ))
         let flashEffects: [(String, GGSetting<Bool>, () -> String)] = [
             ("appearance.theme.flashDesign", GGAppearanceSettings.flashDesign, { GGStrings.Appearance.Theme.flashDesign }),
             ("appearance.theme.flashAnimations", GGAppearanceSettings.flashAnimations, { GGStrings.Appearance.Theme.flashAnimations }),

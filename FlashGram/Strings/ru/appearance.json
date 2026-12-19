@@ -156,6 +156,7 @@
   "appearance.theme.voiceBolt": "Молния при отправке голосовых",
   "appearance.theme.stormCity": "Силуэт города",
   "appearance.theme.stormIntensity": "Интенсивность молний",
+  "appearance.theme.chatListTransparency": "Прозрачность списка чатов",
   "appearance.topBar.avatar": "Аватарка",
   "appearance.topBar.backButton": "Кнопка «Назад»",
   "appearance.topBar.footer": "Если скрыты и имя, и аватарка, профиль открывается свайпом от правого края.",

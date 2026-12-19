@@ -5,6 +5,7 @@ import GGCore
 private let ggSettingsAssistantAliases: [String: [String]] = [
     "appearance.theme.flashVariant": ["FlashGram style", "тема", "тему", "оформлення", "стиль флеша", "зворотній флеш", "reverse flash", "theme", "тема оформления"],
     "appearance.theme.flashDesign": ["дизайн флеша", "оформлення флеша", "режим флеша", "flash design"],
+    "appearance.theme.chatListTransparency": ["прозорість чатів", "прозорість списку чатів", "прозорий фон чатів", "прозрачность списка чатов", "chat list transparency"],
     "appearance.theme.flashAnimations": ["анімації флеша", "всі ефекти флеша", "переходи між екранами флеша", "анимации флеша", "эффекты флеша", "переходы флеша", "flash effects", "speed force effects", "flash transitions"],
     "appearance.theme.stormIntensity": ["блискавки", "блискавок", "гроза", "грозу", "блискавки на фоні", "фонова гроза", "яскравість блискавок", "інтенсивність блискавок", "густина блискавок", "сила шторму", "lightning intensity", "storm lightning intensity", "молнии", "яркость молний", "интенсивность молний"],
     "appearance.theme.stormCity": ["місто", "будинки", "панорама", "місто під блискавками", "місто на фоні", "будинки на фоні", "будинки під грозою", "силует міста", "силуэт города", "city skyline"],

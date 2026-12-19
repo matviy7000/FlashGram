@@ -3072,7 +3072,7 @@ private func drawAlbumArtPlaceholder(into c: CGContext, arguments: TransformImag
 public func playerAlbumArt(engine: TelegramEngine, fileReference: FileMediaReference?, albumArt: SharedMediaPlaybackAlbumArt?, thumbnail: Bool, overlayColor: UIColor? = nil, emptyColor: UIColor? = nil, drawPlaceholderWhenEmpty: Bool = true, attemptSynchronously: Bool = false) -> Signal<(TransformImageArguments) -> DrawingContext?, NoError> {
     let postbox = engine.account.postbox
     var fileArtworkData: Signal<Data?, NoError> = .single(nil)
-    if let fileReference = fileReference {
+    if albumArt?.resolvedImageData == nil, let fileReference = fileReference {
         let size = thumbnail ? CGSize(width: 48.0, height: 48.0) : CGSize(width: 320.0, height: 320.0)
         fileArtworkData = fileArtworkData
         |> then(
@@ -3110,7 +3110,9 @@ public func playerAlbumArt(engine: TelegramEngine, fileReference: FileMediaRefer
 
     var immediateArtworkData: Signal<Tuple3<Data?, Data?, Bool>, NoError> = .single(Tuple(nil, nil, false))
 
-    if let fileReference = fileReference, thumbnail, smallestImageRepresentation(fileReference.media.previewRepresentations) != nil {
+    if let data = albumArt?.resolvedImageData {
+        immediateArtworkData = .single(Tuple(nil, data, true))
+    } else if let fileReference = fileReference, thumbnail, smallestImageRepresentation(fileReference.media.previewRepresentations) != nil {
         let thumbnail = previewArtworkData(fileReference: fileReference)
         immediateArtworkData = thumbnail
         |> map { thumbnailData in

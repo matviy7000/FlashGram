@@ -745,6 +745,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                         guard let self, self.miniArtworkRequestKey == requestKey, let image else { return }
                         self.miniArtwork.image = image
                         self.miniArtwork.contentMode = .scaleAspectFill
+                        self.session.usePlaybackArtwork(image, for: current)
                     }))
                 } else if let miniTrack {
                     self.miniArtworkRequest.set((GGMusicArtwork.image(miniTrack, context: self.session.context, thumbnail: true) |> deliverOnMainQueue).start(next: { [weak self] image in
@@ -1783,6 +1784,9 @@ private final class GGMusicNowPlayingController: GGMusicScreen {
             guard let self, self.artworkRequestKey == requestKey else { return }
             if image != nil || self.artwork.image === self.placeholder {
                 self.displayArtwork(image)
+            }
+            if let image, let matchingItem {
+                self.session.usePlaybackArtwork(image, for: matchingItem)
             }
         }))
     }

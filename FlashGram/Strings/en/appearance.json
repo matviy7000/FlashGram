@@ -156,6 +156,7 @@
   "appearance.theme.voiceBolt": "Lightning when sending voice messages",
   "appearance.theme.stormCity": "City skyline",
   "appearance.theme.stormIntensity": "Storm lightning",
+  "appearance.theme.chatListTransparency": "Chat list transparency",
   "appearance.topBar.avatar": "Avatar",
   "appearance.topBar.backButton": "Back button",
   "appearance.topBar.footer": "When both the name and the avatar are hidden, swipe from the right edge to open the profile.",

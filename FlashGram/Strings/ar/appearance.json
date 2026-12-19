@@ -156,6 +156,7 @@
   "appearance.theme.voiceBolt": "برق عند إرسال الرسائل الصوتية",
   "appearance.theme.stormCity": "أفق المدينة",
   "appearance.theme.stormIntensity": "شدة البرق",
+  "appearance.theme.chatListTransparency": "شفافية قائمة المحادثات",
   "appearance.topBar.avatar": "الصورة الرمزية",
   "appearance.topBar.backButton": "زر «رجوع»",
   "appearance.topBar.footer": "عندما يكون الاسم والصورة الرمزية مخفيين، اسحب من الحافة اليمنى لفتح الملف الشخصي.",

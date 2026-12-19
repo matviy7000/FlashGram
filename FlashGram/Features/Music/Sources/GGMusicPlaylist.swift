@@ -204,10 +204,17 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
             |> take(1)
             |> deliverOnMainQueue).start(next: { [weak self] albumArt in
                 guard let self, self.generation == token, !self.invalidated, let albumArt else { return }
-                self.current = GGMusicPlaybackItem(track: track, reference: reference, albumArt: albumArt)
-                self.publish()
+                self.updateArtwork(albumArt, trackID: track.id)
             }))
         }))
+    }
+
+    func updateArtwork(_ albumArt: SharedMediaPlaybackAlbumArt, trackID: String) {
+        guard !self.invalidated, let current = self.current, current.track.id == trackID,
+              let reference = current.reference, current.albumArt != albumArt,
+              current.albumArt?.resolvedImageData == nil || albumArt.resolvedImageData != nil else { return }
+        self.current = GGMusicPlaybackItem(track: current.track, reference: reference, albumArt: albumArt)
+        self.publish()
     }
 
     func control(_ action: SharedMediaPlaylistControlAction) {

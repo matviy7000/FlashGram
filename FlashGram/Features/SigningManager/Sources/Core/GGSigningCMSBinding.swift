@@ -9,7 +9,7 @@ enum GGSigningCMSBindingError: Error, Equatable {
 }
 
 struct GGSigningCMSBindingEvidence {
-    enum Algorithm: Equatable { case rsaPKCS1SHA256, ecdsaSHA256 }
+    enum Algorithm: Equatable { case rsaPKCS1SHA256, ecdsaSHA256, rsaPKCS1SHA1 }
     struct Slice {
         let offset: UInt64
         let boundSlots: [UInt32]
@@ -96,6 +96,18 @@ enum GGSigningCMSBinding {
         let v1: Data?
         let v2: [UInt8: Data]?
     }
+    private enum Digest: Equatable {
+        case sha1, sha256
+
+        var byteCount: Int { self == .sha1 ? 20 : 32 }
+
+        func hash(_ data: Data) -> Data {
+            switch self {
+            case .sha1: return Data(Insecure.SHA1.hash(data: data))
+            case .sha256: return Data(SHA256.hash(data: data))
+            }
+        }
+    }
     private struct Parsed {
         let attributes: Attributes
         let signature: Data
@@ -137,7 +149,9 @@ enum GGSigningCMSBinding {
         }
         let digests = try self.fields(reader, signed[1], tag: 0x31, maximum: 1, sorted: true)
         guard digests.count == 1 else { throw GGSigningCMSBindingError.unsupportedAlgorithm }
-        try self.digestAlgorithm(reader, digests[0])
+        // Apple's attached provisioning profiles still use RSA/SHA-1. Detached
+        // executable signatures continue to require SHA-256.
+        let digestType = try self.digestAlgorithm(reader, digests[0], allowsProfileSHA1: includesProvisioningContent)
         let encapsulated = try self.fields(reader, signed[2], maximum: 2)
         guard encapsulated.count == (includesProvisioningContent ? 2 : 1), reader.equals(encapsulated[0], tag: 0x06, bytes: OID.data) else {
             throw GGSigningCMSBindingError.unsupportedMode
@@ -146,7 +160,7 @@ enum GGSigningCMSBinding {
         if includesProvisioningContent {
             let payload = try self.fields(reader, encapsulated[1], tag: 0xa0, maximum: 1)
             guard payload.count == 1 else { throw GGSigningCMSBindingError.malformed }
-            digest = Data(SHA256.hash(data: try reader.content(payload[0], tag: 0x04)))
+            digest = digestType.hash(try reader.content(payload[0], tag: 0x04))
         }
         let certificateNodes = try self.fields(reader, signed[3], tag: 0xa0, maximum: 8, sorted: true)
         guard !certificateNodes.isEmpty else { throw GGSigningCMSBindingError.missingSigner }
@@ -165,10 +179,13 @@ enum GGSigningCMSBinding {
         guard matching.count == 1 else {
             throw matching.isEmpty ? GGSigningCMSBindingError.missingSigner : GGSigningCMSBindingError.ambiguousSigner
         }
-        try self.digestAlgorithm(reader, signer[2])
-        let attributes = try self.attributes(reader, signer[3], allowsProfileAttributes: includesProvisioningContent)
+        guard try self.digestAlgorithm(reader, signer[2], allowsProfileSHA1: includesProvisioningContent) == digestType else {
+            throw GGSigningCMSBindingError.unsupportedAlgorithm
+        }
+        let algorithm = try self.signatureAlgorithm(reader, signer[4], digest: digestType)
+        let attributes = try self.attributes(reader, signer[3], allowsProfileAttributes: includesProvisioningContent,
+                                             digestType: digestType, signature: algorithm)
         if let digest, digest != attributes.contentDigest { throw GGSigningCMSBindingError.contentBinding }
-        let algorithm = try self.signatureAlgorithm(reader, signer[4])
         guard signer[5].content.count <= 1_024 else { throw GGSigningCMSBindingError.limit }
         let signature = try reader.content(signer[5], tag: 0x04)
         guard !signature.isEmpty else { throw GGSigningCMSBindingError.invalidSignature }
@@ -176,24 +193,28 @@ enum GGSigningCMSBinding {
             signer: matching[0], certificates: certificates)
     }
 
-    private static func digestAlgorithm(_ reader: GGSigningCMSDER, _ node: GGSigningCMSDER.Node) throws {
+    private static func digestAlgorithm(_ reader: GGSigningCMSDER, _ node: GGSigningCMSDER.Node, allowsProfileSHA1: Bool) throws -> Digest {
         let fields = try self.fields(reader, node, maximum: 2)
-        guard !fields.isEmpty, reader.equals(fields[0], tag: 0x06, bytes: OID.sha256),
+        guard !fields.isEmpty,
               fields.count == 1 || reader.equals(fields[1], tag: 0x05, bytes: []) else {
             throw GGSigningCMSBindingError.unsupportedAlgorithm
         }
+        if reader.equals(fields[0], tag: 0x06, bytes: OID.sha256) { return .sha256 }
+        if allowsProfileSHA1, reader.equals(fields[0], tag: 0x06, bytes: OID.sha1) { return .sha1 }
+        throw GGSigningCMSBindingError.unsupportedAlgorithm
     }
 
-    private static func signatureAlgorithm(_ reader: GGSigningCMSDER, _ node: GGSigningCMSDER.Node) throws -> GGSigningCMSBindingEvidence.Algorithm {
-        let fields = try self.fields(reader, node, maximum: 2)
+    private static func signatureAlgorithm(_ reader: GGSigningCMSDER, _ node: GGSigningCMSDER.Node, digest: Digest, tag: UInt8 = 0x30) throws -> GGSigningCMSBindingEvidence.Algorithm {
+        let fields = try self.fields(reader, node, tag: tag, maximum: 2)
         guard !fields.isEmpty else { throw GGSigningCMSBindingError.unsupportedAlgorithm }
-        if reader.equals(fields[0], tag: 0x06, bytes: OID.rsa) || reader.equals(fields[0], tag: 0x06, bytes: OID.rsaSHA256) {
+        let rsaDigestOID = digest == .sha1 ? OID.rsaSHA1 : OID.rsaSHA256
+        if reader.equals(fields[0], tag: 0x06, bytes: OID.rsa) || reader.equals(fields[0], tag: 0x06, bytes: rsaDigestOID) {
             guard fields.count == 1 || reader.equals(fields[1], tag: 0x05, bytes: []) else {
                 throw GGSigningCMSBindingError.unsupportedAlgorithm
             }
-            return .rsaPKCS1SHA256
+            return digest == .sha1 ? .rsaPKCS1SHA1 : .rsaPKCS1SHA256
         }
-        guard fields.count == 1, reader.equals(fields[0], tag: 0x06, bytes: OID.ecdsaSHA256) else {
+        guard digest == .sha256, fields.count == 1, reader.equals(fields[0], tag: 0x06, bytes: OID.ecdsaSHA256) else {
             throw GGSigningCMSBindingError.unsupportedAlgorithm
         }
         return .ecdsaSHA256
@@ -226,7 +247,8 @@ enum GGSigningCMSBinding {
     }
 
     private static func attributes(_ reader: GGSigningCMSDER, _ node: GGSigningCMSDER.Node,
-                                   allowsProfileAttributes: Bool) throws -> Attributes {
+                                   allowsProfileAttributes: Bool, digestType: Digest,
+                                   signature: GGSigningCMSBindingEvidence.Algorithm) throws -> Attributes {
         guard node.encoded.count <= self.maximumAttributeBytes else { throw GGSigningCMSBindingError.limit }
         let attributes = try self.fields(reader, node, tag: 0xa0, maximum: 16, sorted: true)
         var seen = Set<Data>()
@@ -246,12 +268,19 @@ enum GGSigningCMSBinding {
             }
             if allowsProfileAttributes, reader.equals(fields[0], tag: 0x06, bytes: OID.smimeCapabilities) { continue }
             guard values.count == 1 else { throw GGSigningCMSBindingError.malformed }
-            if reader.equals(fields[0], tag: 0x06, bytes: OID.contentType) {
+            if allowsProfileAttributes, reader.equals(fields[0], tag: 0x06, bytes: OID.cmsAlgorithmProtect) {
+                let protected = try self.fields(reader, values[0], maximum: 2)
+                guard protected.count == 2,
+                      try self.digestAlgorithm(reader, protected[0], allowsProfileSHA1: true) == digestType,
+                      try self.signatureAlgorithm(reader, protected[1], digest: digestType, tag: 0xa1) == signature else {
+                    throw GGSigningCMSBindingError.unsupportedAlgorithm
+                }
+            } else if reader.equals(fields[0], tag: 0x06, bytes: OID.contentType) {
                 guard reader.equals(values[0], tag: 0x06, bytes: OID.data) else { throw GGSigningCMSBindingError.contentBinding }
                 hasContentType = true
             } else if reader.equals(fields[0], tag: 0x06, bytes: OID.messageDigest) {
                 let bytes = try reader.content(values[0], tag: 0x04)
-                guard bytes.count == 32 else { throw GGSigningCMSBindingError.contentBinding }
+                guard bytes.count == digestType.byteCount else { throw GGSigningCMSBindingError.contentBinding }
                 digest = bytes
             } else if reader.equals(fields[0], tag: 0x06, bytes: OID.agilityV1) {
                 v1 = try reader.content(values[0], tag: 0x04)
@@ -305,10 +334,10 @@ enum GGSigningCMSBinding {
               let bits = attributes[kSecAttrKeySizeInBits as String] as? Int else { throw GGSigningCMSBindingError.invalidCertificate }
         let algorithm: SecKeyAlgorithm
         switch parsed.algorithm {
-        case .rsaPKCS1SHA256:
+        case .rsaPKCS1SHA256, .rsaPKCS1SHA1:
             guard type == (kSecAttrKeyTypeRSA as String), bits >= 2_048, bits <= 8_192, bits % 8 == 0,
                   parsed.signature.count == bits / 8 else { throw GGSigningCMSBindingError.unsupportedAlgorithm }
-            algorithm = .rsaSignatureMessagePKCS1v15SHA256
+            algorithm = parsed.algorithm == .rsaPKCS1SHA1 ? .rsaSignatureMessagePKCS1v15SHA1 : .rsaSignatureMessagePKCS1v15SHA256
         case .ecdsaSHA256:
             guard type == (kSecAttrKeyTypeECSECPrimeRandom as String), [256, 384, 521].contains(bits) else {
                 throw GGSigningCMSBindingError.unsupportedAlgorithm
@@ -358,12 +387,14 @@ enum GGSigningCMSBinding {
         static let sha256: [UInt8] = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1]
         static let sha384: [UInt8] = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 2]
         static let rsa: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1]
+        static let rsaSHA1: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 5]
         static let rsaSHA256: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 0x0b]
         static let ecdsaSHA256: [UInt8] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2]
         static let contentType: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 3]
         static let messageDigest: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 4]
         static let signingTime: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 5]
         static let smimeCapabilities: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 15]
+        static let cmsAlgorithmProtect: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 52]
         static let agilityV1: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x63, 0x64, 9, 1]
         static let agilityV2: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x63, 0x64, 9, 2]
     }

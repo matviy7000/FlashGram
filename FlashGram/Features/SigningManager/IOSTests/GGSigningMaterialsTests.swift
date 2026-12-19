@@ -1,4 +1,5 @@
 import Darwin
+import CryptoKit
 import Foundation
 import Security
 import XCTest
@@ -14,6 +15,49 @@ final class GGSigningMaterialsTests: XCTestCase {
 
     override func tearDownWithError() throws {
         try FileManager.default.removeItem(at: self.scratch)
+    }
+
+    func testLegacyAttachedProvisioningCMSAndAlgorithmProtection() throws {
+        let identity = try self.identity()
+        let cancellation = GGSigningCancellation()
+        let leaf = SecCertificateCopyData(identity.certificate) as Data
+        let signer = try GGSigningCMSBinding.signerIdentifier(for: leaf, cancellation: cancellation)
+        let der = GGSigningDERWriter.self
+        let oid = GGSigningCMSBinding.OID.self
+        let sha1 = der.sequence([der.oid(oid.sha1), Data([5, 0])])
+        let sha256 = der.sequence([der.oid(oid.sha256), Data([5, 0])])
+        let rsa = der.sequence([der.oid(oid.rsa), Data([5, 0])])
+        let payload = Data("Synthetic provisioning content".utf8)
+
+        func cms(attached: Bool = true, protectedDigest: Data, content: Data) throws -> Data {
+            let protection = der.sequence([protectedDigest, der.item(0xa1, der.oid(oid.rsa) + Data([5, 0]))])
+            let attributes = der.sortedContent([
+                der.sequence([der.oid(oid.contentType), der.item(0x31, der.oid(oid.data))]),
+                der.sequence([der.oid(oid.messageDigest), der.item(0x31, der.item(0x04, Data(Insecure.SHA1.hash(data: payload))))]),
+                der.sequence([der.oid(oid.cmsAlgorithmProtect), der.item(0x31, protection)])
+            ])
+            let signature = try XCTUnwrap(SecKeyCreateSignature(identity.privateKey, .rsaSignatureMessagePKCS1v15SHA1,
+                                                              der.item(0x31, attributes) as CFData, nil) as Data?)
+            let version = Data([2, 1, 1])
+            let signerInfo = der.sequence([version, der.sequence([signer.issuer, der.item(0x02, signer.serial)]),
+                                           sha1, der.item(0xa0, attributes), rsa, der.item(0x04, signature)])
+            let wrapped = der.sequence(attached ? [der.oid(oid.data), der.item(0xa0, der.item(0x04, content))] : [der.oid(oid.data)])
+            let signed = der.sequence([version, der.item(0x31, sha1), wrapped, der.item(0xa0, leaf), der.item(0x31, signerInfo)])
+            return der.sequence([der.oid(oid.signedData), der.item(0xa0, signed)])
+        }
+
+        let valid = try cms(protectedDigest: sha1, content: payload)
+        let evidence = try GGSigningCMSBinding.verifyProvisioningContent(valid, cancellation: cancellation)
+        XCTAssertEqual(SecCertificateCopyData(evidence.leaf) as Data, leaf)
+        XCTAssertThrowsError(try GGSigningCMSBinding.verifyProvisioningContent(cms(protectedDigest: sha1, content: payload + Data([0])), cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningCMSBindingError, .contentBinding)
+        }
+        XCTAssertThrowsError(try GGSigningCMSBinding.verifyProvisioningContent(cms(protectedDigest: sha256, content: payload), cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningCMSBindingError, .unsupportedAlgorithm)
+        }
+        XCTAssertThrowsError(try GGSigningCMSBinding.verifyProvisioningContent(cms(attached: false, protectedDigest: sha1, content: payload), cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningCMSBindingError, .unsupportedMode)
+        }
     }
 
     func testRSAAndEachSupportedECCurveProveCorrespondenceWithoutAppleTrust() throws {

@@ -32,6 +32,7 @@ import GlassControls
 import SideColumnLayout
 import GGHooks // GHOST: chat list chrome points
 import ChatListTitleView // GHOST: folder strip and header style (GGChatListStyleHooks)
+import GGAppearanceSettings
 
 public enum ChatListContainerNodeFilter: Equatable {
     case all
@@ -1628,7 +1629,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
         let headerContent = self.controller?.updateHeaderContent()
         let usesStormBackdrop = self.presentationData.theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled && self.isSearchDisplayControllerActive == nil
-        // The header is the list's own wash (`ChatListItem`: `itemBackgroundColor` @0.80 on `.chatList` indices): both
+        // The header is the list's own wash (`ChatListItem`: `itemBackgroundColor` on `.chatList` indices): both
         // sit on the same storm at the same alpha, so no band edge shows where the list begins. A forum's topic rows
         // (`.forum` index, standalone or inline) are not washed, so it keeps the storm's fading edge and the panels'
         // own plate instead.
@@ -1639,7 +1640,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             isForum = false
         }
         let headerTint = usesStormBackdrop && !isForum
-            ? self.presentationData.theme.chatList.itemBackgroundColor.withAlphaComponent(0.80) : nil
+            ? self.presentationData.theme.chatList.itemBackgroundColor.withAlphaComponent(CGFloat(GGAppearanceSnapshot.current.chatListBackgroundAlpha)) : nil
         let headerPanelTint = usesStormBackdrop && isForum
             ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
         

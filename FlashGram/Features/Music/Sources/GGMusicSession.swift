@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import AccountContext
 import SwiftSignalKit
 import TelegramUIPreferences
@@ -82,6 +83,16 @@ final class GGMusicSession {
         guard let playlist = self.playback, playlist.isValidForPlayback, let state = self.queueState,
               !state.playedToEnd, state.loading || self.playerState != nil else { return nil }
         return playlist
+    }
+
+    /// Artwork already rendered by the player is also usable by iOS Now Playing.
+    func usePlaybackArtwork(_ image: UIImage, for item: GGMusicPlaybackItem) {
+        guard let playlist = self.activeQueue, let state = self.playerState,
+              state.playlistId.isEqual(to: playlist.id), let current = state.item as? GGMusicPlaybackItem,
+              current.track.id == item.track.id, current.track.sourceKey == item.track.sourceKey,
+              current.albumArt?.resolvedImageData == nil, let reference = current.reference,
+              let data = image.jpegData(compressionQuality: 0.90), !data.isEmpty else { return }
+        playlist.updateArtwork(GGMusicArtwork.resolvedPlaybackAlbumArt(data, track: current.track, reference: reference), trackID: current.track.id)
     }
     private var startShuffled = false
     private var playlistId: String?

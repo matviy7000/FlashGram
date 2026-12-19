@@ -18,11 +18,7 @@ func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail:
     let channelAvatar = GGMusicArtwork.channelAvatar(item.track, context: context, size: size, thumbnail: thumbnail)
     let discovered = GGMusicArtwork.discoveredServiceImage(item.track)
 
-    let remoteOrChannelFallback: Signal<UIImage?, NoError> = channelAvatar
-    |> mapToSignal { avatar in
-        if let avatar { return .single(avatar) }
-        return discovered
-    }
+    let remoteOrChannelFallback = item.track.message == nil ? discovered : channelAvatar
 
     let playerOrFallback: Signal<UIImage?, NoError>
     if let reference = item.reference {
@@ -33,19 +29,21 @@ func ggMusicCover(context: AccountContext, item: GGMusicPlaybackItem, thumbnail:
             return generator(arguments)?.generateImage()
         }
         |> distinctUntilChanged
-        |> mapToSignal { image -> Signal<UIImage?, NoError> in
-            if let image { return .single(image) }
-            return remoteOrChannelFallback
-        }
+        // A file's embedded artwork can take as long as the audio download.
+        // Start an available fallback independently so it can reach Now Playing
+        // even when the file-artwork request has not emitted yet.
+        let withFallback = combineLatest(.single(nil) |> then(fromEngine), .single(nil) |> then(remoteOrChannelFallback))
+        |> map { image, fallback in image ?? fallback }
+        |> distinctUntilChanged
 
         if item.track.artworkURL == nil, item.track.serviceURL != nil {
             playerOrFallback = discovered
             |> mapToSignal { image in
                 if let image { return .single(image) }
-                return fromEngine
+                return withFallback
             }
         } else {
-            playerOrFallback = fromEngine
+            playerOrFallback = withFallback
         }
     } else {
         playerOrFallback = remoteOrChannelFallback
@@ -138,22 +136,22 @@ enum GGMusicArtwork {
         )
     }
 
-    /// Publishes the resolved cover with playback metadata and caches it for other artwork consumers.
-    static func playbackAlbumArt(_ track: GGMusicTrack, reference: FileMediaReference, context: AccountContext) -> Signal<SharedMediaPlaybackAlbumArt?, NoError> {
+    /// Carry actual image bytes with the playback item. This does not depend on
+    /// a second MediaBox write, fetch or an external album-art resource ID.
+    static func resolvedPlaybackAlbumArt(_ data: Data, track: GGMusicTrack, reference: FileMediaReference) -> SharedMediaPlaybackAlbumArt {
         let title = track.title.isEmpty ? "FlashGram" : track.title
         let performerKey = "\(track.performer.isEmpty ? "FlashGram" : track.performer)#\(track.id)"
-        let seeded = SharedMediaPlaybackAlbumArt(
+        return SharedMediaPlaybackAlbumArt(
             thumbnailResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performerKey, isThumbnail: true),
-            fullSizeResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performerKey, isThumbnail: false)
+            fullSizeResource: ExternalMusicAlbumArtResource(file: reference, title: title, performer: performerKey, isThumbnail: false),
+            resolvedImageData: data
         )
+    }
+
+    static func playbackAlbumArt(_ track: GGMusicTrack, reference: FileMediaReference, context: AccountContext) -> Signal<SharedMediaPlaybackAlbumArt?, NoError> {
         let cacheKey = "\(context.account.id.gg):\(track.sourceKey)" as NSString
-        func resolvedArtwork(_ data: Data) -> SharedMediaPlaybackAlbumArt {
-            context.engine.resources.storeResourceData(id: seeded.thumbnailResource.id, data: data, synchronous: true)
-            context.engine.resources.storeResourceData(id: seeded.fullSizeResource.id, data: data, synchronous: true)
-            return SharedMediaPlaybackAlbumArt(thumbnailResource: seeded.thumbnailResource, fullSizeResource: seeded.fullSizeResource, resolvedImageData: data)
-        }
         if let cached = self.encodedDataCache.object(forKey: cacheKey) as Data? {
-            return .single(resolvedArtwork(cached))
+            return .single(self.resolvedPlaybackAlbumArt(cached, track: track, reference: reference))
         }
         let probeItem = GGMusicPlaybackItem(track: track, reference: reference, albumArt: self.defaultAlbumArt(for: track, reference: reference))
         return ggMusicCover(context: context, item: probeItem, thumbnail: false)
@@ -168,7 +166,7 @@ enum GGMusicArtwork {
                 return self.defaultAlbumArt(for: track, reference: reference)
             }
             self.encodedDataCache.setObject(data as NSData, forKey: cacheKey, cost: data.count)
-            return resolvedArtwork(data)
+            return self.resolvedPlaybackAlbumArt(data, track: track, reference: reference)
         }
     }
 

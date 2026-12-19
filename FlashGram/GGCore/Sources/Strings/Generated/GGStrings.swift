@@ -1368,6 +1368,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.theme.amoledKeywords")
             }
 
+            /// Chat list transparency
+            public static var chatListTransparency: Swift.String {
+                return GGLocalization.shared.string("appearance.theme.chatListTransparency")
+            }
+
             /// FlashGram animations
             public static var flashAnimations: Swift.String {
                 return GGLocalization.shared.string("appearance.theme.flashAnimations")

@@ -156,6 +156,7 @@
   "appearance.theme.voiceBolt": "Блискавка під час надсилання голосових",
   "appearance.theme.stormCity": "Силует міста",
   "appearance.theme.stormIntensity": "Інтенсивність блискавок",
+  "appearance.theme.chatListTransparency": "Прозорість списку чатів",
   "appearance.topBar.avatar": "Аватарка",
   "appearance.topBar.backButton": "Кнопка «Назад»",
   "appearance.topBar.footer": "Якщо приховано й ім'я, і аватарку, профіль відкривається свайпом від правого краю.",
