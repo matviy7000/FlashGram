@@ -409,7 +409,9 @@ actor GGSigningApplePortal {
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         Self.applyPortalHeaders(to: &request, account: account, anisetteData: anisetteData)
 
-        let (data, http) = try await self.perform(request)
+        let safeToRetry = action == "viewDeveloper.action" || action == "listTeams.action" || action.hasPrefix("ios/list")
+            || action == "ios/downloadTeamProvisioningProfile.action"
+        let (data, http) = try await self.perform(request, account: account, cancellation: cancellation, safeToRetry: safeToRetry)
         if http.statusCode == 401 || http.statusCode == 403 {
             throw GGSigningApplePortalError.unauthorized
         }
@@ -451,7 +453,7 @@ actor GGSigningApplePortal {
         request.setValue(method, forHTTPHeaderField: "X-HTTP-Method-Override")
         Self.applyPortalHeaders(to: &request, account: account, anisetteData: anisetteData)
 
-        let (data, http) = try await self.perform(request)
+        let (data, http) = try await self.perform(request, account: account, cancellation: cancellation, safeToRetry: method == "GET")
         if http.statusCode == 401 || http.statusCode == 403 {
             throw GGSigningApplePortalError.unauthorized
         }
@@ -473,20 +475,29 @@ actor GGSigningApplePortal {
         return json
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        do {
-            let (data, response) = try await self.session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw GGSigningApplePortalError.network
+    private func perform(_ initialRequest: URLRequest, account: GGSigningAppleAccount,
+                         cancellation: GGSigningCancellation, safeToRetry: Bool) async throws -> (Data, HTTPURLResponse) {
+        var request = initialRequest
+        for attempt in 0..<3 {
+            try cancellation.check()
+            let mayRetry = safeToRetry && attempt < 2
+            do {
+                let (data, response) = try await self.session.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw GGSigningApplePortalError.network }
+                if !mayRetry || (http.statusCode != 429 && !(500...599).contains(http.statusCode)) {
+                    return (data, http)
+                }
+            } catch let error as URLError where error.code == .cancelled {
+                throw GGSigningError.cancelled
+            } catch {
+                try cancellation.check()
+                guard mayRetry else { throw GGSigningApplePortalError.network }
             }
-            return (data, http)
-        } catch let error as GGSigningApplePortalError {
-            throw error
-        } catch let error as URLError where error.code == .cancelled {
-            throw GGSigningError.cancelled
-        } catch {
-            throw GGSigningApplePortalError.network
+            try await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_000_000_000)
+            let headers = try await self.anisette.headers(cancellation: cancellation)
+            Self.applyPortalHeaders(to: &request, account: account, anisetteData: headers)
         }
+        throw GGSigningApplePortalError.network
     }
 
     private static func applyPortalHeaders(to request: inout URLRequest,

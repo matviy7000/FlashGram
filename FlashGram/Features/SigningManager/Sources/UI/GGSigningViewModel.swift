@@ -354,7 +354,16 @@ final class GGSigningViewModel: ObservableObject {
         guard let application = self.applications.first(where: { $0.id == id }) else { return }
         let locallySigned = (self.revisions[id]?.expiresAt ?? .distantPast) > Date()
         guard locallySigned || Self.canInstall(application) else { self.errorMessage = GGStrings.SigningManager.installNotLocallySignedError; return }
-        self.runDeviceOperation(.installing) { storage, cancellation in
+        if locallySigned, self.pairingDeviceID != nil {
+            self.signAndInstall(id: id)
+            return
+        }
+        self.runDeviceOperation(.installing, onFailure: { [weak self] error in
+            guard let self, self.pairingDeviceID != nil,
+                  case .signatureRejected? = error as? GGSigningOnDeviceInstaller.Failure else { return false }
+            self.signAndInstall(id: id)
+            return true
+        }) { storage, cancellation in
             if locallySigned {
                 guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
                 try Self.installSignedCopy(id: id, storage: concrete, cancellation: cancellation)
@@ -394,7 +403,7 @@ final class GGSigningViewModel: ObservableObject {
             },
             perform: { [weak self] cancellation in
                 guard let self else { throw GGSigningError.cancelled }
-                let prep = try await self.runOnWorker { storage -> (application: GGSigningApplication, root: URL, targets: [GGSigningProvisioningBundleTarget], expiry: Date?) in
+                let prep = try await self.runOnWorker { storage -> (application: GGSigningApplication, root: URL, expiry: Date?) in
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
                     if install { try Self.checkPairedDevice(device) }
                     let application = try concrete.importInstalledApplication(current, cancellation: cancellation) { fraction in
@@ -403,46 +412,23 @@ final class GGSigningViewModel: ObservableObject {
                             self.progress = max(self.progress, fraction * 0.2)
                         }
                     }
-                    let (_, inspections) = try concrete.inspectEntitlements(id: application.id, cancellation: cancellation)
                     let installedExpiry = application.mainBundle?.profile?.expirationDate ?? current.expiresAt
-                    let targets = try GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
-                        deviceUDID: device, materialsRoot: concrete.root, laterThan: installedExpiry,
-                        cancellation: cancellation, allowIdentityRewrite: false)
-                    return (application, concrete.root, targets, installedExpiry)
+                    return (application, concrete.root, installedExpiry)
                 }
-
-                try await self.maybeProvision(
-                    targets: prep.targets,
-                    deviceUDID: device,
-                    deviceName: deviceName,
-                    isIPad: isIPad,
-                    minimumExpiry: prep.expiry,
-                    revokeCertificateID: revokeCertificateID,
-                    materialsRoot: prep.root,
-                    cancellation: cancellation
-                )
 
                 self.operation = .signing
                 let baseProgress = max(self.progress, 0.35)
                 self.progress = baseProgress
-                let signed = try await self.runOnWorker { storage -> (GGSigningLocalRevision, Result<Void, Error>?) in
-                    guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let revision = try concrete.signLocally(
-                        id: prep.application.id,
-                        deviceUDID: device,
-                        laterThan: prep.expiry,
-                        preservingInstalledIdentity: true,
-                        cancellation: cancellation
-                    ) { fraction in
-                        DispatchQueue.main.async {
-                            guard self.cancellation === cancellation else { return }
-                            self.progress = max(self.progress, baseProgress + fraction * (1.0 - baseProgress))
-                        }
-                    }
-                    let installation = install ? Result { try Self.installSignedCopy(id: prep.application.id, storage: concrete, cancellation: cancellation) } : nil
-                    return (revision, installation)
+                let request = LocalSigningRequest(id: prep.application.id, expiry: prep.expiry, preserveInstalledIdentity: true)
+                let revision = try await self.signPrepared(request,
+                    root: prep.root, device: device, deviceName: deviceName, isIPad: isIPad, cancellation: cancellation,
+                    progressStart: baseProgress, progressRange: 1.0 - baseProgress, revokeCertificateID: revokeCertificateID)
+                if install {
+                    let installed = await self.installWithRecovery(request, revision: revision, root: prep.root, device: device,
+                        deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
+                    return (prep.application, installed.0, installed.1 as Result<Void, Error>?)
                 }
-                return (prep.application, signed.0, signed.1)
+                return (prep.application, revision, nil as Result<Void, Error>?)
             },
             completed: { application, revision, installation in
                 self.remember(application)
@@ -488,43 +474,27 @@ final class GGSigningViewModel: ObservableObject {
             },
             perform: { [weak self] cancellation in
                 guard let self else { throw GGSigningError.cancelled }
-                let prep = try await self.runOnWorker { storage -> (root: URL, targets: [GGSigningProvisioningBundleTarget]) in
+                let prep = try await self.runOnWorker { storage -> (root: URL, revision: GGSigningLocalRevision?) in
                     try Self.checkPairedDevice(device)
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let (application, inspections) = try concrete.inspectSigningEntitlements(id: id,
-                        preservingInstalledIdentity: preserveIdentity, cancellation: cancellation)
-                    return (concrete.root, try GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
-                        deviceUDID: device, materialsRoot: concrete.root, laterThan: nil,
-                        cancellation: cancellation, allowIdentityRewrite: !preserveIdentity))
+                    let revision = try concrete.localRevision(id: id)
+                    return (concrete.root, revision.flatMap { $0.expiresAt > Date() ? $0 : nil })
                 }
-
-                try await self.maybeProvision(
-                    targets: prep.targets,
-                    deviceUDID: device,
-                    deviceName: deviceName,
-                    isIPad: isIPad,
-                    minimumExpiry: nil,
-                    revokeCertificateID: revokeCertificateID,
-                    materialsRoot: prep.root,
-                    cancellation: cancellation
-                )
 
                 self.operation = .signing
                 let baseProgress = max(self.progress, 0.25)
                 self.progress = baseProgress
-                return try await self.runOnWorker { storage -> (GGSigningLocalRevision, Result<Void, Error>) in
-                    guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    let revision = try concrete.signLocally(id: id, deviceUDID: device,
-                                                            preservingInstalledIdentity: preserveIdentity,
-                                                            cancellation: cancellation) { fraction in
-                        DispatchQueue.main.async {
-                            guard self.cancellation === cancellation else { return }
-                            self.progress = max(self.progress, baseProgress + fraction * (1.0 - baseProgress))
-                        }
-                    }
-                    let installation = Result { try Self.installSignedCopy(id: id, storage: concrete, cancellation: cancellation) }
-                    return (revision, installation)
+                let request = LocalSigningRequest(id: id, expiry: nil, preserveInstalledIdentity: preserveIdentity)
+                let revision: GGSigningLocalRevision
+                if let existing = prep.revision {
+                    revision = existing
+                } else {
+                    revision = try await self.signPrepared(request, root: prep.root, device: device, deviceName: deviceName,
+                        isIPad: isIPad, cancellation: cancellation, progressStart: baseProgress, progressRange: 1.0 - baseProgress,
+                        revokeCertificateID: revokeCertificateID)
                 }
+                return await self.installWithRecovery(request, revision: revision, root: prep.root, device: device,
+                    deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
             },
             completed: { revision, installation in
                 self.revisions[id] = revision
@@ -546,6 +516,37 @@ final class GGSigningViewModel: ObservableObject {
         try GGSigningOnDeviceInstaller.installSignedArchive(url, cancellation: cancellation)
     }
 
+    private func installPrepared(id: UUID, cancellation: GGSigningCancellation) async -> Result<Void, Error> {
+        self.operation = .installing
+        do {
+            try await self.runOnWorker { storage in
+                guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
+                try Self.installSignedCopy(id: id, storage: concrete, cancellation: cancellation)
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func installWithRecovery(_ request: LocalSigningRequest, revision: GGSigningLocalRevision, root: URL,
+                                     device: String, deviceName: String, isIPad: Bool, cancellation: GGSigningCancellation,
+                                     revokeCertificateID: String?) async -> (GGSigningLocalRevision, Result<Void, Error>) {
+        let first = await self.installPrepared(id: request.id, cancellation: cancellation)
+        guard case let .failure(error) = first,
+              case .signatureRejected? = error as? GGSigningOnDeviceInstaller.Failure else { return (revision, first) }
+        do {
+            try cancellation.check()
+            let renewed = try await self.signPrepared(request, root: root, device: device, deviceName: deviceName, isIPad: isIPad,
+                cancellation: cancellation, progressStart: self.progress, progressRange: 1.0 - self.progress,
+                revokeCertificateID: revokeCertificateID, refreshRejectedSignature: true)
+            let installation = await self.installPrepared(id: request.id, cancellation: cancellation)
+            return (renewed, installation)
+        } catch {
+            return (revision, .failure(error))
+        }
+    }
+
     private func finishInstallation(_ result: Result<Void, Error>, id: UUID) {
         switch result {
         case .success:
@@ -553,7 +554,8 @@ final class GGSigningViewModel: ObservableObject {
             self.successMessage = GGStrings.SigningManager.installSuccess
         case let .failure(error):
             guard (error as? GGSigningError) != .cancelled else { return }
-            self.errorMessage = GGSigningUI.deviceErrorText(error, pairing: false)
+            self.errorMessage = error is GGSigningOnDeviceInstaller.Failure
+                ? GGSigningUI.deviceErrorText(error, pairing: false) : GGSigningUI.localSigningErrorText(error)
         }
     }
 
@@ -585,6 +587,37 @@ final class GGSigningViewModel: ObservableObject {
         let id: UUID
         let expiry: Date?
         let preserveInstalledIdentity: Bool
+    }
+
+    private func signPrepared(_ request: LocalSigningRequest, root: URL, device: String, deviceName: String, isIPad: Bool,
+                              cancellation: GGSigningCancellation, progressStart: Double, progressRange: Double,
+                              revokeCertificateID: String? = nil, refreshRejectedSignature: Bool = false,
+                              allowProvisioningRecovery: Bool = true) async throws -> GGSigningLocalRevision {
+        self.operation = .signing
+        defer {
+            GGSigningMaterialsViewModel.shared.load()
+            GGSigningAccountViewModel.shared.load()
+        }
+        return try await GGSigningProvisioner.signWithRecovery(id: request.id, materialsRoot: root, deviceUDID: device,
+            deviceName: deviceName, isIPad: isIPad, laterThan: request.expiry, preservingInstalledIdentity: request.preserveInstalledIdentity,
+            cancellation: cancellation, revokeCertificateID: revokeCertificateID, refreshRejectedSignature: refreshRejectedSignature,
+            allowProvisioningRecovery: allowProvisioningRecovery, onProvisioning: {
+                DispatchQueue.main.async {
+                    guard self.cancellation === cancellation else { return }
+                    self.operation = .provisioning
+                }
+            }, onMaterialChange: { change in
+                DispatchQueue.main.async {
+                    GGSigningExpiryReminders.shared.materialsChanged(change)
+                    GGSigningAutomaticRenewal.shared.materialsDidChange()
+                }
+            }, progress: { fraction in
+                DispatchQueue.main.async {
+                    guard self.cancellation === cancellation else { return }
+                    if self.operation == .provisioning { self.operation = .signing }
+                    self.progress = max(self.progress, progressStart + fraction * progressRange)
+                }
+            })
     }
 
     private func signLocally(_ requests: [LocalSigningRequest], includeCurrent: Bool = false, deviceUDID: String, batch: Bool, revokeCertificateID: String? = nil) {
@@ -623,9 +656,9 @@ final class GGSigningViewModel: ObservableObject {
                     var mergedTargets: [GGSigningProvisioningBundleTarget] = []
                     var seenBundleIDs = Set<String>()
                     var latestExpiry: Date?
-                    for request in resolvedRequests {
+                    for request in resolvedRequests where batch {
                         try cancellation.check()
-                        if let (application, inspections) = try? concrete.inspectSigningEntitlements(id: request.id,
+                        if let (application, inspections) = try? concrete.inspectSigningEntitlements(id: request.id, deviceUDID: device,
                             preservingInstalledIdentity: request.preserveInstalledIdentity, cancellation: cancellation) {
                             let targets = (try? GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
                                 deviceUDID: device, materialsRoot: concrete.root, laterThan: request.expiry,
@@ -642,7 +675,7 @@ final class GGSigningViewModel: ObservableObject {
                     return (concrete.root, resolvedRequests, importedCurrent, mergedTargets, latestExpiry)
                 }
 
-                let provisioningFailure: GGSigningProvisioningError?
+                let provisioningFailure: Error?
                 do {
                     try await self.maybeProvision(
                         targets: prep.targets,
@@ -655,11 +688,11 @@ final class GGSigningViewModel: ObservableObject {
                         cancellation: cancellation
                     )
                     provisioningFailure = nil
-                } catch let error as GGSigningProvisioningError {
-                    guard batch, case .anisette = error else { throw error }
+                } catch {
+                    guard batch else { throw error }
                     try cancellation.check()
-                    // An unavailable server must not prevent other apps in
-                    // the batch from using their own valid local materials.
+                    // Continue with locally available materials if one portal
+                    // operation failed. Keep the original failure for the user.
                     provisioningFailure = error
                 }
 
@@ -668,52 +701,43 @@ final class GGSigningViewModel: ObservableObject {
                 self.progress = baseProgress
                 let resolvedRequests = prep.resolvedRequests
                 let importedCurrent = prep.importedCurrent
-                return try await self.runOnWorker { storage -> (GGSigningApplication?, [UUID: GGSigningLocalRevision], Int, Error?, Bool) in
-                    guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
-                    var completed: [UUID: GGSigningLocalRevision] = [:]
-                    var failures = 0
-                    var firstError: Error?
-                    for (index, request) in resolvedRequests.enumerated() {
+                var completed: [UUID: GGSigningLocalRevision] = [:]
+                var failures = 0
+                var firstError: Error?
+                let step = (1.0 - baseProgress) / Double(max(1, resolvedRequests.count))
+                for (index, request) in resolvedRequests.enumerated() {
+                    guard (try? cancellation.check()) != nil else { break }
+                    do {
+                        completed[request.id] = try await self.signPrepared(request, root: prep.root, device: device,
+                            deviceName: deviceName, isIPad: isIPad, cancellation: cancellation,
+                            progressStart: baseProgress + Double(index) * step, progressRange: step,
+                            revokeCertificateID: revokeCertificateID,
+                            allowProvisioningRecovery: provisioningFailure == nil)
+                    } catch {
                         guard (try? cancellation.check()) != nil else { break }
-                        do {
-                            completed[request.id] = try concrete.signLocally(
-                                id: request.id,
-                                deviceUDID: device,
-                                laterThan: request.expiry,
-                                preservingInstalledIdentity: request.preserveInstalledIdentity,
-                                cancellation: cancellation
-                            ) { fraction in
-                                let stepProgress = (Double(index) + fraction) / Double(max(1, resolvedRequests.count))
-                                DispatchQueue.main.async {
-                                    guard self.cancellation === cancellation else { return }
-                                    self.progress = max(self.progress, baseProgress + stepProgress * (1.0 - baseProgress))
-                                }
-                            }
-                        } catch {
-                            guard (try? cancellation.check()) != nil else { break }
-                            failures += 1
-                            if firstError == nil {
-                                switch error as? GGSigningLocalError {
-                                case .missingMaterials?, .incompatibleMaterials?, .renewalMaterialsRequired?:
-                                    firstError = (provisioningFailure as Error?) ?? error
-                                default:
-                                    firstError = error
-                                }
+                        failures += 1
+                        if firstError == nil {
+                            switch error as? GGSigningLocalError {
+                            case .missingMaterials?, .incompatibleMaterials?, .renewalMaterialsRequired?:
+                                firstError = provisioningFailure ?? error
+                            default:
+                                firstError = error
                             }
                         }
                     }
-                    if installCurrent, let importedCurrent, completed[importedCurrent.id] != nil,
-                       (try? cancellation.check()) != nil {
-                        do {
-                            try Self.installSignedCopy(id: importedCurrent.id, storage: concrete, cancellation: cancellation)
-                        } catch {
-                            failures += 1
-                            if firstError == nil { firstError = error }
-                        }
-                    }
-                    if completed.isEmpty, let firstError { throw firstError }
-                    return (importedCurrent, completed, failures, firstError, (try? cancellation.check()) == nil)
                 }
+                if installCurrent, let importedCurrent, let revision = completed[importedCurrent.id],
+                   let request = resolvedRequests.first(where: { $0.id == importedCurrent.id }), (try? cancellation.check()) != nil {
+                    let (installedRevision, result) = await self.installWithRecovery(request, revision: revision, root: prep.root,
+                        device: device, deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
+                    completed[importedCurrent.id] = installedRevision
+                    if case let .failure(error) = result {
+                        failures += 1
+                        if firstError == nil { firstError = error }
+                    }
+                }
+                if completed.isEmpty, let firstError { throw firstError }
+                return (importedCurrent, completed, failures, firstError, (try? cancellation.check()) == nil)
             },
             completed: { result in
                 let (importedCurrent, completed, failures, firstError, cancelled) = result
@@ -725,7 +749,9 @@ final class GGSigningViewModel: ObservableObject {
                 if batch {
                     let summary = GGStrings.SigningManager.localSigningBatchResult(signed: completed.count.formatted(), failed: failures.formatted())
                     if let firstError {
-                        self.errorMessage = summary + "\n" + GGSigningUI.localSigningErrorText(firstError)
+                        let detail = firstError is GGSigningOnDeviceInstaller.Failure
+                            ? GGSigningUI.deviceErrorText(firstError, pairing: false) : GGSigningUI.localSigningErrorText(firstError)
+                        self.errorMessage = summary + "\n" + detail
                     } else {
                         self.successMessage = summary
                     }
@@ -824,7 +850,8 @@ final class GGSigningViewModel: ObservableObject {
         }
     }
 
-    private func runDeviceOperation<Value>(_ operation: Operation, perform: @escaping (GGSigningLibraryStore, GGSigningCancellation) throws -> Value,
+    private func runDeviceOperation<Value>(_ operation: Operation, onFailure: ((Error) -> Bool)? = nil,
+                                           perform: @escaping (GGSigningLibraryStore, GGSigningCancellation) throws -> Value,
                                            completed: @escaping (Value) -> Void) {
         self.operation = operation
         self.errorMessage = nil
@@ -845,6 +872,7 @@ final class GGSigningViewModel: ObservableObject {
                 case let .success(value): completed(value)
                 case let .failure(error):
                     guard (error as? GGSigningError) != .cancelled, (try? cancellation.check()) != nil else { return }
+                    if onFailure?(error) == true { return }
                     self.errorMessage = operation == .signing && !(error is GGSigningOnDeviceInstaller.Failure)
                         ? GGSigningUI.localSigningErrorText(error)
                         : GGSigningUI.deviceErrorText(error, pairing: operation == .pairing)

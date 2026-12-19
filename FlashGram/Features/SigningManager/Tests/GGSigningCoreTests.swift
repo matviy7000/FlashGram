@@ -22,6 +22,31 @@ final class GGSigningCoreTests: XCTestCase {
         XCTAssertNoThrow(try GGSigningArchivePolicy.pathKey("Payload/Тест.app/", directory: true))
     }
 
+    func testRecoveredGeneratedAppIDMatchesTheOriginalBundleAfterReimport() {
+        let original = "com.example.original"
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let recovered = GGSigningBundleIdentity.rootIdentifier(original: original, namespace: "previous-account-namespace")
+        let unrelated = GGSigningBundleIdentity.rootIdentifier(original: "com.example.unrelated", namespace: "TEAM1")
+        let otherTeam = GGSigningBundleIdentity.rootIdentifier(original: original, namespace: "TEAM2")
+        func profile(_ identifier: String, team: String = "TEAM1", expires: Date) -> GGSigningProfileMetadata {
+            return GGSigningProfileMetadata(uuid: UUID().uuidString, name: "Synthetic", teamIdentifiers: [team],
+                applicationIdentifierPrefixes: ["OLDPREFIX"], applicationIdentifier: "OLDPREFIX." + identifier,
+                creationDate: now.addingTimeInterval(-1000), expirationDate: expires, developerCertificateSHA256: [],
+                deviceCount: 1, cmsVerified: false)
+        }
+        let expired = GGSigningBundleIdentity.rootIdentifier(original: original, namespace: "EXPIRED")
+        let metadata = [profile(recovered + ".Extension", expires: now.addingTimeInterval(500)),
+                        profile(unrelated, expires: now.addingTimeInterval(500)),
+                        profile(recovered, expires: now.addingTimeInterval(300)),
+                        profile(recovered, expires: now.addingTimeInterval(100)),
+                        profile(otherTeam, team: "TEAM2", expires: now.addingTimeInterval(400)),
+                        profile(expired, expires: now.addingTimeInterval(-1))]
+        XCTAssertEqual(GGSigningBundleIdentity.recoveredRoots(original: original, profiles: metadata, team: "TEAM1", now: now), [recovered])
+        XCTAssertEqual(GGSigningBundleIdentity.recoveredRoots(original: original, profiles: metadata, team: nil, now: now), [otherTeam, recovered])
+        XCTAssertEqual(GGSigningBundleIdentity.recoveredRoots(original: original, profiles: metadata, team: "TEAM1", now: now, includeExpired: true), [recovered, expired])
+        XCTAssertTrue(GGSigningBundleIdentity.recoveredRoots(original: "com.example.missing", profiles: metadata, team: nil, now: now).isEmpty)
+    }
+
     func testForeignAppIdentityKeepsExtensionsUnderTheNewRoot() throws {
         let mainPath = "Payload/Example.app"
         let originalID = "com.example.original"

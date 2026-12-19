@@ -10,6 +10,7 @@ enum GGSigningOnDeviceInstaller {
         case connectionUnavailable
         case uploadFailed
         case installationFailed
+        case signatureRejected
         case keychain
     }
 
@@ -108,14 +109,19 @@ enum GGSigningOnDeviceInstaller {
     static func installSignedArchive(_ url: URL, cancellation: GGSigningCancellation) throws {
         guard self.isAvailable else { throw Failure.unavailable }
         guard let pairing = try self.loadPairing() else { throw Failure.missingPairing }
-        do {
-            try self.installIPA(url, pairing: pairing, cancellation: cancellation)
-        } catch Failure.connectionUnavailable {
+        for attempt in 0..<3 {
             try cancellation.check()
-            try self.installIPA(url, pairing: pairing, cancellation: cancellation)
-        } catch Failure.uploadFailed {
-            try cancellation.check()
-            try self.installIPA(url, pairing: pairing, cancellation: cancellation)
+            do {
+                try self.installIPA(url, pairing: pairing, cancellation: cancellation)
+                return
+            } catch let failure as Failure {
+                guard attempt < 2 else { throw failure }
+                switch failure {
+                case .connectionUnavailable, .uploadFailed:
+                    Thread.sleep(forTimeInterval: Double(attempt + 1))
+                default: throw failure
+                }
+            }
         }
     }
 
@@ -146,6 +152,7 @@ enum GGSigningOnDeviceInstaller {
         case 2: throw Failure.connectionUnavailable
         case 3: throw Failure.uploadFailed
         case 5: throw GGSigningError.cancelled
+        case 6: throw Failure.signatureRejected
         default: throw Failure.installationFailed
         }
     }

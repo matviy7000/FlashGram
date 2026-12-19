@@ -139,6 +139,7 @@ enum GGSigningUI {
         case .connectionUnavailable: return GGStrings.SigningManager.installConnectionError
         case .uploadFailed: return GGStrings.SigningManager.installTransferError
         case .installationFailed: return GGStrings.SigningManager.installRejectedError
+        case .signatureRejected: return GGStrings.SigningManager.localSigningTrustFailed
         case .keychain: return GGStrings.SigningManager.storageError
         }
     }

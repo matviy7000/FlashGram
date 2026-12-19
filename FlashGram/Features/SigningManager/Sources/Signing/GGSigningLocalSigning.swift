@@ -1,39 +1,73 @@
 import Foundation
 
 extension GGSigningStorage {
-    func inspectSigningEntitlements(id: UUID, preservingInstalledIdentity: Bool, cancellation: GGSigningCancellation) throws
+    func inspectSigningEntitlements(id: UUID, deviceUDID: String, preservingInstalledIdentity: Bool, cancellation: GGSigningCancellation) throws
         -> (application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]]) {
         let (application, inspections) = try self.inspectEntitlements(id: id, cancellation: cancellation,
                                                                     allowRepresentationMismatch: !preservingInstalledIdentity)
-        return (try self.applicationForSigning(application, inspections: inspections,
-                                               preservingInstalledIdentity: preservingInstalledIdentity), inspections)
+        return (try self.applicationForSigning(application, inspections: inspections, deviceUDID: deviceUDID,
+                                               preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation), inspections)
     }
 
     private func applicationForSigning(_ application: GGSigningApplication,
                                        inspections: [Data: [GGSigningMachOEntitlementInspection]],
-                                       preservingInstalledIdentity: Bool) throws -> GGSigningApplication {
+                                       deviceUDID: String, preservingInstalledIdentity: Bool,
+                                       cancellation: GGSigningCancellation) throws -> GGSigningApplication {
         guard !preservingInstalledIdentity, let main = application.mainBundle else { return application }
-        var proposed: String?
-        if let root = try? GGSigningAccountStorage.defaultRoot() {
-            let accountStorage = GGSigningAccountStorage(root: root)
-            let preferences = accountStorage.loadPreferences()
-            if preferences.autoProvision, let account = accountStorage.loadAccount() {
-                let path = Data((main.path + "/" + main.executable).utf8)
-                let values = inspections[path]?.first?.entitlements?.values ?? [:]
-                let belongsToTeam: Bool
-                if let selectedTeam = preferences.selectedTeamID, case let .string(originalTeam)? = values[GGSigningProfileCompatibility.teamIdentifierKey] {
-                    belongsToTeam = originalTeam == selectedTeam
-                } else {
-                    belongsToTeam = false
-                }
-                if !belongsToTeam {
-                    proposed = GGSigningBundleIdentity.rootIdentifier(original: main.bundleIdentifier,
-                        namespace: preferences.selectedTeamID ?? account.dsid)
-                }
+        if let identifier = try self.signingRootIdentifier(id: application.id, proposed: nil) {
+            return try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: identifier)
+        }
+        // A previously signed original must keep its installed identity as well.
+        if try self.localRevision(id: application.id) != nil { return application }
+
+        let accountStorage = (try? GGSigningAccountStorage.defaultRoot()).map(GGSigningAccountStorage.init(root:))
+        let preferences = accountStorage?.loadPreferences() ?? GGSigningAccountPreferences()
+        let account = accountStorage?.loadAccount()
+        let mayProvision = preferences.autoProvision && account != nil
+        let selectedTeam = preferences.selectedTeamID
+        let path = Data((main.path + "/" + main.executable).utf8)
+        if mayProvision, let selectedTeam,
+           case let .string(originalTeam)? = inspections[path]?.first?.entitlements?.values[GGSigningProfileCompatibility.teamIdentifierKey],
+           originalTeam == selectedTeam { return application }
+
+        // Manual signing still supports an explicit profile for the original ID.
+        if !mayProvision, try !GGSigningLocalPlan.needsProvisioning(application: application, inspections: inspections,
+            deviceUDID: deviceUDID, materialsRoot: self.root, laterThan: nil, cancellation: cancellation, allowIdentityRewrite: true) {
+            return application
+        }
+
+        let preferredRoot = (selectedTeam ?? account?.dsid).map {
+            GGSigningBundleIdentity.rootIdentifier(original: main.bundleIdentifier, namespace: $0)
+        }
+        let profileStore = GGSigningProfileStore(root: self.root)
+        try profileStore.prepare()
+        let metadata = try profileStore.list().map(\.metadata)
+        let now = Date()
+        let preferredRecovered = GGSigningBundleIdentity.recoveredRoots(original: main.bundleIdentifier, profiles: metadata, team: selectedTeam, now: now)
+        let otherRecovered = !mayProvision && selectedTeam != nil
+            ? GGSigningBundleIdentity.recoveredRoots(original: main.bundleIdentifier, profiles: metadata, team: nil, now: now) : []
+        var seen = Set<String>()
+        let candidates = ((preferredRoot.map { [$0] } ?? []) + preferredRecovered + otherRecovered).filter { seen.insert($0).inserted }
+        for identifier in candidates {
+            try cancellation.check()
+            let rewritten = try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: identifier)
+            if try !GGSigningLocalPlan.needsProvisioning(application: rewritten, inspections: inspections, deviceUDID: deviceUDID,
+                materialsRoot: self.root, laterThan: nil, cancellation: cancellation, allowIdentityRewrite: true) {
+                guard let saved = try self.signingRootIdentifier(id: application.id, proposed: identifier) else { return application }
+                return saved == identifier ? rewritten : try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: saved)
             }
         }
-        guard let identifier = try self.signingRootIdentifier(id: application.id, proposed: proposed) else { return application }
-        return try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: identifier)
+        // Only creating a new App ID requires automatic provisioning. Existing
+        // compatible IDs above are reusable even with that toggle switched off.
+        let historicalRoot = selectedTeam.flatMap { team in
+            GGSigningBundleIdentity.recoveredRoots(original: main.bundleIdentifier, profiles: metadata, team: team,
+                now: now, includeExpired: true).first
+        }
+        if mayProvision, let proposed = historicalRoot ?? preferredRoot,
+           let saved = try self.signingRootIdentifier(id: application.id, proposed: proposed) {
+            return try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: saved)
+        }
+        return application
     }
 
     func signLocally(id: UUID, deviceUDID: String, laterThan expiry: Date? = nil, preservingInstalledIdentity: Bool = false,
@@ -51,8 +85,8 @@ extension GGSigningStorage {
                           return !team.isEmpty && appID.hasSuffix("." + main.bundleIdentifier)
                       }) else { throw GGSigningLocalError.incompatibleMaterials }
             }
-            let signingApplication = try self.applicationForSigning(application, inspections: inspections,
-                preservingInstalledIdentity: preservingInstalledIdentity)
+            let signingApplication = try self.applicationForSigning(application, inspections: inspections, deviceUDID: deviceUDID,
+                preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation)
             guard let identifier = signingApplication.mainBundle?.bundleIdentifier else { throw GGSigningError.invalidApplication }
             let plan = try GGSigningLocalPlan.select(application: signingApplication, inspections: inspections, deviceUDID: deviceUDID,
                                                     materialsRoot: self.root, cancellation: cancellation,
@@ -69,6 +103,82 @@ extension GGSigningStorage {
                                                cancellation: cancellation, progress: { progress(0.55 + $0 * 0.40) })
             }
             return (plan.expiry, identifier)
+        }
+    }
+}
+
+extension GGSigningProvisioner {
+    /// Resume at the signing stage after a recoverable material failure. A fresh
+    /// profile is requested only if the local signing attempt actually failed.
+    static func signWithRecovery(id: UUID, materialsRoot: URL, deviceUDID: String, deviceName: String,
+                                 isIPad: Bool, laterThan expiry: Date?, preservingInstalledIdentity: Bool,
+                                 cancellation: GGSigningCancellation,
+                                 revokeCertificateID: String? = nil,
+                                 refreshRejectedSignature: Bool = false,
+                                 allowProvisioningRecovery: Bool = true,
+                                 onProvisioning: (@Sendable () -> Void)? = nil,
+                                 onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)? = nil,
+                                 progress: @Sendable @escaping (Double) -> Void) async throws -> GGSigningLocalRevision {
+        let sign: @Sendable () async throws -> GGSigningLocalRevision = {
+            try await Self.onWorker {
+                try GGSigningStorage(root: materialsRoot).signLocally(id: id, deviceUDID: deviceUDID, laterThan: expiry,
+                    preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation, progress: progress)
+            }
+        }
+        var failure: Error = GGSigningLocalError.invalidProfile
+        if !refreshRejectedSignature {
+            do {
+                return try await sign()
+            } catch {
+                try cancellation.check()
+                failure = error
+            }
+        }
+        // Certificate validation can fail temporarily while the phone is changing networks.
+        if let trust = failure as? GGSigningAppleTrustError,
+           trust == .revocationNotConfirmed || trust == .trustNotEstablished || trust == .staleEvaluation {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            try cancellation.check()
+            do { return try await sign() } catch { failure = error }
+        }
+        try cancellation.check()
+        let forceRefresh: Bool
+        switch failure as? GGSigningLocalError {
+        case .missingMaterials?, .incompatibleMaterials?, .renewalMaterialsRequired?: forceRefresh = false
+        case .invalidProfile?: forceRefresh = true
+        default:
+            guard failure is GGSigningCMSBindingError || failure is GGSigningDeveloperCertificateError
+                || (failure as? GGSigningMaterialError) == .invalidIdentity || (failure as? GGSigningMaterialError) == .keyMismatch else { throw failure }
+            forceRefresh = true
+        }
+        let account = GGSigningAccountStorage(root: try GGSigningAccountStorage.defaultRoot())
+        guard allowProvisioningRecovery, account.loadPreferences().autoProvision, account.loadAccount() != nil else { throw failure }
+        let targets = try await Self.onWorker {
+            let storage = GGSigningStorage(root: materialsRoot)
+            let (application, inspections) = try storage.inspectSigningEntitlements(id: id, deviceUDID: deviceUDID,
+                preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation)
+            return Self.targets(for: application, inspections: inspections, allowIdentityRewrite: !preservingInstalledIdentity)
+        }
+        guard !targets.isEmpty else { throw failure }
+        onProvisioning?()
+        _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
+            minimumExpiry: expiry, forceRefreshProfiles: forceRefresh, revokeCertificateID: revokeCertificateID,
+            materialsRoot: materialsRoot, accountStorage: account,
+            cancellation: cancellation, onMaterialChange: onMaterialChange)
+        try cancellation.check()
+        do {
+            return try await sign()
+        } catch {
+            try cancellation.check()
+            guard !forceRefresh, case .incompatibleMaterials? = error as? GGSigningLocalError else { throw error }
+            // The first request may return an old profile with the right device
+            // and certificate but outdated capabilities. Regenerate it once.
+            onProvisioning?()
+            _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
+                minimumExpiry: expiry, forceRefreshProfiles: true, materialsRoot: materialsRoot, accountStorage: account,
+                cancellation: cancellation, onMaterialChange: onMaterialChange)
+            try cancellation.check()
+            return try await sign()
         }
     }
 }

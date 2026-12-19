@@ -21,6 +21,32 @@ enum GGSigningBundleIdentity {
         }
     }
 
+    /// A saved provisioning profile can recover the generated App ID after
+    /// the original IPA has been removed and imported again. The suffix binds
+    /// it to the original bundle, including profiles issued before a team was selected.
+    static func recoveredRoots(original: String, profiles: [GGSigningProfileMetadata], team: String?, now: Date,
+                               includeExpired: Bool = false) -> [String] {
+        let suffix = "." + self.digest(original)
+        var seen = Set<String>()
+        var result: [String] = []
+        for profile in profiles.sorted(by: {
+            if $0.expirationDate != $1.expirationDate { return $0.expirationDate > $1.expirationDate }
+            return ($0.applicationIdentifier ?? "") < ($1.applicationIdentifier ?? "")
+        }) {
+            guard profile.creationDate <= now, includeExpired || profile.expirationDate > now,
+                  team.map({ profile.teamIdentifiers.contains($0) }) ?? true,
+                  let applicationIdentifier = profile.applicationIdentifier else { continue }
+            for prefix in profile.applicationIdentifierPrefixes {
+                let qualifiedPrefix = prefix + "."
+                guard applicationIdentifier.hasPrefix(qualifiedPrefix) else { continue }
+                let identifier = String(applicationIdentifier.dropFirst(qualifiedPrefix.count))
+                guard self.isGeneratedRoot(identifier), identifier.hasSuffix(suffix), seen.insert(identifier).inserted else { continue }
+                result.append(identifier)
+            }
+        }
+        return result
+    }
+
     static func replacingIdentifiers(in application: GGSigningApplication, rootIdentifier: String) throws -> GGSigningApplication {
         guard self.isGeneratedRoot(rootIdentifier), let root = application.mainBundle else { throw GGSigningError.invalidApplication }
         var identifiers = [root.path: rootIdentifier]

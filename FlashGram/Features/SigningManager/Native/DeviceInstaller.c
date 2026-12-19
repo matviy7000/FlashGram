@@ -6,9 +6,10 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
-enum { GGPairingInvalid = 1, GGConnectionUnavailable, GGUploadFailed, GGInstallFailed, GGCancelled };
+enum { GGPairingInvalid = 1, GGConnectionUnavailable, GGUploadFailed, GGInstallFailed, GGCancelled, GGSignatureRejected };
 typedef int (*GGIsCancelled)(void *);
 
 static int ggFailed(struct IdeviceFfiError *error) {
@@ -157,9 +158,20 @@ int gg_device_install_ipa(const uint8_t *data, size_t length, const char *localP
         goto cleanup;
     }
 
-    result = GGInstallFailed;
+    result = GGConnectionUnavailable;
     if (ggFailed(installation_proxy_connect_rsd(adapter, handshake, &installer))) goto cleanup;
-    if (ggFailed(installation_proxy_install(installer, remotePath, NULL))) goto cleanup;
+    result = GGInstallFailed;
+    struct IdeviceFfiError *installError = installation_proxy_install(installer, remotePath, NULL);
+    if (installError) {
+        const char *message = installError->message;
+        if (message && (strcasestr(message, "provisioning profile") || strcasestr(message, "code signature") ||
+                        strcasestr(message, "applicationverificationfailed") || strcasestr(message, "0xe8008015") ||
+                        strcasestr(message, "0xe8008018"))) {
+            result = GGSignatureRejected;
+        }
+        idevice_error_free(installError);
+        goto cleanup;
+    }
     result = 0;
 
 cleanup:

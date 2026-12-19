@@ -635,6 +635,11 @@ private struct GGSigningApplicationView: View {
                     }
                 }
                 Section(footer: Text(GGStrings.SigningManager.exportNotice)) {
+                    if GGSigningOnDeviceInstaller.isAvailable, !canUseRevision, model.pairingDeviceID != nil {
+                        Button { confirmSigningInstallation = true } label: {
+                            Label(GGStrings.SigningManager.signAndInstall, systemImage: "checkmark.shield")
+                        }.disabled(!model.canChooseFile)
+                    }
                     Button { self.showDeviceForm = true } label: {
                         Label(revision == nil ? GGStrings.SigningManager.localSigningAction : GGStrings.SigningManager.refreshSingleApp,
                               systemImage: revision == nil ? "signature" : "arrow.clockwise")
@@ -642,11 +647,6 @@ private struct GGSigningApplicationView: View {
                     if GGSigningOnDeviceInstaller.isAvailable, (canUseRevision || GGSigningViewModel.canInstall(application)) {
                         Button { confirmInstallation = true } label: {
                             Label(GGStrings.SigningManager.installApp, systemImage: "square.and.arrow.down")
-                        }.disabled(!model.canChooseFile)
-                    }
-                    if GGSigningOnDeviceInstaller.isAvailable, !canUseRevision, model.pairingDeviceID != nil {
-                        Button { confirmSigningInstallation = true } label: {
-                            Label(GGStrings.SigningManager.signAndInstall, systemImage: "checkmark.shield")
                         }.disabled(!model.canChooseFile)
                     }
                     Button { model.exportOriginal(id: id) } label: {

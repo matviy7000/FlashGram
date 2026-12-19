@@ -102,17 +102,19 @@ struct GGSigningAnisetteData: Equatable, Sendable {
 /// one-time headers before each Apple request. Actor-isolated because the
 /// identity file and the WebSocket state are single-use; one operation at a time.
 actor GGSigningAnisette {
-    private let configuration: GGSigningAnisetteConfiguration
+    private var configuration: GGSigningAnisetteConfiguration
     private let storage: GGSigningAccountStorage
     private let session: URLSession
+    private let allowsServerFallback: Bool
     private var clientInfo: String?
     private var userAgent: String?
     private var busy = false
 
     init(configuration: GGSigningAnisetteConfiguration = GGSigningAnisetteConfiguration(),
-         storage: GGSigningAccountStorage) {
+         storage: GGSigningAccountStorage, allowsServerFallback: Bool = false) {
         self.configuration = configuration
         self.storage = storage
+        self.allowsServerFallback = allowsServerFallback
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.requestCachePolicy = .reloadIgnoringLocalCacheData
         sessionConfiguration.urlCache = nil
@@ -134,9 +136,61 @@ actor GGSigningAnisette {
         self.busy = true
         defer { self.busy = false }
 
+        let originalURL = self.configuration.baseURL
+        var succeeded = false
+        defer {
+            if !succeeded && self.configuration.baseURL != originalURL {
+                self.configuration.baseURL = originalURL
+                self.clientInfo = nil
+                self.userAgent = nil
+            }
+        }
+        var servers = [originalURL]
+        if self.allowsServerFallback, self.configuration.clientInfo == nil,
+           GGSigningAnisetteConfiguration.knownServers.contains(where: { $0.url == originalURL }) {
+            let alternatives = GGSigningAnisetteConfiguration.knownServers.filter { $0.name.contains("macOS ADI") }
+            servers.append(contentsOf: alternatives.map(\.url).filter { $0 != originalURL })
+        }
+        var lastError: Error = GGSigningAnisetteError.serverUnreachable
+        for server in servers {
+            let changedServer = self.configuration.baseURL != server
+            if changedServer {
+                self.configuration.baseURL = server
+                self.clientInfo = nil
+                self.userAgent = nil
+            }
+            for attempt in 0..<2 {
+                try cancellation.check()
+                do {
+                    let headers = try await self.headersOnce(cancellation: cancellation, requireMatchingServer: changedServer)
+                    if server != originalURL {
+                        var preferences = self.storage.loadPreferences()
+                        if preferences.anisetteConfiguration.baseURL == originalURL {
+                            preferences.serverURLString = server.absoluteString
+                            try? self.storage.savePreferences(preferences)
+                        }
+                    }
+                    succeeded = true
+                    return headers
+                } catch let error as GGSigningAnisetteError {
+                    try cancellation.check()
+                    switch error {
+                    case .serverUnreachable, .invalidClientInfo, .invalidHeaders, .invalidProvisioningResponse, .headerExpired:
+                        lastError = error
+                        if attempt == 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
+                    default:
+                        throw error
+                    }
+                }
+            }
+        }
+        throw lastError
+    }
+
+    private func headersOnce(cancellation: GGSigningCancellation, requireMatchingServer: Bool) async throws -> GGSigningAnisetteData {
         try cancellation.check()
         let info = try await self.loadClientInfo(cancellation: cancellation)
-        var stored = try self.loadSession()
+        var stored = try self.loadSession(requireMatchingServer: requireMatchingServer)
         if stored == nil {
             stored = try await self.provision(info: info, cancellation: cancellation)
         }
@@ -411,7 +465,7 @@ actor GGSigningAnisette {
 
     // MARK: - Helpers
 
-    private func loadSession() throws -> GGSigningAnisetteSession? {
+    private func loadSession(requireMatchingServer: Bool) throws -> GGSigningAnisetteSession? {
         let data: Data?
         do {
             data = try self.storage.read(.anisette)
@@ -422,7 +476,7 @@ actor GGSigningAnisette {
         guard let session = try? JSONDecoder().decode(GGSigningAnisetteSession.self, from: data),
               let identifierBytes = Data(base64Encoded: session.identifier), identifierBytes.count == 16,
               !session.adiPb.isEmpty,
-              session.serverURL == nil || session.serverURL == self.configuration.baseURL.absoluteString else {
+              session.serverURL == self.configuration.baseURL.absoluteString || (!requireMatchingServer && session.serverURL == nil) else {
             return nil
         }
         return session
