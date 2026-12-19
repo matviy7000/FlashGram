@@ -5740,6 +5740,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             self.flashStormView.frame = CGRect(origin: .zero, size: layout.size)
         }
         self.flashStormView.configure(active: showsFlashStorm, animate: GGFlashStormView.isAnimationsEnabled)
+        // Keep the scrolling panes on the same storm as the profile header.
+        // Their opaque page background and corner masks otherwise create a black seam.
+        self.paneContainerNode.drawsBackground = !showsFlashStorm
+        self.paneContainerNode.updateIslandMaskColor(showsFlashStorm ? .clear : nil, transition: transition)
         
         if self.isSettings {
             let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom

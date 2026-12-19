@@ -404,8 +404,10 @@ final class GGSigningViewModel: ObservableObject {
                         }
                     }
                     let (_, inspections) = try concrete.inspectEntitlements(id: application.id, cancellation: cancellation)
-                    let targets = GGSigningProvisioner.targets(for: application, inspections: inspections, allowIdentityRewrite: false)
                     let installedExpiry = application.mainBundle?.profile?.expirationDate ?? current.expiresAt
+                    let targets = try GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
+                        deviceUDID: device, materialsRoot: concrete.root, laterThan: installedExpiry,
+                        cancellation: cancellation, allowIdentityRewrite: false)
                     return (application, concrete.root, targets, installedExpiry)
                 }
 
@@ -491,8 +493,9 @@ final class GGSigningViewModel: ObservableObject {
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
                     let (application, inspections) = try concrete.inspectSigningEntitlements(id: id,
                         preservingInstalledIdentity: preserveIdentity, cancellation: cancellation)
-                    return (concrete.root, GGSigningProvisioner.targets(for: application, inspections: inspections,
-                                                                       allowIdentityRewrite: !preserveIdentity))
+                    return (concrete.root, try GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
+                        deviceUDID: device, materialsRoot: concrete.root, laterThan: nil,
+                        cancellation: cancellation, allowIdentityRewrite: !preserveIdentity))
                 }
 
                 try await self.maybeProvision(
@@ -621,13 +624,17 @@ final class GGSigningViewModel: ObservableObject {
                     var seenBundleIDs = Set<String>()
                     var latestExpiry: Date?
                     for request in resolvedRequests {
-                        if let exp = request.expiry {
-                            latestExpiry = latestExpiry.map { max($0, exp) } ?? exp
-                        }
+                        try cancellation.check()
                         if let (application, inspections) = try? concrete.inspectSigningEntitlements(id: request.id,
                             preservingInstalledIdentity: request.preserveInstalledIdentity, cancellation: cancellation) {
-                            for target in GGSigningProvisioner.targets(for: application, inspections: inspections,
-                                                                      allowIdentityRewrite: !request.preserveInstalledIdentity) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
+                            let targets = (try? GGSigningProvisioner.targetsRequiringProvisioning(for: application, inspections: inspections,
+                                deviceUDID: device, materialsRoot: concrete.root, laterThan: request.expiry,
+                                cancellation: cancellation, allowIdentityRewrite: !request.preserveInstalledIdentity)) ?? []
+                            try cancellation.check()
+                            if !targets.isEmpty, let exp = request.expiry {
+                                latestExpiry = latestExpiry.map { max($0, exp) } ?? exp
+                            }
+                            for target in targets where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                                 mergedTargets.append(target)
                             }
                         }
@@ -635,16 +642,26 @@ final class GGSigningViewModel: ObservableObject {
                     return (concrete.root, resolvedRequests, importedCurrent, mergedTargets, latestExpiry)
                 }
 
-                try await self.maybeProvision(
-                    targets: prep.targets,
-                    deviceUDID: device,
-                    deviceName: deviceName,
-                    isIPad: isIPad,
-                    minimumExpiry: prep.minimumExpiry,
-                    revokeCertificateID: revokeCertificateID,
-                    materialsRoot: prep.root,
-                    cancellation: cancellation
-                )
+                let provisioningFailure: GGSigningProvisioningError?
+                do {
+                    try await self.maybeProvision(
+                        targets: prep.targets,
+                        deviceUDID: device,
+                        deviceName: deviceName,
+                        isIPad: isIPad,
+                        minimumExpiry: prep.minimumExpiry,
+                        revokeCertificateID: revokeCertificateID,
+                        materialsRoot: prep.root,
+                        cancellation: cancellation
+                    )
+                    provisioningFailure = nil
+                } catch let error as GGSigningProvisioningError {
+                    guard batch, case .anisette = error else { throw error }
+                    try cancellation.check()
+                    // An unavailable server must not prevent other apps in
+                    // the batch from using their own valid local materials.
+                    provisioningFailure = error
+                }
 
                 self.operation = .signing
                 let baseProgress = max(self.progress, 0.25)
@@ -675,7 +692,14 @@ final class GGSigningViewModel: ObservableObject {
                         } catch {
                             guard (try? cancellation.check()) != nil else { break }
                             failures += 1
-                            if firstError == nil { firstError = error }
+                            if firstError == nil {
+                                switch error as? GGSigningLocalError {
+                                case .missingMaterials?, .incompatibleMaterials?, .renewalMaterialsRequired?:
+                                    firstError = (provisioningFailure as Error?) ?? error
+                                default:
+                                    firstError = error
+                                }
+                            }
                         }
                     }
                     if installCurrent, let importedCurrent, completed[importedCurrent.id] != nil,

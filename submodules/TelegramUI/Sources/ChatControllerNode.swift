@@ -120,7 +120,9 @@ private final class FlashChatKeyboardBackdrop {
 
     func updateLayout(size: CGSize, panelTop: CGFloat, keyboardTop: CGFloat, transition: ContainedViewLayoutTransition) {
         self.layer.frame = CGRect(origin: .zero, size: size)
-        let fadeTop = max(0.0, min(panelTop, keyboardTop) - 54.0)
+        // The gradient belongs behind the composer and keyboard. Starting it
+        // above the composer dims the last visible message and its text.
+        let fadeTop = max(0.0, min(panelTop, keyboardTop))
         transition.updateFrame(layer: self.gradient, frame: CGRect(x: 0.0, y: fadeTop, width: size.width, height: keyboardTop - fadeTop), beginWithCurrentState: true)
         // Continue the keyboard color behind its translucent surface and overlap the two layers at the seam.
         let fillTop = max(fadeTop, keyboardTop - 1.0)

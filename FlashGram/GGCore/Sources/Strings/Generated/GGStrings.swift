@@ -11481,6 +11481,41 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.anisetteError")
         }
 
+        /// Reset Anisette identity
+        public static var anisetteResetIdentity: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteResetIdentity")
+        }
+
+        /// Save server
+        public static var anisetteSaveServer: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteSaveServer")
+        }
+
+        /// The server responds to the connectivity check.
+        public static var anisetteServerAvailable: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteServerAvailable")
+        }
+
+        /// Anisette server
+        public static var anisetteServerTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteServerTitle")
+        }
+
+        /// Server URL
+        public static var anisetteServerURL: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteServerURL")
+        }
+
+        /// The selected server did not return valid client information. Try another server.
+        public static var anisetteServerUnavailable: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteServerUnavailable")
+        }
+
+        /// Check connection
+        public static var anisetteTestServer: Swift.String {
+            return GGLocalization.shared.string("signingManager.anisetteTestServer")
+        }
+
         /// Weekly Free Team quota reached ({used}/{limit} App IDs in 7 days). Wait for expiration reset or enable Strip App Extensions.
         public static func appIDQuotaExceededError(used: Swift.String, limit: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("signingManager.appIDQuotaExceededError", [("used", used), ("limit", limit)])

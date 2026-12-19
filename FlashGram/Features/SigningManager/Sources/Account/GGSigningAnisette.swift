@@ -22,6 +22,9 @@ struct GGSigningAnisetteConfiguration: Equatable, Sendable {
         ("SideStore (macOS ADI)", URL(string: "https://new.ani.sidestore.io")!),
         ("SideStore", URL(string: "https://ani.sidestore.io")!),
         ("SideStore (.app)", URL(string: "https://ani.sidestore.app")!),
+        ("SideStore (.zip)", URL(string: "https://ani.sidestore.zip")!),
+        ("SideStore (.xyz)", URL(string: "https://ani.846969.xyz")!),
+        ("jkcoxson (macOS ADI)", URL(string: "https://mac-ani.jkcoxson.com")!),
         ("lillq", URL(string: "https://anisette.lillq.me")!)
     ]
 
@@ -49,6 +52,7 @@ struct GGSigningAnisetteConfiguration: Equatable, Sendable {
 struct GGSigningAnisetteSession: Codable, Equatable, Sendable {
     let identifier: String
     let adiPb: String
+    var serverURL: String? = nil
 }
 
 /// One set of headers, valid for a single Grand Slam or portal request.
@@ -161,6 +165,12 @@ actor GGSigningAnisette {
         }
     }
 
+    /// Checks the public metadata endpoint without provisioning a device or
+    /// sending the stored identity, Apple account or password.
+    func checkServer(cancellation: GGSigningCancellation) async throws {
+        _ = try await self.loadClientInfo(cancellation: cancellation)
+    }
+
     // MARK: - Client info
 
     private func loadClientInfo(cancellation: GGSigningCancellation) async throws -> (clientInfo: String, userAgent: String) {
@@ -175,13 +185,18 @@ actor GGSigningAnisette {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data
         do {
-            data = try await self.session.data(for: request).0
+            let (received, response) = try await self.session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw GGSigningAnisetteError.serverUnreachable }
+            data = received
+        } catch let error as GGSigningAnisetteError {
+            throw error
         } catch {
             throw GGSigningAnisetteError.serverUnreachable
         }
+        try cancellation.check()
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let serverClientInfo = json["client_info"] as? String,
-              let serverUserAgent = json["user_agent"] as? String else {
+              let serverClientInfo = json["client_info"] as? String, !serverClientInfo.isEmpty,
+              let serverUserAgent = json["user_agent"] as? String, !serverUserAgent.isEmpty else {
             throw GGSigningAnisetteError.invalidClientInfo
         }
         let clientInfo = self.configuration.clientInfo ?? serverClientInfo
@@ -258,7 +273,7 @@ actor GGSigningAnisette {
                 guard let adiPb = json["adi_pb"] as? String, !adiPb.isEmpty else {
                     throw GGSigningAnisetteError.invalidProvisioningResponse
                 }
-                let session = GGSigningAnisetteSession(identifier: identifier, adiPb: adiPb)
+                let session = GGSigningAnisetteSession(identifier: identifier, adiPb: adiPb, serverURL: self.configuration.baseURL.absoluteString)
                 do {
                     try self.storage.write(JSONEncoder().encode(session), to: .anisette)
                 } catch {
@@ -406,7 +421,8 @@ actor GGSigningAnisette {
         guard let data else { return nil }
         guard let session = try? JSONDecoder().decode(GGSigningAnisetteSession.self, from: data),
               let identifierBytes = Data(base64Encoded: session.identifier), identifierBytes.count == 16,
-              !session.adiPb.isEmpty else {
+              !session.adiPb.isEmpty,
+              session.serverURL == nil || session.serverURL == self.configuration.baseURL.absoluteString else {
             return nil
         }
         return session

@@ -138,7 +138,11 @@ enum GGSigningProfileAssignmentPreflight {
     }
 
     private static func inspectSlices(_ slices: [GGSigningMachOSlice], path: String, requiresProfile: Bool) throws {
-        guard slices.count <= 16, Set(slices.map { $0.cpuType }).count == slices.count else {
+        // The persisted inventory contains CPU types, not CPU subtypes. ARM64
+        // and ARM64e share a type and are legitimate slices of the same dylib.
+        // Mandatory Mach-O reinspection and the writer verify uniqueness of
+        // the complete (type, subtype) pair on the original bytes.
+        guard !slices.isEmpty, slices.count <= 16 else {
             throw GGSigningAssignmentError.invalidInventory
         }
         for slice in slices {

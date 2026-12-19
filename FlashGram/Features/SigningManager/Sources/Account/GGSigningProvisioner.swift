@@ -40,6 +40,16 @@ struct GGSigningProvisioningOutcome: Equatable, Sendable {
 /// `.mobileprovision` files directly into `GGSigningKeychain` and
 /// `GGSigningProfileStore` so `GGSigningLocalPlan` can sign immediately.
 enum GGSigningProvisioner {
+    static func targetsRequiringProvisioning(for application: GGSigningApplication,
+                                             inspections: [Data: [GGSigningMachOEntitlementInspection]],
+                                             deviceUDID: String, materialsRoot: URL, laterThan expiry: Date?,
+                                             cancellation: GGSigningCancellation, allowIdentityRewrite: Bool) throws -> [GGSigningProvisioningBundleTarget] {
+        guard try GGSigningLocalPlan.needsProvisioning(application: application, inspections: inspections, deviceUDID: deviceUDID,
+                                                       materialsRoot: materialsRoot, laterThan: expiry, cancellation: cancellation,
+                                                       allowIdentityRewrite: allowIdentityRewrite) else { return [] }
+        return self.targets(for: application, inspections: inspections, allowIdentityRewrite: allowIdentityRewrite)
+    }
+
     static func targets(for application: GGSigningApplication,
                         inspections: [Data: [GGSigningMachOEntitlementInspection]],
                         allowIdentityRewrite: Bool = false) -> [GGSigningProvisioningBundleTarget] {

@@ -392,13 +392,22 @@ final class GGSigningProfilePreflightTests: XCTestCase {
     }
 
     func testInventoryRejectsMissingDuplicateAndInconsistentSlices() {
-        let invalid = [[], [PreflightFixture.slice(), PreflightFixture.slice()], Array(repeating: PreflightFixture.slice(), count: 17),
+        let invalid = [[], Array(repeating: PreflightFixture.slice(), count: 17),
                        [PreflightFixture.slice(keys: ["same", "same"])],
                        [PreflightFixture.slice(keys: ["get-task-allow"], signed: false)], [PreflightFixture.slice(der: true, signed: false)],
                        [PreflightFixture.slice(keys: [""])], [PreflightFixture.slice(keys: (0..<513).map { "key\($0)" })]]
         for slices in invalid {
             self.assertAssignmentError(.invalidInventory, application: PreflightFixture.application(bundles: [PreflightFixture.bundle(slices: slices)]), selections: [])
         }
+    }
+
+    func testARM64AndARM64eInventoryRequiresOriginalArchitectureReinspection() throws {
+        let dylib = GGSigningBinaryMetadata(path: PreflightFixture.root + "/Frameworks/libswiftCompatibilitySpan.dylib",
+                                            slices: [PreflightFixture.slice(), PreflightFixture.slice()])
+        let result = try self.assign(PreflightFixture.application(libraries: [dylib]), [PreflightFixture.selection()])
+        XCTAssertTrue(result.isMetadataCompatible)
+        XCTAssertTrue(result.requiresOriginalReinspection)
+        XCTAssertTrue(result.requiresCryptographicVerification)
     }
 
     func testInventoryRejectsOutsideTargetsAliasesInvalidKindsAndFileContainers() {

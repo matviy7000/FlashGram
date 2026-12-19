@@ -44,7 +44,8 @@ struct GGSigningAccountPreferences: Codable, Equatable, Sendable {
         if let candidate = URL(string: trimmedURL),
            let scheme = candidate.scheme?.lowercased(),
            (scheme == "https" || scheme == "http"),
-           candidate.host != nil {
+           candidate.host != nil, candidate.user == nil, candidate.password == nil,
+           candidate.query == nil, candidate.fragment == nil {
             url = candidate
         } else {
             url = GGSigningAnisetteConfiguration.defaultServer

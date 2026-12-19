@@ -307,6 +307,7 @@ public final class PeerInfoMembersPaneNode: ASDisplayNode, PeerInfoPaneNode, Pee
     /// The theme the rows were last given, so a change of it under an animated transition reaches them as one.
     private var appliedRowsTheme: PresentationTheme?
     private let listMaskView: UIImageView
+    private let stormRowMask = CAShapeLayer()
     private let listNode: ListView
     private var currentEntries: [PeerMembersListEntry] = []
     private var enclosingPeer: EnginePeer?
@@ -603,6 +604,15 @@ public final class PeerInfoMembersPaneNode: ASDisplayNode, PeerInfoPaneNode, Pee
         transition.updateFrame(view: self.listBackgroundView, frame: listBackgroundFrame)
         transition.updateFrame(view: self.listMaskView, frame: listMaskFrame)
         transition.updateFrame(view: self.islandView, frame: listBackgroundFrame)
+        // A transparent page cannot hide the corners with an opaque tint.
+        // Clip the rows to the same rounded island while the storm is visible.
+        if !self.animatesThemeChanges, self.islandMaskColor == .clear {
+            transition.updateFrame(layer: self.stormRowMask, frame: self.listNode.bounds, beginWithCurrentState: true)
+            transition.updatePath(layer: self.stormRowMask, path: UIBezierPath(roundedRect: listBackgroundFrame, cornerRadius: 26.0).cgPath)
+            self.listNode.layer.mask = self.stormRowMask
+        } else if self.listNode.layer.mask === self.stormRowMask {
+            self.listNode.layer.mask = nil
+        }
     }
     
     public func findLoadedMessage(id: EngineMessage.Id) -> EngineMessage? {

@@ -416,6 +416,43 @@ final class GGSigningMaterialsTests: XCTestCase {
         XCTAssertFalse(review.metadata.cmsVerified)
     }
 
+    func testProvisioningIsNeededOnlyWhenLocalMaterialsCannotMeetTheRequest() throws {
+        let identity = try self.identity()
+        let certificates = GGSigningKeychain(service: "public-local-plan-test", client: SigningMemoryKeychain())
+        try certificates.insert(identity)
+        let store = try self.profileStore()
+        let expiry = Date().addingTimeInterval(24 * 3_600)
+        let device = "00000001-abcdef0123456789"
+        let team = "TESTTEAM01"
+        let grants: [String: Any] = ["application-identifier": team + ".synthetic.test", "com.apple.developer.team-identifier": team,
+                                     "get-task-allow": true]
+        let profile = try SigningMaterialProfileFixture.data(certificates: identity.chain, changes: [
+            "TeamIdentifier": [team], "ApplicationIdentifierPrefix": [team], "Entitlements": grants,
+            "ProvisionedDevices": [device], "Platform": ["iOS", "xrOS"], "ExpirationDate": expiry
+        ])
+        let path = "Payload/Test.app"
+        let slice = GGSigningMachOSlice(cpuType: 0x0100000c, encrypted: false, hasCodeSignature: true,
+                                         entitlementKeys: grants.keys.sorted(), hasDEREntitlements: true)
+        let bundle = GGSigningBundleMetadata(path: path, kind: .application, name: "Synthetic", bundleIdentifier: "synthetic.test",
+                                             version: "1", build: "1", executable: "Test", slices: [slice], profile: nil, hasResourceSeal: true, iconPaths: [])
+        let application = GGSigningApplication(id: UUID(), importedAt: Date(), originalFilename: "Test.ipa", archiveBytes: 1,
+                                               expandedBytes: 1, archiveSHA256: String(repeating: "a", count: 64), rootBundlePath: path,
+                                               bundles: [bundle], dynamicLibraries: [], signature: .unknown, installation: .unknown, lastSignedAt: nil)
+        let inspections = [Data((path + "/Test").utf8): [GGSigningMachOEntitlementInspection(inventory: slice, hasXMLEntitlements: true,
+                                                                                               entitlements: try GGSigningEntitlements(propertyList: grants))]]
+        func needs(_ udid: String = device, laterThan date: Date? = nil) throws -> Bool {
+            return try GGSigningLocalPlan.needsProvisioning(application: application, inspections: inspections, deviceUDID: udid,
+                materialsRoot: self.scratch.appendingPathComponent("store"), laterThan: date, cancellation: GGSigningCancellation(), allowIdentityRewrite: false, certificates: certificates)
+        }
+        XCTAssertTrue(try needs())
+        let review = try store.review(profile, certificates: [identity.info])
+        try store.insert(profile, reviewed: review, certificates: [identity.info])
+        XCTAssertFalse(try needs())
+        XCTAssertFalse(try needs(laterThan: Date()))
+        XCTAssertTrue(try needs(laterThan: expiry))
+        XCTAssertTrue(try needs("00000002-abcdef0123456789"))
+    }
+
     func testProfileCommitRechecksBytesReviewAndCurrentCertificateMembership() throws {
         let identity = try self.identity()
         let store = try self.profileStore()

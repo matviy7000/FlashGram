@@ -8,6 +8,8 @@ final class GGSigningAccountViewModel: ObservableObject {
         storage: Result { GGSigningAccountStorage(root: try GGSigningAccountStorage.defaultRoot()) }
     )
 
+    @Published private(set) var anisetteCheckMessage: String?
+
     @Published private(set) var account: GGSigningAppleAccount?
     @Published private(set) var developer: GGSigningAppleDeveloper?
     @Published private(set) var teams: [GGSigningAppleTeam] = []
@@ -238,6 +240,7 @@ final class GGSigningAccountViewModel: ObservableObject {
     }
 
     func updateAnisetteServerURL(_ rawURL: String) {
+        guard !self.isBusy, self.twoFactorChallenge == nil else { return }
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolved: String
         if trimmed.isEmpty {
@@ -245,15 +248,56 @@ final class GGSigningAccountViewModel: ObservableObject {
         } else if let url = URL(string: trimmed),
                   let scheme = url.scheme?.lowercased(),
                   (scheme == "https" || scheme == "http"),
-                  url.host != nil {
+                  url.host != nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil {
             resolved = url.absoluteString
         } else {
             self.errorMessage = GGStrings.SigningManager.anisetteError
             return
         }
-        self.preferences.serverURLString = resolved
-        if let store = try? self.storageResult.get() {
-            try? store.savePreferences(self.preferences)
+        guard let store = try? self.storageResult.get() else {
+            self.errorMessage = GGStrings.SigningManager.storageError
+            return
+        }
+        guard resolved != self.preferences.serverURLString else { return }
+        do {
+            var updated = self.preferences
+            updated.serverURLString = resolved
+            updated.clientInfoOverride = nil
+            // The old ADI identity belongs to the previous Anisette server.
+            try store.remove(.anisette)
+            try store.savePreferences(updated)
+            self.preferences = updated
+            self.anisetteCheckMessage = nil
+        } catch {
+            self.errorMessage = GGStrings.SigningManager.storageError
+        }
+    }
+
+    func checkAnisetteServer() {
+        guard !self.isBusy, self.twoFactorChallenge == nil, let store = try? self.storageResult.get() else { return }
+        let cancellation = GGSigningCancellation()
+        let configuration = self.preferences.anisetteConfiguration
+        self.cancellation = cancellation
+        self.isBusy = true
+        self.anisetteCheckMessage = nil
+        self.errorMessage = nil
+        self.activeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.cancellation === cancellation {
+                    self.isBusy = false
+                    self.cancellation = nil
+                    self.activeTask = nil
+                }
+            }
+            do {
+                try await GGSigningAnisette(configuration: configuration, storage: store).checkServer(cancellation: cancellation)
+                try cancellation.check()
+                self.anisetteCheckMessage = GGStrings.SigningManager.anisetteServerAvailable
+            } catch {
+                guard (try? cancellation.check()) != nil else { return }
+                self.anisetteCheckMessage = GGStrings.SigningManager.anisetteServerUnavailable
+            }
         }
     }
 

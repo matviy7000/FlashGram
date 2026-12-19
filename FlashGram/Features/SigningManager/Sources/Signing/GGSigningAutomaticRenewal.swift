@@ -167,16 +167,17 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                        revision.expiresAt > max(expiry, Date()) {
                         continue
                     }
-                    if let latest = latestCurrentExpiry {
-                        latestCurrentExpiry = max(latest, expiry)
-                    } else {
-                        latestCurrentExpiry = expiry
-                    }
                     let rewrite = app.id != currentID
                     if let (signingApp, inspections) = try? storage.inspectSigningEntitlements(id: app.id,
                         preservingInstalledIdentity: !rewrite, cancellation: cancellation) {
-                        for target in GGSigningProvisioner.targets(for: signingApp, inspections: inspections,
-                                                                  allowIdentityRewrite: rewrite) where seenBundleIDs.insert(target.bundleIdentifier).inserted {
+                        let targets = (try? GGSigningProvisioner.targetsRequiringProvisioning(for: signingApp, inspections: inspections,
+                            deviceUDID: device, materialsRoot: root, laterThan: expiry,
+                            cancellation: cancellation, allowIdentityRewrite: rewrite)) ?? []
+                        try cancellation.check()
+                        if !targets.isEmpty {
+                            latestCurrentExpiry = max(latestCurrentExpiry ?? expiry, expiry)
+                        }
+                        for target in targets where seenBundleIDs.insert(target.bundleIdentifier).inserted {
                             mergedTargets.append(target)
                         }
                     }

@@ -9,6 +9,7 @@ struct GGSigningAccountView: View {
     @State private var password = ""
     @State private var twoFactorCode = ""
     @State private var confirmSignOut = false
+    @State private var serverAddress = ""
 
     var body: some View {
         List {
@@ -20,12 +21,16 @@ struct GGSigningAccountView: View {
             } else {
                 self.signInSection
             }
+            if accountModel.twoFactorChallenge == nil {
+                self.anisetteSection
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(GGStrings.SigningManager.appleAccountTitle)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             accountModel.load()
+            serverAddress = accountModel.preferences.serverURLString
         }
         .confirmationDialog(GGStrings.SigningManager.appleSignOutConfirm, isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button(GGStrings.SigningManager.appleSignOut, role: .destructive) {
@@ -41,6 +46,47 @@ struct GGSigningAccountView: View {
             Button(GGStrings.SigningManager.ok, role: .cancel) { accountModel.errorMessage = nil }
         } message: {
             Text(accountModel.errorMessage ?? "")
+        }
+    }
+
+    private var anisetteSection: some View {
+        Section(header: Text(GGStrings.SigningManager.anisetteServerTitle)) {
+            Menu {
+                ForEach(GGSigningAnisetteConfiguration.knownServers.indices, id: \.self) { index in
+                    let server = GGSigningAnisetteConfiguration.knownServers[index]
+                    Button {
+                        accountModel.updateAnisetteServerURL(server.url.absoluteString)
+                        serverAddress = accountModel.preferences.serverURLString
+                    } label: {
+                        Label(server.name, systemImage: accountModel.preferences.anisetteConfiguration.baseURL == server.url ? "checkmark" : "network")
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(GGStrings.SigningManager.anisetteServerTitle)
+                    Spacer()
+                    Text(accountModel.preferences.anisetteConfiguration.baseURL.host ?? "").foregroundColor(.secondary)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }
+            }
+            .disabled(accountModel.isBusy)
+            TextField(GGStrings.SigningManager.anisetteServerURL, text: $serverAddress)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(accountModel.isBusy)
+            Button(GGStrings.SigningManager.anisetteSaveServer) {
+                accountModel.updateAnisetteServerURL(serverAddress)
+                serverAddress = accountModel.preferences.serverURLString
+            }
+            .disabled(accountModel.isBusy || serverAddress == accountModel.preferences.serverURLString)
+            Button(GGStrings.SigningManager.anisetteTestServer) { accountModel.checkAnisetteServer() }
+                .disabled(accountModel.isBusy)
+            if let message = accountModel.anisetteCheckMessage {
+                Text(message).font(.footnote).foregroundColor(.secondary)
+            }
+            Button(GGStrings.SigningManager.anisetteResetIdentity) { accountModel.resetAnisetteIdentity() }
+                .disabled(accountModel.isBusy)
         }
     }
 
