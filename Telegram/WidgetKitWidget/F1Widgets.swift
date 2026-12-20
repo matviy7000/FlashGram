@@ -41,19 +41,19 @@ enum F1WidgetSection: String {
 @available(iOS 15.0, *)
 struct F1PrimaryWidgetBundle: WidgetBundle {
     var body: some Widget {
-        F1InfoWidget(section: .next)
-        F1InfoWidget(section: .weekend)
-        F1InfoWidget(section: .timing)
-        F1InfoWidget(section: .standings)
+        F1NextWidget()
+        F1WeekendWidget()
+        F1TimingWidget()
+        F1StandingsWidget()
     }
 }
 
 @available(iOS 15.0, *)
 struct F1SecondaryWidgetBundle: WidgetBundle {
     var body: some Widget {
-        F1InfoWidget(section: .favorites)
-        F1InfoWidget(section: .news)
-        F1InfoWidget(section: .quiz)
+        F1FavoritesWidget()
+        F1NewsWidget()
+        F1QuizWidget()
     }
 }
 
@@ -82,7 +82,7 @@ struct F1WidgetProvider: TimelineProvider {
 }
 
 @available(iOS 15.0, *)
-struct F1InfoWidget: Widget {
+private struct F1InfoConfiguration {
     let section: F1WidgetSection
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "FlashGram.Formula1." + section.rawValue, provider: F1WidgetProvider()) { entry in
@@ -99,6 +99,41 @@ struct F1InfoWidget: Widget {
         }
         return [.systemSmall,.systemMedium,.systemLarge]
     }
+}
+
+@available(iOS 15.0, *)
+struct F1NextWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .next).body }
+}
+
+@available(iOS 15.0, *)
+struct F1WeekendWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .weekend).body }
+}
+
+@available(iOS 15.0, *)
+struct F1TimingWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .timing).body }
+}
+
+@available(iOS 15.0, *)
+struct F1StandingsWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .standings).body }
+}
+
+@available(iOS 15.0, *)
+struct F1FavoritesWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .favorites).body }
+}
+
+@available(iOS 15.0, *)
+struct F1NewsWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .news).body }
+}
+
+@available(iOS 15.0, *)
+struct F1QuizWidget: Widget {
+    var body: some WidgetConfiguration { F1InfoConfiguration(section: .quiz).body }
 }
 
 @available(iOS 15.0, *)
