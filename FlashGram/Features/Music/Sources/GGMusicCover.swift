@@ -165,7 +165,7 @@ enum GGMusicArtwork {
                     return
                 }
                 defer { resourceLease.release() }
-                let asset = AVURLAsset(url: audio, options: [AVAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)])
+                let asset = AVURLAsset(url: audio, options: [AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)])
                 let metadata = (try? await asset.load(.commonMetadata)) ?? []
                 let artwork = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
                 let data = try? await artwork?.load(.dataValue)
