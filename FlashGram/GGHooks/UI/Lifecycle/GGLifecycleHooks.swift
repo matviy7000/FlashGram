@@ -13,6 +13,8 @@ public enum GGLifecycleHooks {
     public static let applicationDidBecomeActive = GGHookPoint<() -> Void>("lifecycle.didBecomeActive")
     public static let applicationWillResignActive = GGHookPoint<() -> Void>("lifecycle.willResignActive")
     public static let applicationDidEnterBackground = GGHookPoint<() -> Void>("lifecycle.didEnterBackground")
+    /// App notification token; feature observers must require explicit opt-in before sending it.
+    public static let remoteNotificationToken = GGHookPoint<(Data) -> Void>("lifecycle.remoteNotificationToken")
 
     /// Observer: an account's root controllers (tab bar) were built — the place to start a
     /// feature's per-account UI machinery. Main thread.

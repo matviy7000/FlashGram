@@ -1,0 +1,46 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
+
+# Foundation-only domain and shared widget contract. Safe for host tests and extensions.
+swift_library(
+    name = "GGFormula1Core",
+    module_name = "GGFormula1Core",
+    srcs = glob(["Sources/Core/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
+    name = "GGFormula1",
+    module_name = "GGFormula1",
+    srcs = glob(["Sources/Data/*.swift", "Sources/UI/*.swift", "Sources/System/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    deps = [
+        ":GGFormula1Core",
+        "//FlashGram/GGCore:GGCore",
+        "//FlashGram/GGHooks:GGHooks",
+        "//submodules/AccountContext:AccountContext",
+        "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/Display:Display",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramPresentationData:TelegramPresentationData",
+        "//submodules/TelegramCore:TelegramCore",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+swift_test(
+    name = "GGFormula1CoreTests",
+    srcs = glob(["Sources/Core/*.swift", "Tests/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
+    name = "GGFormula1Intents",
+    module_name = "GGFormula1Intents",
+    srcs = glob(["Sources/Intents/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    linkopts = ["-Wl,-framework,AppIntents"],
+    deps = [":GGFormula1Core"],
+    visibility = ["//visibility:public"],
+)

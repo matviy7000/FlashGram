@@ -658,6 +658,8 @@ def build(bazel, arguments):
             installer_dir = os.path.join('FlashGram', 'Features', 'SigningManager', 'Native')
             call_executable(['bash', os.path.join(installer_dir, 'build-installer.sh')])
         bazel_command_line.common_build_args += ['--//Telegram:sideload', '--define=apple.compress_ipa=true']
+        if arguments.sideloadWidgets:
+            bazel_command_line.common_build_args += ['--//Telegram:sideloadWidgets']
     elif arguments.embedWatchApp:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):
             if arguments.watchApiId is None or arguments.watchApiHash is None:
@@ -1165,6 +1167,11 @@ if __name__ == '__main__':
         '--sideload',
         action='store_true',
         help='Package only the iOS app with basic entitlements for external re-signing.'
+    )
+    buildParser.add_argument(
+        '--sideloadWidgets',
+        action='store_true',
+        help='Include the WidgetKit extension and shared App Group in a sideload package.'
     )
     buildParser.add_argument(
         '--compileOnly',

@@ -89,6 +89,16 @@ config_setting(
     flag_values = {":sideload": "True"},
 )
 
+# Optional package for accounts able to provision a shared App Group and widget.
+bool_flag(
+    name = "sideloadWidgets",
+    build_setting_default = False,
+)
+config_setting(
+    name = "sideloadWidgetsSetting",
+    flag_values = {":sideload": "True", ":sideloadWidgets": "True"},
+)
+
 bool_flag(
     name = "disableProvisioningProfiles",
     build_setting_default = False,
@@ -692,6 +702,31 @@ plist_fragment(
     name = "FlashGramSideloadEntitlements",
     extension = "entitlements",
     template = application_id_fragment,
+)
+
+plist_fragment(
+    name = "FlashGramSideloadWithWidgetsEntitlements",
+    extension = "entitlements",
+    template = application_id_fragment + app_groups_fragment,
+)
+plist_fragment(
+    name = "Formula1WidgetEntitlements",
+    extension = "entitlements",
+    template = app_groups_fragment,
+)
+plist_fragment(
+    name = "Formula1InfoPlist",
+    extension = "plist",
+    template = """
+    <key>NSCalendarsUsageDescription</key>
+    <string>FlashGram adds the racing sessions you select to your calendar.</string>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>FlashGram adds the racing sessions you select to your calendar.</string>
+    <key>NSAlarmKitUsageDescription</key>
+    <string>FlashGram schedules the alarms you choose for racing sessions.</string>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
+    """,
 )
 
 plist_fragment(
@@ -1462,6 +1497,7 @@ swift_library(
         ":WidgetAssets",
     ],
     deps = [
+        "//FlashGram/Features/Formula1:GGFormula1Core",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/WidgetItems:WidgetItems_iOS14",
         "//submodules/WidgetItemsUtils:WidgetItemsUtils",
@@ -1536,6 +1572,10 @@ ios_extension(
         "iphone",
         "ipad",
     ],
+    entitlements = select({
+        ":sideloadWidgetsSetting": ":Formula1WidgetEntitlements.entitlements",
+        "//conditions:default": None,
+    }),
     infoplists = [
         ":WidgetInfoPlist",
         ":VersionInfoPlist",
@@ -2198,11 +2238,13 @@ ios_application(
         "//conditions:default": ":Telegram_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = select({
+        ":sideloadWidgetsSetting": ":FlashGramSideloadWithWidgetsEntitlements.entitlements",
         ":sideloadSetting": ":FlashGramSideloadEntitlements.entitlements",
         "//conditions:default": ":TelegramEntitlements.entitlements",
     }),
     infoplists = [
         ":TelegramInfoPlist",
+        ":Formula1InfoPlist",
         ":BuildNumberInfoPlist",
         ":VersionInfoPlist",
         ":RequiredDeviceCapabilitiesPlist",
@@ -2211,6 +2253,7 @@ ios_application(
         ":sideloadSetting": [":FlashGramSideloadInfo"],
         "//conditions:default": [],
     }),
+    app_intents = ["//FlashGram/Features/Formula1:GGFormula1Intents"],
     app_icons = [":FlashGramPrimaryAppIcon"],
     alternate_icons = [
         ":FlashGram",
@@ -2260,6 +2303,7 @@ ios_application(
         ":AppStringResources",
     ],
     extensions = select({
+        ":sideloadWidgetsSetting": [":WidgetExtension"],
         ":sideloadSetting": [],
         ":disableExtensionsSetting": [],
         "//conditions:default": [
@@ -2284,6 +2328,7 @@ ios_application(
     deps = [
         ":Main",
         ":Lib",
+        "//FlashGram/Features/Formula1:GGFormula1Intents",
     ],
     visibility = ["//visibility:public"],
 )

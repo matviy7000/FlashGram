@@ -8,6 +8,7 @@ import WidgetItems
 import AppLockState
 import SwiftUI
 import WidgetKit
+import GGFormula1Core
 import Intents
 
 import OpenSSLEncryptionProvider
@@ -935,7 +936,7 @@ struct Static_AvatarsWidget: Widget {
 @main
 struct AllWidgetsEntryPoint {
     static func main() {
-        if #available(iOS 14.0, *) {
+        if #available(iOS 15.0, *) {
             AllWidgets.main()
         } else {
             preconditionFailure()
@@ -943,11 +944,16 @@ struct AllWidgetsEntryPoint {
     }
 }
 
-@available(iOSApplicationExtension 14.0, iOS 14.0, *)
+@available(iOSApplicationExtension 15.0, iOS 15.0, *)
 struct AllWidgets: WidgetBundle {
    var body: some Widget {
         Static_Widget()
         Static_AvatarsWidget()
+        F1PrimaryWidgetBundle().body
+        F1SecondaryWidgetBundle().body
+        if #available(iOS 16.2, *) {
+            F1LiveActivityWidget()
+        }
    }
 }
 

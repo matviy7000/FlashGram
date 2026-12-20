@@ -1,5 +1,6 @@
 import Foundation
 import GGSettingsUI
+import GGFormula1
 import GGFeaturesShared
 import GGGhostMode
 import GGAntiDelete
@@ -26,6 +27,7 @@ public enum GGFeatures {
         assert(Thread.isMainThread)
         // The menu skeleton first: features add rows to its sections.
         GGSettingsUI.register()
+        GGFormula1Module.register()
         GGFeaturesShared.registerForApp()
         GGGhostModeModule.register()
         GGAntiDeleteModule.register()

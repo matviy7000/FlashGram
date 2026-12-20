@@ -99,6 +99,40 @@ class FlashGramCloudBuildTests(unittest.TestCase):
                 cloud.package_ipa(ipa, output, credentials, '3741')
             self.assertEqual(output.read_bytes(), previous)
 
+    @unittest.skipUnless(shutil.which('zip'), 'requires the ZIP updater')
+    def test_optional_widget_package_updates_both_bundle_versions(self):
+        credentials = {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': 'a' * 32}
+        with tempfile.TemporaryDirectory() as work:
+            ipa = Path(work) / 'Telegram.ipa'
+            output = Path(work) / 'FlashGram.ipa'
+            widget_plist = cloud.APP_ROOT + 'PlugIns/Widget.appex/Info.plist'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                archive.writestr(cloud.APP_INFO_PLIST, plistlib.dumps({
+                    'CFBundleIdentifier': cloud.FIXTURE_BUNDLE_ID,
+                    'CFBundleExecutable': 'Telegram',
+                    'CFBundleVersion': '1',
+                    'FlashGramSideload': True,
+                }))
+                archive.writestr(widget_plist, plistlib.dumps({
+                    'CFBundleIdentifier': cloud.FIXTURE_BUNDLE_ID + '.Widget',
+                    'CFBundleVersion': '1',
+                    'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'},
+                }))
+                archive.writestr(cloud.APP_ROOT + 'Telegram', b'fixture')
+                for name in ('GGDeviceInstaller', 'GGXrayCore'):
+                    archive.writestr(f'{cloud.APP_ROOT}Frameworks/{name}.framework/{name}', b'fixture')
+            with self.assertRaisesRegex(ValueError, 'unexpected number of extensions'):
+                cloud.package_ipa(ipa, output, credentials, '3740')
+            original = ipa.read_bytes()
+            cloud.package_ipa(ipa, output, credentials, '3740', include_widgets=True)
+            self.assertEqual(ipa.read_bytes(), original)
+            with zipfile.ZipFile(output) as archive:
+                for path in (widget_plist, cloud.APP_INFO_PLIST):
+                    self.assertEqual(plistlib.loads(archive.read(path))['CFBundleVersion'], '3740')
+        with patch.object(cloud.platform, 'machine', return_value='arm64'), patch.object(cloud.subprocess, 'run') as run:
+            cloud.compile_ipa(credentials, '3740', 'debug_arm64', include_widgets=True)
+        self.assertIn('--sideloadWidgets', run.call_args.args[0])
+
     @unittest.skipUnless(shutil.which('ditto'), 'requires the macOS ZIP extractor')
     def test_stages_actual_bazel_bundle_and_preserves_a_previous_build_on_failure(self):
         with tempfile.TemporaryDirectory() as work:

@@ -6358,6 +6358,933 @@ public enum GGStrings {
         }
     }
 
+    public enum Formula1 {
+        /// Achievements
+        public static var achievements: Swift.String {
+            return GGLocalization.shared.string("formula1.achievements")
+        }
+
+        /// Start Live Activity
+        public static var activity: Swift.String {
+            return GGLocalization.shared.string("formula1.activity")
+        }
+
+        /// Countdown and foreground updates. Add Formula 1 widgets from your Home Screen.
+        public static var activityInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.activityInfo")
+        }
+
+        /// Add to calendar
+        public static var addCalendar: Swift.String {
+            return GGLocalization.shared.string("formula1.addCalendar")
+        }
+
+        /// Air
+        public static var airTemp: Swift.String {
+            return GGLocalization.shared.string("formula1.airTemp")
+        }
+
+        /// Session alarm
+        public static var alarm: Swift.String {
+            return GGLocalization.shared.string("formula1.alarm")
+        }
+
+        /// Schedule notification
+        public static var alarmFallback: Swift.String {
+            return GGLocalization.shared.string("formula1.alarmFallback")
+        }
+
+        /// All
+        public static var all: Swift.String {
+            return GGLocalization.shared.string("formula1.all")
+        }
+
+        /// Analysis
+        public static var analysis: Swift.String {
+            return GGLocalization.shared.string("formula1.analysis")
+        }
+
+        /// Approximate positions
+        public static var approximate: Swift.String {
+            return GGLocalization.shared.string("formula1.approximate")
+        }
+
+        /// Archive
+        public static var archive: Swift.String {
+            return GGLocalization.shared.string("formula1.archive")
+        }
+
+        /// Background race alerts
+        public static var backgroundAlerts: Swift.String {
+            return GGLocalization.shared.string("formula1.backgroundAlerts")
+        }
+
+        /// Compare drivers
+        public static var battle: Swift.String {
+            return GGLocalization.shared.string("formula1.battle")
+        }
+
+        /// Best
+        public static var best: Swift.String {
+            return GGLocalization.shared.string("formula1.best")
+        }
+
+        /// Best lap
+        public static var bestLap: Swift.String {
+            return GGLocalization.shared.string("formula1.bestLap")
+        }
+
+        /// Born
+        public static var born: Swift.String {
+            return GGLocalization.shared.string("formula1.born")
+        }
+
+        /// Clear data cache
+        public static var cache: Swift.String {
+            return GGLocalization.shared.string("formula1.cache")
+        }
+
+        /// Cached data
+        public static var cached: Swift.String {
+            return GGLocalization.shared.string("formula1.cached")
+        }
+
+        /// Calendar
+        public static var calendar: Swift.String {
+            return GGLocalization.shared.string("formula1.calendar")
+        }
+
+        /// Added to calendar
+        public static var calendarAdded: Swift.String {
+            return GGLocalization.shared.string("formula1.calendarAdded")
+        }
+
+        /// Cancelled
+        public static var cancelled: Swift.String {
+            return GGLocalization.shared.string("formula1.cancelled")
+        }
+
+        /// Career
+        public static var career: Swift.String {
+            return GGLocalization.shared.string("formula1.career")
+        }
+
+        /// Directory
+        public static var catalog: Swift.String {
+            return GGLocalization.shared.string("formula1.catalog")
+        }
+
+        /// Choose
+        public static var choose: Swift.String {
+            return GGLocalization.shared.string("formula1.choose")
+        }
+
+        /// Circuits
+        public static var circuits: Swift.String {
+            return GGLocalization.shared.string("formula1.circuits")
+        }
+
+        /// Compact timing table
+        public static var compact: Swift.String {
+            return GGLocalization.shared.string("formula1.compact")
+        }
+
+        /// Compare
+        public static var compare: Swift.String {
+            return GGLocalization.shared.string("formula1.compare")
+        }
+
+        /// Connecting…
+        public static var connecting: Swift.String {
+            return GGLocalization.shared.string("formula1.connecting")
+        }
+
+        /// Race control
+        public static var control: Swift.String {
+            return GGLocalization.shared.string("formula1.control")
+        }
+
+        /// Correct
+        public static var correct: Swift.String {
+            return GGLocalization.shared.string("formula1.correct")
+        }
+
+        /// Debrief
+        public static var debrief: Swift.String {
+            return GGLocalization.shared.string("formula1.debrief")
+        }
+
+        /// TV delay
+        public static var delay: Swift.String {
+            return GGLocalization.shared.string("formula1.delay")
+        }
+
+        /// Provider access unavailable
+        public static var denied: Swift.String {
+            return GGLocalization.shared.string("formula1.denied")
+        }
+
+        /// Device time
+        public static var device: Swift.String {
+            return GGLocalization.shared.string("formula1.device")
+        }
+
+        /// Done
+        public static var done: Swift.String {
+            return GGLocalization.shared.string("formula1.done")
+        }
+
+        /// Drivers
+        public static var drivers: Swift.String {
+            return GGLocalization.shared.string("formula1.drivers")
+        }
+
+        /// End Live Activity
+        public static var endActivity: Swift.String {
+            return GGLocalization.shared.string("formula1.endActivity")
+        }
+
+        /// Estimated full-distance points
+        public static var estimate: Swift.String {
+            return GGLocalization.shared.string("formula1.estimate")
+        }
+
+        /// False start
+        public static var falseStart: Swift.String {
+            return GGLocalization.shared.string("formula1.falseStart")
+        }
+
+        /// Fastest lap
+        public static var fastest: Swift.String {
+            return GGLocalization.shared.string("formula1.fastest")
+        }
+
+        /// Favorites
+        public static var favorites: Swift.String {
+            return GGLocalization.shared.string("formula1.favorites")
+        }
+
+        /// Finished
+        public static var finished: Swift.String {
+            return GGLocalization.shared.string("formula1.finished")
+        }
+
+        /// Weather forecast
+        public static var forecast: Swift.String {
+            return GGLocalization.shared.string("formula1.forecast")
+        }
+
+        /// Forecast: Open-Meteo (CC BY 4.0)
+        public static var forecastSource: Swift.String {
+            return GGLocalization.shared.string("formula1.forecastSource")
+        }
+
+        /// Gap
+        public static var gap: Swift.String {
+            return GGLocalization.shared.string("formula1.gap")
+        }
+
+        /// Live gateway (HTTPS)
+        public static var gateway: Swift.String {
+            return GGLocalization.shared.string("formula1.gateway")
+        }
+
+        /// Live timing requires a configured authorized gateway. Historical timing is available from 2023.
+        public static var gatewayInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.gatewayInfo")
+        }
+
+        /// Starting grid
+        public static var grid: Swift.String {
+            return GGLocalization.shared.string("formula1.grid")
+        }
+
+        /// Results hidden
+        public static var hidden: Swift.String {
+            return GGLocalization.shared.string("formula1.hidden")
+        }
+
+        /// Hide live results
+        public static var hideLive: Swift.String {
+            return GGLocalization.shared.string("formula1.hideLive")
+        }
+
+        /// History
+        public static var history: Swift.String {
+            return GGLocalization.shared.string("formula1.history")
+        }
+
+        /// Overview
+        public static var home: Swift.String {
+            return GGLocalization.shared.string("formula1.home")
+        }
+
+        /// Hours
+        public static var hours: Swift.String {
+            return GGLocalization.shared.string("formula1.hours")
+        }
+
+        /// Humidity
+        public static var humidity: Swift.String {
+            return GGLocalization.shared.string("formula1.humidity")
+        }
+
+        /// Incorrect
+        public static var incorrect: Swift.String {
+            return GGLocalization.shared.string("formula1.incorrect")
+        }
+
+        /// Interval
+        public static var interval: Swift.String {
+            return GGLocalization.shared.string("formula1.interval")
+        }
+
+        /// This session is unavailable
+        public static var invalidLink: Swift.String {
+            return GGLocalization.shared.string("formula1.invalidLink")
+        }
+
+        /// Lap times
+        public static var lapTimes: Swift.String {
+            return GGLocalization.shared.string("formula1.lapTimes")
+        }
+
+        /// Laps
+        public static var laps: Swift.String {
+            return GGLocalization.shared.string("formula1.laps")
+        }
+
+        /// Last lap
+        public static var lastLap: Swift.String {
+            return GGLocalization.shared.string("formula1.lastLap")
+        }
+
+        /// Timing
+        public static var live: Swift.String {
+            return GGLocalization.shared.string("formula1.live")
+        }
+
+        /// Foreground race alerts
+        public static var liveAlerts: Swift.String {
+            return GGLocalization.shared.string("formula1.liveAlerts")
+        }
+
+        /// Return to live
+        public static var liveEdge: Swift.String {
+            return GGLocalization.shared.string("formula1.liveEdge")
+        }
+
+        /// Loading data…
+        public static var loading: Swift.String {
+            return GGLocalization.shared.string("formula1.loading")
+        }
+
+        /// Reveal manually
+        public static var manual: Swift.String {
+            return GGLocalization.shared.string("formula1.manual")
+        }
+
+        /// Track map
+        public static var map: Swift.String {
+            return GGLocalization.shared.string("formula1.map")
+        }
+
+        /// For me
+        public static var me: Swift.String {
+            return GGLocalization.shared.string("formula1.me")
+        }
+
+        /// Minutes before session
+        public static var minutes: Swift.String {
+            return GGLocalization.shared.string("formula1.minutes")
+        }
+
+        /// Name
+        public static var name: Swift.String {
+            return GGLocalization.shared.string("formula1.name")
+        }
+
+        /// News
+        public static var news: Swift.String {
+            return GGLocalization.shared.string("formula1.news")
+        }
+
+        /// RSS feed (HTTPS)
+        public static var newsFeed: Swift.String {
+            return GGLocalization.shared.string("formula1.newsFeed")
+        }
+
+        /// Next session
+        public static var next: Swift.String {
+            return GGLocalization.shared.string("formula1.next")
+        }
+
+        /// Calendar not published yet
+        public static var noEvents: Swift.String {
+            return GGLocalization.shared.string("formula1.noEvents")
+        }
+
+        /// No confirmed live session
+        public static var noLive: Swift.String {
+            return GGLocalization.shared.string("formula1.noLive")
+        }
+
+        /// No results yet
+        public static var noResults: Swift.String {
+            return GGLocalization.shared.string("formula1.noResults")
+        }
+
+        /// Number
+        public static var number: Swift.String {
+            return GGLocalization.shared.string("formula1.number")
+        }
+
+        /// Off-season
+        public static var offseason: Swift.String {
+            return GGLocalization.shared.string("formula1.offseason")
+        }
+
+        /// Open source
+        public static var openSource: Swift.String {
+            return GGLocalization.shared.string("formula1.openSource")
+        }
+
+        /// Partial data
+        public static var partial: Swift.String {
+            return GGLocalization.shared.string("formula1.partial")
+        }
+
+        /// Past
+        public static var past: Swift.String {
+            return GGLocalization.shared.string("formula1.past")
+        }
+
+        /// Pause
+        public static var pause: Swift.String {
+            return GGLocalization.shared.string("formula1.pause")
+        }
+
+        /// Awaiting confirmation
+        public static var pending: Swift.String {
+            return GGLocalization.shared.string("formula1.pending")
+        }
+
+        /// Permission required in system settings
+        public static var permission: Swift.String {
+            return GGLocalization.shared.string("formula1.permission")
+        }
+
+        /// Estimated pit loss
+        public static var pitEstimate: Swift.String {
+            return GGLocalization.shared.string("formula1.pitEstimate")
+        }
+
+        /// Pit stops
+        public static var pits: Swift.String {
+            return GGLocalization.shared.string("formula1.pits")
+        }
+
+        /// Play
+        public static var play: Swift.String {
+            return GGLocalization.shared.string("formula1.play")
+        }
+
+        /// Podiums
+        public static var podiums: Swift.String {
+            return GGLocalization.shared.string("formula1.podiums")
+        }
+
+        /// Points
+        public static var points: Swift.String {
+            return GGLocalization.shared.string("formula1.points")
+        }
+
+        /// Position
+        public static var position: Swift.String {
+            return GGLocalization.shared.string("formula1.position")
+        }
+
+        /// Practice 1
+        public static var practice1: Swift.String {
+            return GGLocalization.shared.string("formula1.practice1")
+        }
+
+        /// Practice 2
+        public static var practice2: Swift.String {
+            return GGLocalization.shared.string("formula1.practice2")
+        }
+
+        /// Practice 3
+        public static var practice3: Swift.String {
+            return GGLocalization.shared.string("formula1.practice3")
+        }
+
+        /// Prediction locked
+        public static var predictionLocked: Swift.String {
+            return GGLocalization.shared.string("formula1.predictionLocked")
+        }
+
+        /// Podium prediction
+        public static var predictions: Swift.String {
+            return GGLocalization.shared.string("formula1.predictions")
+        }
+
+        /// Settings
+        public static var preferences: Swift.String {
+            return GGLocalization.shared.string("formula1.preferences")
+        }
+
+        /// Profile
+        public static var profile: Swift.String {
+            return GGLocalization.shared.string("formula1.profile")
+        }
+
+        /// Provisional
+        public static var provisional: Swift.String {
+            return GGLocalization.shared.string("formula1.provisional")
+        }
+
+        /// Alerts require authorized APNs and gateway setup. Only neutral notifications are sent.
+        public static var pushInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.pushInfo")
+        }
+
+        /// Gateway registration key
+        public static var pushKey: Swift.String {
+            return GGLocalization.shared.string("formula1.pushKey")
+        }
+
+        /// Qualifying
+        public static var qualifying: Swift.String {
+            return GGLocalization.shared.string("formula1.qualifying")
+        }
+
+        /// Daily quiz
+        public static var quiz: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz")
+        }
+
+        /// Who won the first F1 world championship in 1950?
+        public static var quiz0: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz0")
+        }
+
+        /// Where was the first world championship race held?
+        public static var quiz1: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz1")
+        }
+
+        /// When did Lewis Hamilton win his first title?
+        public static var quiz10: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz10")
+        }
+
+        /// In which country is Spa-Francorchamps?
+        public static var quiz11: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz11")
+        }
+
+        /// How many extra points were given for fastest lap in 2025?
+        public static var quiz12: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz12")
+        }
+
+        /// How many points did the sprint winner get in 2022?
+        public static var quiz13: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz13")
+        }
+
+        /// In which US state is Circuit of the Americas?
+        public static var quiz14: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz14")
+        }
+
+        /// Who won seven world titles before 2010?
+        public static var quiz2: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz2")
+        }
+
+        /// Which city hosts the Monaco Grand Prix?
+        public static var quiz3: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz3")
+        }
+
+        /// How many points does a full-distance winner get under the 2010 rules?
+        public static var quiz4: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz4")
+        }
+
+        /// In which year was the constructors' championship introduced?
+        public static var quiz5: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz5")
+        }
+
+        /// Which country was Ayrton Senna from?
+        public static var quiz6: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz6")
+        }
+
+        /// In which year did the first F1 sprint take place?
+        public static var quiz7: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz7")
+        }
+
+        /// Which country hosts Suzuka?
+        public static var quiz8: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz8")
+        }
+
+        /// How many world titles did Juan Manuel Fangio win?
+        public static var quiz9: Swift.String {
+            return GGLocalization.shared.string("formula1.quiz9")
+        }
+
+        /// Race
+        public static var race: Swift.String {
+            return GGLocalization.shared.string("formula1.race")
+        }
+
+        /// Team radio
+        public static var radio: Swift.String {
+            return GGLocalization.shared.string("formula1.radio")
+        }
+
+        /// Audio available from source
+        public static var radioInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.radioInfo")
+        }
+
+        /// Rain
+        public static var rain: Swift.String {
+            return GGLocalization.shared.string("formula1.rain")
+        }
+
+        /// Start lights
+        public static var reaction: Swift.String {
+            return GGLocalization.shared.string("formula1.reaction")
+        }
+
+        /// Tap!
+        public static var reactionGo: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionGo")
+        }
+
+        /// Wait for the lights to go out
+        public static var reactionReady: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionReady")
+        }
+
+        /// Season recap
+        public static var recap: Swift.String {
+            return GGLocalization.shared.string("formula1.recap")
+        }
+
+        /// Refresh
+        public static var refresh: Swift.String {
+            return GGLocalization.shared.string("formula1.refresh")
+        }
+
+        /// Reminder
+        public static var reminder: Swift.String {
+            return GGLocalization.shared.string("formula1.reminder")
+        }
+
+        /// Reminders
+        public static var reminders: Swift.String {
+            return GGLocalization.shared.string("formula1.reminders")
+        }
+
+        /// Replay
+        public static var replay: Swift.String {
+            return GGLocalization.shared.string("formula1.replay")
+        }
+
+        /// Reset
+        public static var reset: Swift.String {
+            return GGLocalization.shared.string("formula1.reset")
+        }
+
+        /// Results
+        public static var results: Swift.String {
+            return GGLocalization.shared.string("formula1.results")
+        }
+
+        /// Try again
+        public static var retry: Swift.String {
+            return GGLocalization.shared.string("formula1.retry")
+        }
+
+        /// Reveal result
+        public static var reveal: Swift.String {
+            return GGLocalization.shared.string("formula1.reveal")
+        }
+
+        /// Reveal season results
+        public static var revealSeason: Swift.String {
+            return GGLocalization.shared.string("formula1.revealSeason")
+        }
+
+        /// Season lineup
+        public static var roster: Swift.String {
+            return GGLocalization.shared.string("formula1.roster")
+        }
+
+        /// Round
+        public static var round: Swift.String {
+            return GGLocalization.shared.string("formula1.round")
+        }
+
+        /// Open in Maps
+        public static var route: Swift.String {
+            return GGLocalization.shared.string("formula1.route")
+        }
+
+        /// Live
+        public static var running: Swift.String {
+            return GGLocalization.shared.string("formula1.running")
+        }
+
+        /// Load location / telemetry samples
+        public static var sample: Swift.String {
+            return GGLocalization.shared.string("formula1.sample")
+        }
+
+        /// Satellite map
+        public static var satellite: Swift.String {
+            return GGLocalization.shared.string("formula1.satellite")
+        }
+
+        /// Save
+        public static var save: Swift.String {
+            return GGLocalization.shared.string("formula1.save")
+        }
+
+        /// Save registration key
+        public static var savePushKey: Swift.String {
+            return GGLocalization.shared.string("formula1.savePushKey")
+        }
+
+        /// Expected finishing position
+        public static var scenario: Swift.String {
+            return GGLocalization.shared.string("formula1.scenario")
+        }
+
+        /// Scheduled
+        public static var scheduled: Swift.String {
+            return GGLocalization.shared.string("formula1.scheduled")
+        }
+
+        /// Search
+        public static var search: Swift.String {
+            return GGLocalization.shared.string("formula1.search")
+        }
+
+        /// Season
+        public static var season: Swift.String {
+            return GGLocalization.shared.string("formula1.season")
+        }
+
+        /// Source: Jolpica F1
+        public static var seasonSource: Swift.String {
+            return GGLocalization.shared.string("formula1.seasonSource")
+        }
+
+        /// Sectors
+        public static var sectors: Swift.String {
+            return GGLocalization.shared.string("formula1.sectors")
+        }
+
+        /// Session
+        public static var session: Swift.String {
+            return GGLocalization.shared.string("formula1.session")
+        }
+
+        /// Share
+        public static var share: Swift.String {
+            return GGLocalization.shared.string("formula1.share")
+        }
+
+        /// Show results
+        public static var show: Swift.String {
+            return GGLocalization.shared.string("formula1.show")
+        }
+
+        /// Championship projection
+        public static var simulator: Swift.String {
+            return GGLocalization.shared.string("formula1.simulator")
+        }
+
+        /// Skip
+        public static var skip: Swift.String {
+            return GGLocalization.shared.string("formula1.skip")
+        }
+
+        /// Sort
+        public static var sort: Swift.String {
+            return GGLocalization.shared.string("formula1.sort")
+        }
+
+        /// Unofficial fan module · Jolpica, OpenF1 and Open-Meteo
+        public static var sourceInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.sourceInfo")
+        }
+
+        /// Data sources
+        public static var sources: Swift.String {
+            return GGLocalization.shared.string("formula1.sources")
+        }
+
+        /// Speed
+        public static var speed: Swift.String {
+            return GGLocalization.shared.string("formula1.speed")
+        }
+
+        /// Spoiler mode
+        public static var spoilers: Swift.String {
+            return GGLocalization.shared.string("formula1.spoilers")
+        }
+
+        /// Sprint
+        public static var sprint: Swift.String {
+            return GGLocalization.shared.string("formula1.sprint")
+        }
+
+        /// Sprint qualifying
+        public static var sprintQualifying: Swift.String {
+            return GGLocalization.shared.string("formula1.sprintQualifying")
+        }
+
+        /// Sprint shootout
+        public static var sprintShootout: Swift.String {
+            return GGLocalization.shared.string("formula1.sprintShootout")
+        }
+
+        /// Connection lost / data retained
+        public static var stale: Swift.String {
+            return GGLocalization.shared.string("formula1.stale")
+        }
+
+        /// Standings
+        public static var standings: Swift.String {
+            return GGLocalization.shared.string("formula1.standings")
+        }
+
+        /// Start
+        public static var start: Swift.String {
+            return GGLocalization.shared.string("formula1.start")
+        }
+
+        /// Starts
+        public static var starts: Swift.String {
+            return GGLocalization.shared.string("formula1.starts")
+        }
+
+        /// Streak
+        public static var streak: Swift.String {
+            return GGLocalization.shared.string("formula1.streak")
+        }
+
+        /// Suspended
+        public static var suspended: Swift.String {
+            return GGLocalization.shared.string("formula1.suspended")
+        }
+
+        /// Teams
+        public static var teams: Swift.String {
+            return GGLocalization.shared.string("formula1.teams")
+        }
+
+        /// Telemetry
+        public static var telemetry: Swift.String {
+            return GGLocalization.shared.string("formula1.telemetry")
+        }
+
+        /// Test replay
+        public static var testReplay: Swift.String {
+            return GGLocalization.shared.string("formula1.testReplay")
+        }
+
+        /// Time zone
+        public static var timeZone: Swift.String {
+            return GGLocalization.shared.string("formula1.timeZone")
+        }
+
+        /// Reveal after a delay
+        public static var timed: Swift.String {
+            return GGLocalization.shared.string("formula1.timed")
+        }
+
+        /// Source: OpenF1
+        public static var timingSource: Swift.String {
+            return GGLocalization.shared.string("formula1.timingSource")
+        }
+
+        /// Formula 1
+        public static var title: Swift.String {
+            return GGLocalization.shared.string("formula1.title")
+        }
+
+        /// Race trace
+        public static var trace: Swift.String {
+            return GGLocalization.shared.string("formula1.trace")
+        }
+
+        /// Track
+        public static var trackTemp: Swift.String {
+            return GGLocalization.shared.string("formula1.trackTemp")
+        }
+
+        /// Track time
+        public static var trackTime: Swift.String {
+            return GGLocalization.shared.string("formula1.trackTime")
+        }
+
+        /// Tyres
+        public static var tyres: Swift.String {
+            return GGLocalization.shared.string("formula1.tyres")
+        }
+
+        /// Data unavailable
+        public static var unavailable: Swift.String {
+            return GGLocalization.shared.string("formula1.unavailable")
+        }
+
+        /// Upcoming
+        public static var upcoming: Swift.String {
+            return GGLocalization.shared.string("formula1.upcoming")
+        }
+
+        /// Updated
+        public static var updated: Swift.String {
+            return GGLocalization.shared.string("formula1.updated")
+        }
+
+        /// Weather
+        public static var weather: Swift.String {
+            return GGLocalization.shared.string("formula1.weather")
+        }
+
+        /// Race weekend
+        public static var weekend: Swift.String {
+            return GGLocalization.shared.string("formula1.weekend")
+        }
+
+        /// Widgets & Live Activities
+        public static var widgets: Swift.String {
+            return GGLocalization.shared.string("formula1.widgets")
+        }
+
+        /// Wind
+        public static var wind: Swift.String {
+            return GGLocalization.shared.string("formula1.wind")
+        }
+
+        /// Wins
+        public static var wins: Swift.String {
+            return GGLocalization.shared.string("formula1.wins")
+        }
+    }
+
     public enum Gallery {
         /// AirPlay
         public static var airPlay: Swift.String {

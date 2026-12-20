@@ -13,6 +13,7 @@ swift_library(
     ],
     deps = [
         "//FlashGram/GGSettingsUI:GGSettingsUI",
+        "//FlashGram/Features/Formula1:GGFormula1",
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//FlashGram/Features/GhostMode:GGGhostMode",
         "//FlashGram/Features/AntiDelete:GGAntiDelete",

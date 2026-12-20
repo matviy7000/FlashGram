@@ -54,7 +54,7 @@ def validate_build_number(build_number):
         raise ValueError('The FlashGram build number must be a positive integer.')
 
 
-def package_ipa(ipa, destination, env, build_number):
+def package_ipa(ipa, destination, env, build_number, *, include_widgets=False):
     """Set per-run metadata on an unsigned copy of the cached sideload build."""
     validate_build_number(build_number)
     if ipa.resolve() == destination.resolve():
@@ -63,11 +63,23 @@ def package_ipa(ipa, destination, env, build_number):
     verify_ipa(ipa, configuration['bundle_id'])
     with zipfile.ZipFile(ipa) as unsigned:
         names = unsigned.namelist()
+        extension_plists = [name for name in names if name.startswith(APP_ROOT + 'PlugIns/') and name.endswith('.appex/Info.plist')]
         if APP_ROOT + '_CodeSignature/CodeResources' in names or any(
-                name.startswith(APP_ROOT + 'PlugIns/') and name.endswith('.appex/Info.plist') for name in names):
-            raise ValueError('Packaging expects an unsigned FlashGram sideload app without extensions.')
+                name.startswith(APP_ROOT + 'PlugIns/') and name.endswith('_CodeSignature/CodeResources') for name in names):
+            raise ValueError('Packaging expects an unsigned FlashGram sideload app.')
         if names.count(APP_INFO_PLIST) != 1:
             raise ValueError('The FlashGram package must contain exactly one app Info.plist.')
+        if len(extension_plists) != int(include_widgets):
+            raise ValueError('The IPA has an unexpected number of extensions.')
+        extensions = {}
+        if include_widgets:
+            path = extension_plists[0]
+            extension = plistlib.loads(unsigned.read(path))
+            if (extension.get('CFBundleIdentifier') != configuration['bundle_id'] + '.Widget'
+                    or extension.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.widgetkit-extension'):
+                raise ValueError('The optional extension must be the FlashGram WidgetKit extension.')
+            extension['CFBundleVersion'] = build_number
+            extensions[path] = extension
         info = plistlib.loads(unsigned.read(APP_INFO_PLIST))
 
     metadata = {
@@ -80,14 +92,16 @@ def package_ipa(ipa, destination, env, build_number):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.flashgram-package-', dir=destination.parent) as work:
         work = Path(work).resolve()
-        updated_plist = work / APP_INFO_PLIST
-        updated_plist.parent.mkdir(parents=True)
-        updated_plist.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+        plists = {APP_INFO_PLIST: info, **extensions}
+        for path, value in plists.items():
+            updated_plist = work / path
+            updated_plist.parent.mkdir(parents=True, exist_ok=True)
+            updated_plist.write_bytes(plistlib.dumps(value, fmt=plistlib.FMT_BINARY))
 
         updated_ipa = work / 'FlashGram.ipa'
         shutil.copyfile(ipa, updated_ipa)
         # Replace the plist without decompressing or rebuilding the executable and resources.
-        subprocess.run(['/usr/bin/zip', '-q', str(updated_ipa), APP_INFO_PLIST], cwd=work, check=True)
+        subprocess.run(['/usr/bin/zip', '-q', str(updated_ipa), *plists], cwd=work, check=True)
         verify_ipa(updated_ipa, configuration['bundle_id'])
         with zipfile.ZipFile(updated_ipa) as package:
             packaged_info = plistlib.loads(package.read(APP_INFO_PLIST))
@@ -131,7 +145,7 @@ def build(env):
     print('Built {}'.format(destination))
 
 
-def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None):
+def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None, include_widgets=False):
     if platform.machine() != 'arm64':
         raise ValueError('The FlashGram device build requires an Apple silicon runner.')
     with (ROOT / 'build-system' / 'flashgram-configuration.example.json').open() as source:
@@ -168,6 +182,8 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cach
         command.extend(['build', '--sideload', '--compileOnly', '--configurationPath', str(config_path),
                         '--codesigningInformationPath', str(fixtures), '--configuration=' + configuration_name,
                         '--buildNumber=' + build_number])
+        if include_widgets:
+            command.append('--sideloadWidgets')
         if keep_going:
             command.append('--continueOnError')
         run(*command)
@@ -183,6 +199,7 @@ if __name__ == '__main__':
     parser.add_argument('--build-number', default='1')
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
+    parser.add_argument('--include-widgets', action='store_true', help='Build or package the optional WidgetKit extension.')
     parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
     device_build = arguments.verify_only or arguments.ipa_output is not None
@@ -198,13 +215,13 @@ if __name__ == '__main__':
             parser.error('--cache-dir requires --ipa-output or --verify-only.')
     try:
         if arguments.package_from is not None:
-            package_ipa(arguments.package_from, arguments.ipa_output, os.environ, arguments.build_number)
+            package_ipa(arguments.package_from, arguments.ipa_output, os.environ, arguments.build_number, include_widgets=arguments.include_widgets)
             print('Packaged {}'.format(arguments.ipa_output))
         elif not device_build:
             build(os.environ)
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,
-                                         keep_going=arguments.keep_going, cache_dir=arguments.cache_dir)
+                                         keep_going=arguments.keep_going, cache_dir=arguments.cache_dir, include_widgets=arguments.include_widgets)
             verify_ipa(ipa, bundle_id)
             destination = arguments.ipa_output
             if destination is not None:

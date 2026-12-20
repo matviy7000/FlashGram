@@ -371,5 +371,13 @@
 			</dict>
 		</dict>
 	</array>
+	<key>NSCalendarsUsageDescription</key>
+	<string>FlashGram adds the Formula 1 sessions you select to your calendar.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>FlashGram adds the Formula 1 sessions you select to your calendar.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>FlashGram schedules the alarms you choose for racing sessions.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>

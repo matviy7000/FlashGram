@@ -19,6 +19,10 @@ on:
         options:
           - xcode-27
           - xcode-27-xlarge
+      include_widgets:
+        description: Include WidgetKit extension (requires a shared App Group when signing)
+        type: boolean
+        default: false
       keep_going:
         description: Continue after a build error to report independent failures
         type: boolean
@@ -33,6 +37,7 @@ jobs:
     env:
       BUILD_CONFIGURATION: ${{ inputs.configuration }}
       BUILD_KEEP_GOING: ${{ inputs.keep_going }}
+      BUILD_INCLUDE_WIDGETS: ${{ inputs.include_widgets }}
     steps:
       - name: Check out FlashGram
         uses: actions/checkout@v7.0.1
@@ -97,6 +102,9 @@ jobs:
           TELEGRAM_API_HASH: '00000000000000000000000000000000'
         run: |
           args=(--configuration "$BUILD_CONFIGURATION")
+          if [[ "$BUILD_INCLUDE_WIDGETS" == true ]]; then
+            args+=(--include-widgets)
+          fi
           if [[ "$BUILD_KEEP_GOING" == true ]]; then
             args+=(--keep-going)
           fi
@@ -145,7 +153,11 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           build_number="$((GITHUB_RUN_NUMBER + $(<build_number_offset)))"
-          python3 -u build-system/Make/FlashGramCloudBuild.py \
+          args=()
+          if [[ "$BUILD_INCLUDE_WIDGETS" == true ]]; then
+            args+=(--include-widgets)
+          fi
+          python3 -u build-system/Make/FlashGramCloudBuild.py "${args[@]}" \
             --package-from bazel-bin/Telegram/Telegram.ipa --build-number "$build_number" \
             --ipa-output "$RUNNER_TEMP/flashgram/FlashGram.ipa"
 

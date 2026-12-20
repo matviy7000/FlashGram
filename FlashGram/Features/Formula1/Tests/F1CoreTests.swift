@@ -1,0 +1,141 @@
+import Foundation
+import XCTest
+
+final class F1CoreTests: XCTestCase {
+    private func json(_ raw: String) throws -> F1JSON {
+        try JSONDecoder().decode(F1JSON.self, from: Data(raw.utf8))
+    }
+
+    func testJolpicaPaginationAndFractionalPoints() throws {
+        let data = Data("""
+        {"MRData":{"total":"2","limit":"1","offset":"0","StandingsTable":{"StandingsLists":[{"DriverStandings":[{"position":"3","points":"12.5","wins":"1","Driver":{"driverId":"driver","givenName":"Test","familyName":"Driver"},"Constructors":[{"constructorId":"team","name":"Test Team"}]}]}]}}}
+        """.utf8)
+        let page = try F1Page(data: data, path: ["StandingsTable","StandingsLists","DriverStandings"])
+        XCTAssertEqual(page.total, 2)
+        XCTAssertEqual(page.offset, 0)
+        XCTAssertEqual(page.limit, 1)
+        let row = try XCTUnwrap(page.records.first.flatMap(F1Standing.init))
+        XCTAssertEqual(row.points, 12.5)
+        XCTAssertEqual(row.teams.first?.id, "team")
+        XCTAssertNil(row.driver?.number)
+    }
+
+    func testCalendarSprintAndCountryAliasMapping() throws {
+        let event = try XCTUnwrap(F1Event(json("""
+        {"season":"2023","round":"10","raceName":"British Grand Prix","date":"2023-07-09","time":"14:00:00Z","Circuit":{"circuitId":"silverstone","circuitName":"Silverstone","Location":{"country":"UK","locality":"Silverstone","lat":"52.0786","long":"-1.0169"}},"FirstPractice":{"date":"2023-07-07","time":"11:30:00Z"},"SprintShootout":{"date":"2023-07-08","time":"12:00:00Z"},"Sprint":{"date":"2023-07-08","time":"16:00:00Z"}}
+        """)))
+        XCTAssertTrue(event.isSprint)
+        XCTAssertEqual(event.sessions.map(\.kind), [.practice1,.sprintShootout,.sprint,.race])
+        let match = try json("""
+        {"session_key":42,"session_name":"Race","country_name":"Great Britain","date_start":"2023-07-09T14:00:00Z","date_end":"2023-07-09T16:00:00Z","gmt_offset":"01:00:00"}
+        """)
+        let enriched = event.enriched(with: [match])
+        XCTAssertEqual(enriched.race?.openF1Key, 42)
+        XCTAssertEqual(enriched.race?.timezone?.secondsFromGMT(), 3600)
+        XCTAssertNil(event.enriched(with: [match,match]).race?.openF1Key)
+        XCTAssertEqual(F1Season(year: 2023, events: [event]).next(at: F1Date.parse("2023-07-08T12:01:00Z")!)?.session.kind, .sprint)
+    }
+
+    func testReplayRevisionsSeekAndDelay() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let a = F1FeedEvent(id:"a", sequence: 1, time:start.addingTimeInterval(10), type:"position", payload:try json("{\"driver_number\":1,\"position\":2}"))
+        let b = F1FeedEvent(id:"b", sequence: 2, time:start.addingTimeInterval(20), type:"pit", payload:try json("{\"driver_number\":1,\"pit_duration\":20}"))
+        var timeline = F1Timeline(start:start,events:[b,a,b])
+        XCTAssertNil(timeline.snapshot(at:start).drivers[1])
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(30)).drivers[1]?.pitCount,1)
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(30)).drivers[1]?.pitLaneDuration,20)
+        let correction = F1FeedEvent(id:"a", sequence: 3, revision:2, time:a.time, type:"position", payload:try json("{\"driver_number\":1,\"position\":1}"))
+        timeline.merge([correction,a])
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(30)).drivers[1]?.position,1)
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(15)).drivers[1]?.pitCount,0)
+        XCTAssertEqual(F1Timeline.displayTime(now:start.addingTimeInterval(180),delay:120,latest:start.addingTimeInterval(150)),start.addingTimeInterval(60))
+        XCTAssertEqual(F1Timeline.displayTime(now:start.addingTimeInterval(180),delay:0,latest:start.addingTimeInterval(150)),start.addingTimeInterval(150))
+    }
+
+    func testLapDoesNotLeakBeforeCompletionAndStintEndIsRemoved() throws {
+        let start = F1Date.parse("2025-01-01T12:00:00Z")!
+        let lap = try json("""
+        {"driver_number":4,"lap_number":1,"date_start":"2025-01-01T12:00:00Z","lap_duration":90.3,"duration_sector_1":30,"duration_sector_2":30,"duration_sector_3":30.3}
+        """)
+        let stint = try json("""
+        {"driver_number":4,"lap_start":1,"lap_end":20,"compound":"MEDIUM","tyre_age_at_start":2}
+        """)
+        let feed = F1Feed.archive(sessionKey:99,start:start,end:start.addingTimeInterval(200),tables:["laps":[lap],"stints":[stint]])
+        XCTAssertEqual(feed.events.count,2)
+        XCTAssertNil(feed.events.first(where:{$0.type=="stints"})?.payload["lap_end"].text)
+        var timeline = F1Timeline(start:start,events:feed.events)
+        XCTAssertNil(timeline.snapshot(at:start.addingTimeInterval(60)).drivers[4]?.lastLap)
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(91)).drivers[4]?.bestLap,90.3)
+        XCTAssertEqual(timeline.snapshot(at:start.addingTimeInterval(91)).drivers[4]?.tyreAge,3)
+    }
+
+    func testGapAndScoringRules() throws {
+        XCTAssertEqual(F1Gap(try json("\"+1 LAP\"")),.laps(1))
+        XCTAssertEqual(F1Gap(try json("1.25")),.seconds(1.25))
+        XCTAssertEqual(F1PointsRules.points(year:2025,position:1),25)
+        XCTAssertEqual(F1PointsRules.points(year:2021,position:2,sprint:true),2)
+        XCTAssertEqual(F1PointsRules.fastestLapBonus(year:2025,position:1),0)
+        XCTAssertEqual(F1PointsRules.fastestLapBonus(year:2024,position:10),1)
+        XCTAssertNil(F1PointsRules.points(year:1950,position:1))
+        let now=Date()
+        XCTAssertNil(F1Prediction(eventID:"test",choices:["a","a","b"],now:now,start:now.addingTimeInterval(10)))
+        XCTAssertNil(F1Prediction(eventID:"test",choices:["a","b","c"],now:now,start:now))
+        var result = try XCTUnwrap(F1Prediction(eventID:"test",choices:["a","b","c"],now:now,start:now.addingTimeInterval(30)))
+        result.grade(podium:["a","c","b"],cancelled:false)
+        XCTAssertEqual(result.score,9)
+        result.grade(podium:["a","b","c"],cancelled:false)
+        XCTAssertEqual(result.score,15)
+        result.grade(podium:["a","b","c"],cancelled:true)
+        XCTAssertNil(result.score); XCTAssertTrue(result.void)
+    }
+
+    func testSpoilerAndWidgetRedaction() throws {
+        let now=Date()
+        let session=F1Session(eventID:"2025-1",kind:.race,start:now.addingTimeInterval(-3600),end:now)
+        var preferences=F1Preferences(); preferences.spoiler = .timed; preferences.spoilerHours=1
+        XCTAssertFalse(preferences.permits(session:session,now:now,live:false))
+        XCTAssertTrue(preferences.permits(session:session,now:now.addingTimeInterval(3600),live:false))
+        preferences.spoiler = .manual
+        XCTAssertFalse(preferences.permits(session:session,now:now,live:false))
+        preferences.revealedSessions.insert(session.id)
+        XCTAssertTrue(preferences.permits(session:session,now:now,live:false))
+        preferences.hideLive=true
+        XCTAssertFalse(preferences.permits(session:session,now:now,live:true))
+        let secret=F1WidgetRow(title:"WINNER",detail:"25")
+        let widget=F1WidgetState(title:"Next",subtitle:"Race",date:now,sessionID:session.id,
+            standings:[secret],teams:[secret],favorites:[secret],timing:[secret],result:[secret],news:[secret],staleLabel:"Cached",hiddenLabel:"Hidden",hidden:true)
+        let encoded=try JSONEncoder().encode(widget)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("WINNER"))
+        XCTAssertEqual(try JSONDecoder().decode(F1WidgetState.self,from:encoded).schemaVersion,1)
+        XCTAssertEqual(F1DeepLink(url:F1DeepLink(route:"session",sessionID:session.id).url!),F1DeepLink(route:"session",sessionID:session.id))
+        XCTAssertNil(F1DeepLink(url:URL(string:"flashgram://formula1/session?session=../../")!))
+    }
+
+    func testDailyQuizAndReactionIdempotency() throws {
+        let day="2025-01-01"
+        let questions=F1Quiz.daily(day)
+        XCTAssertEqual(Set(questions.map(\.id)).count,5)
+        XCTAssertEqual(Set(questions.map(\.id)).intersection(F1Quiz.daily("2025-01-02").map(\.id)),[])
+        var fan=F1FanState()
+        for question in questions {
+            XCTAssertTrue(fan.answer(day:day,question:question,option:question.answer))
+            XCTAssertFalse(fan.answer(day:day,question:question,option:question.answer))
+        }
+        XCTAssertEqual(fan.quizScore(day:day),5)
+        fan.recordReaction(seconds:0.01)
+        fan.recordReaction(seconds:0.20)
+        fan.recordReaction(seconds:0.31)
+        XCTAssertEqual(fan.bestReaction,0.20)
+        XCTAssertEqual(fan.achievementProgress(now:Date()).count,20)
+    }
+
+    static var allTests = [
+        ("testJolpicaPaginationAndFractionalPoints",testJolpicaPaginationAndFractionalPoints),
+        ("testCalendarSprintAndCountryAliasMapping",testCalendarSprintAndCountryAliasMapping),
+        ("testReplayRevisionsSeekAndDelay",testReplayRevisionsSeekAndDelay),
+        ("testLapDoesNotLeakBeforeCompletionAndStintEndIsRemoved",testLapDoesNotLeakBeforeCompletionAndStintEndIsRemoved),
+        ("testGapAndScoringRules",testGapAndScoringRules),
+        ("testSpoilerAndWidgetRedaction",testSpoilerAndWidgetRedaction),
+        ("testDailyQuizAndReactionIdempotency",testDailyQuizAndReactionIdempotency)
+    ]
+}

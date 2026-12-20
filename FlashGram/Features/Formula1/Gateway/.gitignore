@@ -1,0 +1,6 @@
+.env
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.p8
+__pycache__/

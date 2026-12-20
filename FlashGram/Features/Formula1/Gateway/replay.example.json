@@ -1,0 +1,26 @@
+{
+  "mode": "replay",
+  "sessionKey": 9159,
+  "start": "2023-09-15T12:00:00Z",
+  "end": "2023-09-15T12:10:00Z",
+  "drivers": [
+    {"driver_number": 91, "full_name": "Test Driver A", "name_acronym": "TDA", "team_name": "Test Team A", "team_colour": "D64040"},
+    {"driver_number": 92, "full_name": "Test Driver B", "name_acronym": "TDB", "team_name": "Test Team B", "team_colour": "358FD4"}
+  ],
+  "events": [
+    {"eventId":"fixture-start","type":"race_control","eventTime":"2023-09-15T12:00:00Z","payload":{"category":"Flag","scope":"Track","flag":"GREEN","message":"TEST SESSION STARTED"}},
+    {"eventId":"fixture-pos-a","type":"position","eventTime":"2023-09-15T12:00:02Z","payload":{"driver_number":91,"position":1}},
+    {"eventId":"fixture-pos-b","type":"position","eventTime":"2023-09-15T12:00:02Z","payload":{"driver_number":92,"position":2}},
+    {"eventId":"fixture-stint-a","type":"stints","eventTime":"2023-09-15T12:00:03Z","payload":{"driver_number":91,"compound":"SOFT","lap_start":1,"tyre_age_at_start":0}},
+    {"eventId":"fixture-stint-b","type":"stints","eventTime":"2023-09-15T12:00:03Z","payload":{"driver_number":92,"compound":"MEDIUM","lap_start":1,"tyre_age_at_start":0}},
+    {"eventId":"fixture-weather","type":"weather","eventTime":"2023-09-15T12:00:05Z","payload":{"air_temperature":28,"track_temperature":37,"humidity":62,"wind_speed":2.1}},
+    {"eventId":"fixture-lap-a","type":"laps","eventTime":"2023-09-15T12:01:30Z","payload":{"driver_number":91,"lap_number":1,"lap_duration":90,"duration_sector_1":28,"duration_sector_2":35,"duration_sector_3":27}},
+    {"eventId":"fixture-lap-b","type":"laps","eventTime":"2023-09-15T12:01:31Z","payload":{"driver_number":92,"lap_number":1,"lap_duration":91,"duration_sector_1":29,"duration_sector_2":35,"duration_sector_3":27}},
+    {"eventId":"fixture-gap","type":"intervals","eventTime":"2023-09-15T12:01:32Z","payload":{"driver_number":92,"gap_to_leader":1.25,"interval":1.25}},
+    {"eventId":"fixture-yellow","type":"race_control","eventTime":"2023-09-15T12:03:00Z","payload":{"category":"Flag","scope":"Track","flag":"YELLOW","message":"TEST YELLOW FLAG"}},
+    {"eventId":"fixture-pit","type":"pit","eventTime":"2023-09-15T12:05:00Z","payload":{"driver_number":91,"lap_number":3,"stop_duration":2.5,"lane_duration":22}},
+    {"eventId":"fixture-swap-a","type":"position","eventTime":"2023-09-15T12:05:01Z","payload":{"driver_number":91,"position":2}},
+    {"eventId":"fixture-swap-b","type":"position","eventTime":"2023-09-15T12:05:01Z","payload":{"driver_number":92,"position":1}},
+    {"eventId":"fixture-finish","type":"race_control","eventTime":"2023-09-15T12:10:00Z","payload":{"category":"Flag","scope":"Track","flag":"CHEQUERED","message":"TEST SESSION FINISHED"}}
+  ]
+}

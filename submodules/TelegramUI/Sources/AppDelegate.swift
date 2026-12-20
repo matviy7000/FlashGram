@@ -2393,6 +2393,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
         self.notificationTokenPromise.set(.single(deviceToken))
+        for handler in GGLifecycleHooks.remoteNotificationToken.handlers {
+            handler(deviceToken)
+        }
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
@@ -3360,6 +3363,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         self.openUrlWhenReadyDisposable.set((signal
         |> deliverOnMainQueue).start(next: { [weak self] context in
+            if GGLifecycleHooks.handleURL(url, context: context.context, navigationController: context.rootController) {
+                self?.openUrlInProgress = nil
+                return
+            }
             if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
                 self?.presentWalletUnavailable(in: context)
             } else if WalletContext.isTonConnectUrl(url.absoluteString) {
@@ -3394,6 +3401,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if let raw = response.notification.request.content.userInfo["flashgramFormula1URL"] as? String,
+           let url = URL(string: raw), GGCore.isFlashGramURL(url), url.host == "formula1" {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                let accountId = (response.notification.request.content.userInfo["flashgramFormula1Account"] as? String).flatMap(Int64.init).map { AccountRecordId(rawValue: $0) }
+                self.openUrlWhenReady(accountId: accountId, url: url, external: true)
+            }
+            completionHandler()
+            return
+        }
         if response.notification.request.content.userInfo[CallUnlockVideoNotificationState.userInfoKey] != nil {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                 let _ = (self.sharedContextPromise.get()
