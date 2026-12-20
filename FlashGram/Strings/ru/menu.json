@@ -42,7 +42,7 @@
   "menu.assistant.prompt": "Я могу найти настройку FlashGram, включить или выключить её или изменить значение.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "Отправить",
-  "menu.assistant.title": "Помощник настроек",
+  "menu.assistant.title": "FlashGram AI",
   "menu.category.appearance": "Оформление",
   "menu.category.appearanceInfo": "Сообщения, список чатов, панели и иконки",
   "menu.category.media": "Медиа и звонки",

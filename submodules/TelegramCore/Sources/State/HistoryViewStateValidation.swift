@@ -1706,8 +1706,14 @@ extension AccountStateManager.Impl {
             }
             for id in box.absent where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
                 // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
-                _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
-                Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
+                let remaining = ggMessageIdsToDelete([id], source: .historyValidation, transaction: transaction, accountPeerId: nil)
+                if !remaining.isEmpty {
+                    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: remaining)
+                    Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
+                } else if let pts {
+                    // A locally retained message has now been checked against this channel version.
+                    syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: pts, removingTag: nil)
+                }
             }
             if let tag = box.validation.tag {
                 for id in box.untagged where !box.answerIds.contains(id) && transaction.messageExists(id: id) {

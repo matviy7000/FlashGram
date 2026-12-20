@@ -35,6 +35,8 @@ public enum GGAntiDeleteSettings {
 
     /// Keep a copy of the media of deleted messages (not for secret chats).
     public static let keepMedia = GGSetting<Bool>("antiDelete.keepMedia", default: false)
+    /// Fetch incoming voice and round video messages while anti-delete is enabled.
+    public static let prefetchVoiceAndVideo = GGSetting<Bool>("antiDelete.prefetchVoiceAndVideo", default: true)
     /// Transparency of deleted messages, percent 0…80.
     public static let transparency = GGSetting<Double>("antiDelete.transparency", default: 45.0)
     /// Previous versions are shown under the text (otherwise only in «История правок»).
@@ -65,6 +67,7 @@ public enum GGAntiDeleteSettings {
         let _ = GGAntiDeleteSettings.excludedFolders
         let _ = GGAntiDeleteSettings.excludedFolderPeers
         let _ = GGAntiDeleteSettings.keepMedia
+        let _ = GGAntiDeleteSettings.prefetchVoiceAndVideo
         let _ = GGAntiDeleteSettings.transparency
         let _ = GGAntiDeleteSettings.editHistoryInline
         let _ = GGAntiDeleteSettings.versionsTransparency

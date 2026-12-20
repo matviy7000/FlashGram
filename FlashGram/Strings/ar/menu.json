@@ -42,7 +42,7 @@
   "menu.assistant.prompt": "يمكنني العثور على إعدادات FlashGram وتشغيلها أو إيقافها وتعديل قيمها.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "إرسال",
-  "menu.assistant.title": "مساعد الإعدادات",
+  "menu.assistant.title": "FlashGram AI",
   "menu.category.appearance": "المظهر",
   "menu.category.appearanceInfo": "الرسائل، قائمة المحادثات، اللوحات والأيقونات",
   "menu.category.media": "الوسائط والمكالمات",

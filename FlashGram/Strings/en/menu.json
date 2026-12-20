@@ -42,7 +42,7 @@
   "menu.assistant.prompt": "I can find FlashGram settings, turn them on or off, and adjust their values.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "Send",
-  "menu.assistant.title": "Settings Assistant",
+  "menu.assistant.title": "FlashGram AI",
   "menu.category.appearance": "Appearance",
   "menu.category.appearanceInfo": "Messages, chat list, panels and icons",
   "menu.category.media": "Media & Calls",

@@ -95,6 +95,8 @@
   "antiDelete.menu.historyKeywords": "история удалений изменений архив экспорт импорт",
   "antiDelete.menu.keepMedia": "Сохранять медиа удалённых",
   "antiDelete.menu.keepMediaInfo": "Файлы остаются, даже если кэш очищен. Кроме секретных чатов",
+  "antiDelete.menu.prefetchVoiceAndVideo": "Автозагрузка голосовых и видеосообщений",
+  "antiDelete.menu.prefetchVoiceAndVideoInfo": "Загружать полученные голосовые и круглые видео в фоне, даже если чат не открыт.",
   "antiDelete.menu.keepOwn": "Сохранять свои при «Удалить у всех»",
   "antiDelete.menu.keepOwnInfo": "Только ваши исходящие. Повторное удаление удаляет по-настоящему",
   "antiDelete.menu.keepSelfDestructing": "Сохранять исчезающие",

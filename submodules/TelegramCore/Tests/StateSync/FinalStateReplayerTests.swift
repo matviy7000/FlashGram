@@ -15,10 +15,14 @@ final class FinalStateReplayerTests: StateSyncTestCase {
 
     /// A final state built over a snapshot whose account state is `snapshot`: it deletes `id` and moves the account
     /// state to the next pts.
-    private func finalState(snapshot: AuthorizedAccountState.State, deleting id: MessageId) -> AccountFinalState {
+    private func finalState(snapshot: AuthorizedAccountState.State, deleting id: MessageId, globally: Bool = false) -> AccountFinalState {
         let initialState = AccountInitialState(state: snapshot, peerIds: Set(), peerIdsRequiringLocalChatState: Set(), channelStates: [:], peerChatInfos: [:], locallyGeneratedMessageTimestamps: [:], channelsToPollExplicitely: Set())
         var state = AccountMutableState(initialState: initialState, initialPeers: [:], initialReferencedReplyMessageIds: ReferencedReplyMessageIds(), initialReferencedGeneralMessageIds: Set(), initialStoredMessages: Set(), initialStoredStories: [:], initialReadInboxMaxIds: [:], storedMessagesByPeerIdAndTimestamp: [:], initialSentScheduledMessageIds: Set())
-        state.deleteMessages([id])
+        if globally {
+            state.deleteMessagesWithGlobalIds([id.id])
+        } else {
+            state.deleteMessages([id])
+        }
         state.updateState(AuthorizedAccountState.State(pts: snapshot.pts + 1, qts: snapshot.qts, date: snapshot.date, seq: snapshot.seq))
         return AccountFinalState(state: state, shouldPoll: false, incomplete: false, discard: false)
     }
@@ -40,6 +44,46 @@ final class FinalStateReplayerTests: StateSyncTestCase {
         XCTAssertEqual(self.fixture.accountState()?.state?.pts, 101)
         XCTAssertEqual(removed.synchronouslyIsMessageDeletedRemotely(ids: [deletedId]), [deletedId])
         XCTAssertEqual(removed.synchronouslyIsMessageDeletedInteractively(ids: [deletedId]), [deletedId])
+    }
+
+    func testRetainedMessagesSurviveReplayAndServerConfirmation() {
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let channel = self.seedChannel(749_410_502, pts: 50, storedMessageId: 3401)
+        let user = self.seedUserChat(749_410_503)
+        let channelMessage = self.messageId(channel, 3401)
+        let privateMessage = self.messageId(user, 739_410_503)
+        self.fixture.storeMessage(peerId: user, id: privateMessage.id, timestamp: self.baseDate, authorId: user, text: "retained")
+        let retainedIds: Set<MessageId> = [channelMessage, privateMessage]
+
+        // Unique fixture ids: this optional hook can remain registered for the other state-sync tests.
+        GGUpdateHooks.messagesWillBeDeleted.register { request in
+            return retainedIds.intersection(request.ids)
+        }
+
+        let removed = MessagesRemovedContext()
+        let replayer = self.makeReplayer(removed)
+        let channelDeletion = self.finalState(snapshot: self.state(pts: 100), deleting: channelMessage)
+        let globalDeletion = self.finalState(snapshot: self.state(pts: 101), deleting: privateMessage, globally: true)
+
+        let removedChannelIds = self.fixture.transaction { transaction -> [DeletedMessageId]? in
+            return replayer.applyReplay(channelDeletion, policy: .verified, removePossiblyDeliveredMessagesUniqueIds: [:], transaction: transaction)?.deletedMessageIds
+        } ?? nil
+        let removedGlobalIds = self.fixture.transaction { transaction -> [DeletedMessageId]? in
+            return replayer.applyReplay(globalDeletion, policy: .verified, removePossiblyDeliveredMessagesUniqueIds: [:], transaction: transaction)?.deletedMessageIds
+        } ?? nil
+
+        XCTAssertEqual(removedChannelIds, [])
+        XCTAssertEqual(removedGlobalIds, [])
+        XCTAssertNotNil(self.fixture.message(channelMessage))
+        XCTAssertNotNil(self.fixture.message(privateMessage))
+        XCTAssertEqual(removed.synchronouslyIsMessageDeletedRemotely(ids: Array(retainedIds)), [])
+
+        let confirmed = self.fixture.transaction { transaction in
+            return deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: self.fixture.postbox.mediaBox, ids: Array(retainedIds))
+        }
+        XCTAssertEqual(confirmed, [])
+        XCTAssertNotNil(self.fixture.message(channelMessage))
+        XCTAssertNotNil(self.fixture.message(privateMessage))
     }
 
     func testAVerifiedReplayOfAStaleStateIsRefusedAndTheChannelResetPolicyReplaysIt() {

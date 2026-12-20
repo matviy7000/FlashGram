@@ -33,6 +33,15 @@ public final class GGFlashStormView: UIView {
         return variant.palette.map { UIColor(rgb: $0.surface) }
     }
 
+    public static func folderSelectionColor(isDark: Bool) -> UIColor? {
+        guard isDark else { return nil }
+        switch self.currentVariant {
+        case .flash: return UIColor(rgb: 0xca0006)
+        case .reverseFlash: return UIColor(rgb: 0xa45300)
+        case .off: return nil
+        }
+    }
+
     private struct Bolt {
         let bloom = CAShapeLayer()
         let halo = CAShapeLayer()

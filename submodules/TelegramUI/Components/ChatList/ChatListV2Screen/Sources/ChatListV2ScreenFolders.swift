@@ -300,7 +300,8 @@ extension ChatListV2Screen {
             },
             selectedTab: selectedTab,
             isEditing: isEditing,
-            liftWhileSwitching: !isTablet
+            liftWhileSwitching: !isTablet,
+            selectionFill: GGFlashStormView.folderSelectionColor(isDark: presentationData.theme.overallDarkAppearance)
         ))
         if self.isUnreadOnly {
             panels.insert(HeaderPanelContainerComponent.Panel(

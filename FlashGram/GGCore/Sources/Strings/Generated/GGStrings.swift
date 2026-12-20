@@ -479,6 +479,16 @@ public enum GGStrings {
                 return GGLocalization.shared.format("antiDelete.menu.percent", [("value", value)])
             }
 
+            /// Auto-download voice and video messages
+            public static var prefetchVoiceAndVideo: Swift.String {
+                return GGLocalization.shared.string("antiDelete.menu.prefetchVoiceAndVideo")
+            }
+
+            /// Download incoming voice and round video messages in the background, even when the chat is unopened.
+            public static var prefetchVoiceAndVideoInfo: Swift.String {
+                return GGLocalization.shared.string("antiDelete.menu.prefetchVoiceAndVideoInfo")
+            }
+
             /// Secret chats
             public static var secretChats: Swift.String {
                 return GGLocalization.shared.string("antiDelete.menu.secretChats")
@@ -8924,7 +8934,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.run")
             }
 
-            /// Settings Assistant
+            /// FlashGram AI
             public static var title: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.title")
             }

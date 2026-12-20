@@ -130,6 +130,7 @@ extension ReplayContext {
 
         let _ = transaction.addMessages(messages, location: location)
         if atTheTop {
+            ggNotifyIncomingMessagesStored(messages, transaction: transaction, accountPeerId: accountPeerId)
             for message in messages {
                 let chatPeerId = message.id.peerId
                 if let authorId = message.authorId {
@@ -327,24 +328,26 @@ extension ReplayContext {
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
         // An id that names no stored message names no chat: the counters that could count it are forgotten.
         let attributed = transaction.messageIdsForGlobalIds(ids).count
+        let remaining = ggGlobalMessageIdsToDelete(ids, source: .remoteUpdate, transaction: transaction, accountPeerId: accountPeerId)
         var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
+        transaction.deleteMessagesWithGlobalIds(remaining, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
         if !resourceIds.isEmpty {
             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
         }
-        deletedMessageIds.append(contentsOf: ids.map { .global($0) })
+        deletedMessageIds.append(contentsOf: remaining.map { .global($0) })
         if attributed < Set(ids).count {
             forgetMessageCountersOfUnattributedIds(transaction: transaction)
         }
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
-        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
+        let remaining = ggMessageIdsToDelete(ids, source: .remoteUpdate, transaction: transaction, accountPeerId: accountPeerId)
+        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: remaining, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
-        deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
+        deletedMessageIds.append(contentsOf: remaining.map { .messageId($0) })
     }
     
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
@@ -352,7 +355,7 @@ extension ReplayContext {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
         }
         var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
+        ggDeleteMessagesInRange(transaction: transaction, peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, source: .remoteUpdate, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
         if !resourceIds.isEmpty {
@@ -373,7 +376,9 @@ extension ReplayContext {
                 generatedEvent = reactionGeneratedEvent(previousMessage.reactionsAttribute, message.reactionsAttribute, message: message, transaction: transaction)
             }
 
-            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))
+            let merged = mergedServerMessageUpdate(previous: previousMessage, updated: message)
+            let attributes = ggEditedMessageAttributes(previous: previousMessage, updatedText: merged.text, updatedMedia: merged.media, attributes: merged.attributes, accountPeerId: self.accountPeerId, transaction: self.transaction)
+            return .update(merged.withUpdatedAttributes(attributes))
         })
         // A fetch in flight may be bringing the message with its old content, over the edited one or, with none stored
         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,

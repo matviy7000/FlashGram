@@ -89,7 +89,7 @@ public enum GGAntiDeleteMediaArchive {
 
     /// After new deleted entries were indexed (anti-delete queue).
     static func archive(postbox: Postbox, basePath: String, peerId: PeerId, entries: [GGAntiDeleteLogEntry]) {
-        if !GGAntiDeleteSettings.keepMedia.value || peerId.namespace == Namespaces.Peer.SecretChat {
+        if (!GGAntiDeleteSettings.keepMedia.value && !GGAntiDeleteMediaPrefetch.isEnabled) || peerId.namespace == Namespaces.Peer.SecretChat {
             return
         }
         let ids = entries.filter { !$0.isArchiveOnly }.map { MessageId(peerId: peerId, namespace: $0.namespace, id: $0.id) }
@@ -103,7 +103,13 @@ public enum GGAntiDeleteMediaArchive {
             let directory = GGAntiDeleteMediaArchive.directory(basePath: basePath)
             GGAntiDeleteMediaArchive.ensureDirectory(directory)
             for message in messages {
+                let keepAllMedia = GGAntiDeleteSettings.keepMedia.value
+                let keepVoiceAndVideo = GGAntiDeleteMediaPrefetch.isEnabled && message.flags.contains(.Incoming) && !message.hasMediaViewTimer
                 for item in GGAntiDeleteMediaArchive.resources(of: message) {
+                    let file = item.media as? TelegramMediaFile
+                    guard keepAllMedia || (keepVoiceAndVideo && (file?.isVoice == true || file?.isInstantVideo == true)) else {
+                        continue
+                    }
                     let destination = GGAntiDeleteMediaArchive.archivedPath(basePath: basePath, messageId: message.id, resourceId: item.resource.id)
                     if let path = postbox.mediaBox.completedResourcePath(id: item.resource.id) {
                         GGAntiDeleteMediaArchive.link(from: path, to: destination)

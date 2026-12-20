@@ -342,7 +342,8 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                 return
             }
             let currentTimestamp = CACurrentMediaTime()
-            if let lastFlipTimestamp = self.lastFlipTimestamp, currentTimestamp - lastFlipTimestamp < 1.0 {
+            let minimumFlipInterval = controller.cameraState.isDualCameraEnabled ? 0.25 : 0.65
+            if let lastFlipTimestamp = self.lastFlipTimestamp, currentTimestamp - lastFlipTimestamp < minimumFlipInterval {
                 return
             }
             self.lastFlipTimestamp = currentTimestamp
@@ -1456,7 +1457,7 @@ public class VideoMessageCameraScreen: ViewController {
                     guard let self, let snapshotView else {
                         return
                     }
-                    UIView.animate(withDuration: 0.2, animations: {
+                    UIView.animate(withDuration: 0.12, animations: {
                         snapshotView.alpha = 0.0
                     }, completion: { [weak self] _ in
                         snapshotView.removeFromSuperview()
@@ -1466,7 +1467,7 @@ public class VideoMessageCameraScreen: ViewController {
                     })
                 }
                 
-                // GHOST: with the flip animation the snapshot goes once the new camera runs (the second stays the ceiling)
+                // Release the snapshot as soon as the new camera runs.
                 self.ggSupport.holdPositionChangeSnapshot(camera: self.camera, previewView: self.mainPreviewView, release: action)
                 
                 self.requestUpdateLayout(transition: .immediate)

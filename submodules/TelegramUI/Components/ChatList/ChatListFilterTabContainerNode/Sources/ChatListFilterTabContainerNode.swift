@@ -716,7 +716,8 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
         let previousContentWidth = self.scrollNode.view.contentSize.width
         
         if self.currentParams?.presentationData.theme !== presentationData.theme {
-            self.selectedBackgroundNode.image = generateStretchableFilledCircleImage(diameter: 36.0, color: presentationData.theme.chatList.itemHighlightedBackgroundColor)
+            let color = GGFlashStormView.folderSelectionColor(isDark: presentationData.theme.overallDarkAppearance) ?? presentationData.theme.chatList.itemHighlightedBackgroundColor
+            self.selectedBackgroundNode.image = generateStretchableFilledCircleImage(diameter: 36.0, color: color)
         }
         
         if isReordering {

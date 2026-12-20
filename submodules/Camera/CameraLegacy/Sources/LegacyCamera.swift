@@ -286,9 +286,12 @@ private final class CameraContext {
             
             mainDeviceContext.output.markPositionChange(position: targetPosition)
         } else {
-            self.session.session.stopRunning()
+            let isRoundVideo = self.initialConfiguration.isRoundVideo
+            if !isRoundVideo {
+                self.session.session.stopRunning()
+            }
+            self.modeChange = .position
             self.configure {
-                let isRoundVideo = self.initialConfiguration.isRoundVideo
                 self.mainDeviceContext?.invalidate(switchAudio: !isRoundVideo)
                 
                 let targetPosition: Camera.Position
@@ -299,7 +302,6 @@ private final class CameraContext {
                 }
                 self.positionValue = targetPosition
                 self._positionPromise.set(targetPosition)
-                self.modeChange = .position
                 
                 let preferWide = self.initialConfiguration.preferWide || isRoundVideo
                 let preferLowerFramerate = self.initialConfiguration.preferLowerFramerate || isRoundVideo
@@ -308,12 +310,13 @@ private final class CameraContext {
                 if isRoundVideo {
                     mainDeviceContext.output.markPositionChange(position: targetPosition)
                 }
-                
-                self.queue.after(0.5) {
-                    self.modeChange = .none
-                }
             }
-            self.session.session.startRunning()
+            if !isRoundVideo {
+                self.session.session.startRunning()
+            }
+            self.queue.after(isRoundVideo ? 0.12 : 0.5) {
+                self.modeChange = .none
+            }
         }
     }
     

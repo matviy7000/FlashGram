@@ -103,6 +103,8 @@
   "antiDelete.menu.historyKeywords": "سجل حذف تعديلات أرشيف تصدير استيراد",
   "antiDelete.menu.keepMedia": "حفظ وسائط الرسائل المحذوفة",
   "antiDelete.menu.keepMediaInfo": "تبقى الملفات حتى عند مسح ذاكرة التخزين المؤقت. باستثناء المحادثات السرية",
+  "antiDelete.menu.prefetchVoiceAndVideo": "التنزيل التلقائي للرسائل الصوتية والفيديو",
+  "antiDelete.menu.prefetchVoiceAndVideoInfo": "تنزيل الرسائل الصوتية ومقاطع الفيديو الدائرية الواردة في الخلفية حتى عندما لا تكون المحادثة مفتوحة.",
   "antiDelete.menu.keepOwn": "حفظ رسائلك عند حذفها للجميع",
   "antiDelete.menu.keepOwnInfo": "رسائلك الصادرة فقط. الحذف مرة أخرى يحذفها فعليًا",
   "antiDelete.menu.keepSelfDestructing": "حفظ الرسائل ذاتية التدمير",

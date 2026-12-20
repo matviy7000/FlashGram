@@ -1901,7 +1901,8 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     selectedTab: selectedTab,
                     isEditing: isEditing,
                     liftWhileSwitching: layout.deviceMetrics.type != .tablet,
-                    ggCompactSpacing: ggStrip.compactTabs // GHOST: see ggStrip
+                    ggCompactSpacing: ggStrip.compactTabs, // GHOST: see ggStrip
+                    selectionFill: GGFlashStormView.folderSelectionColor(isDark: self.presentationData.theme.overallDarkAppearance)
                 ))
             }
                 

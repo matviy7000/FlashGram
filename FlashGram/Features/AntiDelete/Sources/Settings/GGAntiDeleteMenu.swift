@@ -100,6 +100,15 @@ enum GGAntiDeleteMenu {
             isVisible: { _ in GGAntiDeleteMenu.capturesAnything }
         ))
         GGMenuRegistry.register(GGMenuRow(
+            id: "antiDelete.prefetchVoiceAndVideo",
+            section: main,
+            order: 550,
+            title: { GGStrings.AntiDelete.Menu.prefetchVoiceAndVideo },
+            subtitle: { GGStrings.AntiDelete.Menu.prefetchVoiceAndVideoInfo },
+            kind: .toggle(.global(GGAntiDeleteSettings.prefetchVoiceAndVideo)),
+            isVisible: { _ in GGAntiDeleteSettings.enabled.value }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
             id: "antiDelete.transparency",
             section: main,
             order: 600,

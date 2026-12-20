@@ -83,7 +83,20 @@ public struct GGMessageEditRequest {
     public let transaction: Transaction
 }
 
+public struct GGIncomingMessagesRequest {
+    public let ids: [MessageId]
+    public let accountPeerId: PeerId
+    public let transaction: Transaction
+
+    public var accountId: AccountRecordId? {
+        return GGAccountHooks.accountId(forAccountPeerId: self.accountPeerId)
+    }
+}
+
 public enum GGUpdateHooks {
+    /// Observer. Incoming cloud voice and video messages delivered at the top of a history.
+    public static let incomingMessagesStored = GGHookPoint<(GGIncomingMessagesRequest) -> Void>("updates.incomingMessagesStored")
+
     /// Policy (union). Returns the ids the feature keeps (and has marked). The rest is deleted
     /// as in upstream. Called for every source in `GGDeletionSource`.
     public static let messagesWillBeDeleted = GGHookPoint<(GGDeletionRequest) -> Set<MessageId>>("updates.messagesWillBeDeleted")
@@ -192,4 +205,29 @@ func ggEditedMessageAttributes(previous: Message, updatedText: String, updatedMe
         result = handler(request, result)
     }
     return result
+}
+
+
+func ggNotifyIncomingMessagesStored(_ messages: [StoreMessage], transaction: Transaction, accountPeerId: PeerId) {
+    if GGUpdateHooks.incomingMessagesStored.isEmpty {
+        return
+    }
+    let ids = messages.compactMap { message -> MessageId? in
+        guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud, message.flags.contains(.Incoming) else {
+            return nil
+        }
+        return message.media.contains(where: { media in
+            guard let file = media as? TelegramMediaFile else {
+                return false
+            }
+            return file.isVoice || file.isInstantVideo
+        }) ? id : nil
+    }
+    if ids.isEmpty {
+        return
+    }
+    let request = GGIncomingMessagesRequest(ids: ids, accountPeerId: accountPeerId, transaction: transaction)
+    for handler in GGUpdateHooks.incomingMessagesStored.handlers {
+        handler(request)
+    }
 }

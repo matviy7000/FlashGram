@@ -34,6 +34,9 @@ public enum GGAntiDeleteShared {
 
         let isApp = GGCore.environment?.process.isApp ?? true
         if isApp {
+            GGUpdateHooks.incomingMessagesStored.register({ request in
+                GGAntiDeleteMediaPrefetch.shared.enqueue(request)
+            })
             GGAccountHooks.accountWillStart.register({ context in
                 GGAntiDeleteAccounts.shared.accountDidStart(context)
                 if !context.isSupplementary {
@@ -42,6 +45,7 @@ public enum GGAntiDeleteShared {
             })
             GGAccountHooks.accountWillBeRemoved.register({ id in
                 GGAntiDeleteAccounts.shared.accountWillBeRemoved(id)
+                GGAntiDeleteMediaPrefetch.shared.removeAccount(id)
             })
         }
     }

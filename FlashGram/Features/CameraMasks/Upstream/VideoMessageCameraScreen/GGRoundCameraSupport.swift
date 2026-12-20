@@ -313,13 +313,7 @@ final class GGRoundCameraSupport {
         }
     }
 
-    /// Upstream covers the preview of a single-camera session (60 fps, 0.5×, a phone without two
-    /// cameras at once) with a snapshot of the last frame for a fixed second while it switches. With
-    /// the flip the circle turned over to the old camera's frozen frame and the new one came a second
-    /// later (owner, build 197). With the flip on the snapshot goes when the camera says the switch is
-    /// done: its mode change back to `.none` (CameraNeo 0.2 s after the session commit, the legacy
-    /// camera 0.5 s after the restart) or the preview running again after the legacy restart. The
-    /// second stays the ceiling; `release` runs once. Off = upstream's fixed second.
+    /// Cover the single-camera switch until the preview is ready, with a one-second fallback.
     func holdPositionChangeSnapshot(camera: CameraProtocol?, previewView: CameraSimplePreviewView, release: @escaping () -> Void) {
         let disposable = DisposableSet()
         self.flipSnapshotDisposable.set(disposable)
@@ -333,24 +327,19 @@ final class GGRoundCameraSupport {
             release()
         }
         Queue.mainQueue().after(1.0, releaseOnce)
-        guard GGRoundVideoSettings.flipAnimation.value, let camera else {
+        guard let camera else {
             return
         }
-        var sawPositionChange = false
         disposable.add((camera.modeChange
-        |> filter { mode -> Bool in
-            if mode == .position {
-                sawPositionChange = true
-                return false
-            }
-            return mode == .none && sawPositionChange
-        }
+        |> deliverOnMainQueue
+        |> filter { $0 == .none }
         |> take(1)
-        |> deliverOnMainQueue).startStrict(next: { _ in
+        |> delay(0.06, queue: Queue.mainQueue())).startStrict(next: { _ in
             releaseOnce()
         }))
         var sawStopped = false
         disposable.add((previewView.isPreviewing
+        |> deliverOnMainQueue
         |> filter { isPreviewing -> Bool in
             if !isPreviewing {
                 sawStopped = true
@@ -359,7 +348,7 @@ final class GGRoundCameraSupport {
             return sawStopped
         }
         |> take(1)
-        |> delay(0.1, queue: Queue.mainQueue()) // the first frames of the restarted session
+        |> delay(0.06, queue: Queue.mainQueue()) // the first frames of the restarted session
         ).startStrict(next: { _ in
             releaseOnce()
         }))
@@ -388,7 +377,7 @@ final class GGRoundCameraSupport {
         }
         animation.values = values
         animation.keyTimes = keyTimes
-        animation.duration = 0.58
+        animation.duration = 0.32
         animation.isRemovedOnCompletion = true
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak containerView] in

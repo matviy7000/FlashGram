@@ -271,7 +271,8 @@ func confirmStoredMessagesOnce(accountPeerId: PeerId, postbox: Postbox, source: 
 func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) -> [MessageId] {
     var regularIds: [MessageId] = []
     var channelIds: [MessageId] = []
-    for id in ids {
+    let remaining = ggMessageIdsToDelete(ids, source: .historyValidation, transaction: transaction, accountPeerId: nil)
+    for id in remaining {
         if id.peerId.namespace == Namespaces.Peer.CloudChannel {
             channelIds.append(id)
         } else {

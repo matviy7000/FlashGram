@@ -2864,3 +2864,12 @@ The layer 234 integration keeps `updateChannelTooLong`'s last-message raise (Rec
 snapshots' refresh and deletions ("Forum topics an answer carries"); topic edits are `EditForumTopic`. News and agent
 updates use their enabled Core API conditions on this branch. Generic request wrappers forward their inner response
 parser without changing sync ordering.
+
+
+### FlashGram retained messages
+
+Replay of received deletions (global ids, explicit message ids and minimum available ids), stored-message confirmation,
+and both history-validation paths apply the anti-delete hooks before removing messages or their cached resources.
+Deletion events report the ids actually removed. New incoming voice and round video messages delivered at the top of
+a history notify the optional app-side prefetch observer after storage; the observer enqueues identifiers and
+downloads resources outside the replay transaction. Ordinary server edits also preserve the configured edit history.

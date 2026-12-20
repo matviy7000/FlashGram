@@ -87,6 +87,8 @@
   "antiDelete.menu.historyKeywords": "history deletions edits archive export import",
   "antiDelete.menu.keepMedia": "Keep media of deleted messages",
   "antiDelete.menu.keepMediaInfo": "Files stay even when the cache is cleared. Except secret chats",
+  "antiDelete.menu.prefetchVoiceAndVideo": "Auto-download voice and video messages",
+  "antiDelete.menu.prefetchVoiceAndVideoInfo": "Download incoming voice and round video messages in the background, even when the chat is unopened.",
   "antiDelete.menu.keepOwn": "Keep your own when deleted for everyone",
   "antiDelete.menu.keepOwnInfo": "Only your outgoing messages. Deleting again removes them for real",
   "antiDelete.menu.keepSelfDestructing": "Keep self-destructing messages",
