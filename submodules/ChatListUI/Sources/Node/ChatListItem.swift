@@ -2495,9 +2495,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         if let item = self.item, case let .peer(peerData) = item.content, peerData.customMessageListData?.isInTransparentContainer == true {
             allowsRevealHighlight = false
         }
+        let suppressStormHighlight = self.item.map { ggChatListUsesStorm($0) && !$0.interaction.isSideListMode } ?? false
+        if suppressStormHighlight { allowsRevealHighlight = false }
         // Only a pre-existing selection participates in deselection progress.
         // An unrelated row (or its swipe surface) must not acquire that highlight.
-        let baseAlpha = self.reallyHighlighted ? highlightProgress : (self.highlightedBackgroundNode.supernode != nil && !self.isRevealOptionsActive ? 1.0 - highlightProgress : 0.0)
+        let baseAlpha = suppressStormHighlight ? 0.0 : (self.reallyHighlighted ? highlightProgress : (self.highlightedBackgroundNode.supernode != nil && !self.isRevealOptionsActive ? 1.0 - highlightProgress : 0.0))
         self.updateRevealOptionsHighlightedBackgroundNode(self.highlightedBackgroundNode, isHighlighted: baseAlpha > 0, transition: transition, aboveNodes: [self.separatorNode, self.backgroundNode], highlightAlpha: baseAlpha, allowsRevealHighlight: allowsRevealHighlight)
         if self.highlightedBackgroundNode.alpha > 0 && self.highlightedBackgroundNode.supernode != nil {
             if let compoundHighlightingNode = self.compoundHighlightingNode {
@@ -5978,12 +5980,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     transition.updateFrame(node: strongSelf.backgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.contentSize.width, height: itemHeight)))
                     let backgroundColor: UIColor
                     let highlightedBackgroundColor: UIColor
-                    if item.selected {
+                    if ggChatListUsesStorm(item) && !item.interaction.isSideListMode {
+                        backgroundColor = ggChatListStormWashColor(theme: item.presentationData.theme)
+                        highlightedBackgroundColor = .clear
+                    } else if item.selected {
                         backgroundColor = theme.itemSelectedBackgroundColor
                         highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
-                    } else if case .chatList = item.index, !item.interaction.isSearchMode,
-                              item.presentationData.theme.overallDarkAppearance, GGFlashState.shared.isDesignEnabled {
-                        backgroundColor = theme.itemBackgroundColor.withAlphaComponent(CGFloat(GGAppearanceSnapshot.current.chatListBackgroundAlpha))
+                    } else if ggChatListUsesStorm(item) {
+                        backgroundColor = ggChatListStormWashColor(theme: item.presentationData.theme)
                         highlightedBackgroundColor = theme.itemHighlightedBackgroundColor
                     } else if isPinned && item.appearsPinned {
                         if case let .groupReference(groupReferenceData) = item.content, groupReferenceData.hiddenByDefault {
@@ -6451,6 +6455,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     }
     
     public func flashHighlight() {
+        if let item = self.item, ggChatListUsesStorm(item), !item.interaction.isSideListMode { return }
         if self.highlightedBackgroundNode.supernode == nil {
             self.insertSubnode(self.highlightedBackgroundNode, aboveSubnode: self.separatorNode)
             self.highlightedBackgroundNode.alpha = 0.0
@@ -6560,6 +6565,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
         }
     }
+}
+
+/// Both chat list implementations and their headers use the same appearance snapshot.
+public func ggChatListStormWashColor(theme: PresentationTheme) -> UIColor {
+    return theme.chatList.itemBackgroundColor.withAlphaComponent(CGFloat(GGAppearanceSnapshot.current.chatListBackgroundAlpha))
+}
+
+private func ggChatListUsesStorm(_ item: ChatListItem) -> Bool {
+    guard case .chatList = item.index else { return false }
+    return !item.interaction.isSearchMode && item.presentationData.theme.overallDarkAppearance && GGFlashState.shared.isDesignEnabled
 }
 
 private class StarView: UIView {

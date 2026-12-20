@@ -11,6 +11,7 @@ private final class DownloadHarness {
     var online: ((GGMusicTrack) -> Signal<FileMediaReference?, NoError>)?
     var fetch: ((MessageId, FileMediaReference) -> Signal<FetchResourceSourceType, FetchResourceError>)?
     var data: ((TelegramMediaFile) -> Signal<MediaResourceData, NoError>)?
+    var artwork: ((GGMusicTrack) -> Signal<Bool, NoError>)?
     var events: [String] = []
     var copies: [(GGMusicTrack, GGMusicFileLease, (Bool) -> Void)] = []
     var removals: [[GGMusicTrack]] = []
@@ -36,7 +37,8 @@ private final class DownloadHarness {
                 self?.removals.append(tracks)
                 completion?()
             }, scheduleTimeout: { [weak self] completion in self?.clock.schedule(completion) ?? EmptyDisposable },
-            dispatchNext: { [weak self] in self?.dispatched.append($0) })
+            dispatchNext: { [weak self] in self?.dispatched.append($0) },
+            cacheArtwork: { [weak self] track, _, _ in self?.artwork?(track) ?? .single(true) })
     }
 
     func completeData() {
@@ -49,6 +51,28 @@ private final class DownloadHarness {
 }
 
 final class GGMusicDownloadTests: GGMusicTestCase {
+    func testAudioDownloadWaitsForArtworkButMissingCoverDoesNotFailTheTrack() {
+        ggMusicOnMain {
+            let track = GGMusicFixtures.track()
+            let harness = DownloadHarness([track])
+            let artwork = Promise<Bool>()
+            harness.artwork = { _ in artwork.get() }
+            harness.completeData()
+            var state = GGMusicDownloadState()
+            let observer = harness.queue.state.start(next: { state = $0 })
+            defer { observer.dispose(); harness.queue.cancel() }
+            harness.queue.start([track])
+            XCTAssertEqual(harness.copies.count, 1)
+            harness.copies[0].2(true)
+            XCTAssertTrue(state.running)
+            XCTAssertEqual(state.finished, 0)
+            artwork.set(.single(false))
+            harness.drain()
+            XCTAssertFalse(state.running)
+            XCTAssertEqual(state.finished, 1)
+            XCTAssertEqual(state.failed, 0)
+        }
+    }
     func testNestedCancelSkipsObsoleteRunningStateForRemainingObservers() {
         ggMusicOnMain {
             let track = GGMusicFixtures.track()

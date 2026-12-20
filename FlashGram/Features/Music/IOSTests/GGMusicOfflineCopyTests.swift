@@ -45,6 +45,31 @@ final class GGMusicOfflineCopyTests: GGMusicTestCase {
         }
     }
 
+    func testOfflineCoverSurvivesReadAndCannotBelongToAnotherSnapshot() throws {
+        try ggMusicOnMain {
+            try self.scratch { directory, source in
+                let track = GGMusicFixtures.track()
+                XCTAssertTrue(GGMusicDownloads.copy(path: source.path, track: track, directory: directory, lease: GGMusicFileLease()))
+                let audio = directory.appendingPathComponent(GGMusicLibrary.offlineFileName(track))
+                let cover = Data([0xff, 0xd8, 1, 2, 0xff, 0xd9])
+                XCTAssertTrue(GGMusicOfflineArtwork.write(cover, forAudio: audio))
+                XCTAssertEqual(GGMusicOfflineArtwork.read(forAudio: audio), cover)
+                let changed = try GGMusicFixtures.changed(track, ["title": "edited recording"])
+                let otherAudio = directory.appendingPathComponent(GGMusicLibrary.offlineFileName(changed))
+                XCTAssertNil(GGMusicOfflineArtwork.read(forAudio: otherAudio))
+                let cancelled = GGMusicFileLease()
+                cancelled.cancel()
+                XCTAssertFalse(GGMusicOfflineArtwork.write(Data([0]), forAudio: audio, lease: cancelled))
+                XCTAssertEqual(GGMusicOfflineArtwork.read(forAudio: audio), cover)
+                try FileManager.default.removeItem(at: audio)
+                XCTAssertNil(GGMusicOfflineArtwork.read(forAudio: audio))
+                XCTAssertFalse(GGMusicOfflineArtwork.write(cover, forAudio: audio))
+                GGMusicOfflineArtwork.remove(forAudio: audio)
+                XCTAssertFalse(GGMusicOfflineArtwork.hasCover(forAudio: audio))
+            }
+        }
+    }
+
     func testCopyReusesOnlyMatchingValidSnapshotAndRepairsOwnedInvalidCopy() throws {
         try ggMusicOnMain {
             try self.scratch { directory, source in

@@ -204,7 +204,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     /// The server's killswitch for swipes between tabs (`ios_killswitch_disable_tab_swipe`, wired by
     /// `TelegramRootController`), asked again at every use. While it answers true the tab bar takes no swipe
     /// (`takesSwipesBetweenTabs` is false, so the chat lists' folder pagers keep their outward swipes and the story
-    /// camera's, as before the swipe) and loads no tab ahead of time beside the selected one.
+    /// camera's, as before the swipe). Flash tabs may still be prepared for taps.
     public var swipesBetweenTabsDisabled: () -> Bool = { false }
     
     private var theme: PresentationTheme
@@ -454,7 +454,6 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             animated = false
         }
         var commitAfterLayout: (() -> Void)?
-        var needsSynchronousDisplay = true
         
         let tabBarSelectedIndex = self.selectedIndex
         self.tabBarControllerNode.updateSelectedIndex(index: tabBarSelectedIndex)
@@ -489,9 +488,6 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.currentController?.inFocusUpdated(isInFocus: self.isInFocus)
 
         if let currentController = self.currentController {
-            if usesFlashTabBackground {
-                needsSynchronousDisplay = !currentController.isNodeLoaded
-            }
             currentController.willMove(toParent: self)
             self.addChild(currentController)
             
@@ -527,7 +523,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             self.containerLayoutUpdated(layout, transition: .immediate)
         }
         if usesFlashTabBackground, let currentController = self.currentController {
-            self.connectCurrentController(currentController, ensureDisplay: needsSynchronousDisplay)
+            // The incoming tab already has its layout and storm background. Let its
+            // content draw normally instead of blocking the tap on the entire node tree.
+            self.connectCurrentController(currentController, ensureDisplay: false)
         }
         commitAfterLayout?()
         
@@ -978,21 +976,30 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
         let generation = self.neighbourPreloadGeneration
         Queue.mainQueue().after(0.6, { [weak self] in
-            guard let self, self.neighbourPreloadGeneration == generation else {
-                return
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.neighbourPreloadGeneration == generation else { return }
+                    self.preloadNeighbour()
+                }
             }
-            self.preloadNeighbour()
         })
     }
     
     private func preloadNeighbour() {
-        guard self.isNodeLoaded, self.tabSwipe == nil, !self.swipesBetweenTabsDisabled(), let layout = self.validLayout, layout.metrics.widthClass == .compact, self.tabBarControllerNode.sidePlacement(for: layout) == nil else {
+        guard self.isNodeLoaded, self.isInFocus, self.view.window != nil, self.tabSwipe == nil,
+              self.usesFlashTabBackground || !self.swipesBetweenTabsDisabled(), let layout = self.validLayout,
+              layout.metrics.widthClass == .compact, self.tabBarControllerNode.sidePlacement(for: layout) == nil else {
             return
         }
         guard let currentController = self.currentController, let selectedIndex = self.controllers.firstIndex(where: { $0 === currentController }) else {
             return
         }
-        for index in [selectedIndex - 1, selectedIndex + 1] {
+        // Flash tabs also open by tapping only. Prepare every unloaded tab in
+        // order of distance, one at a time after the visible tab has appeared.
+        let indices = self.usesFlashTabBackground
+            ? self.controllers.indices.filter { $0 != selectedIndex }.sorted { abs($0 - selectedIndex) < abs($1 - selectedIndex) }
+            : [selectedIndex - 1, selectedIndex + 1]
+        for index in indices {
             if index < 0 || index >= self.controllers.count {
                 continue
             }
@@ -1136,6 +1143,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             self.cancelTabSwipeRecognizer()
         }
         self.currentController?.inFocusUpdated(isInFocus: isInFocus)
+        if isInFocus && self.usesFlashTabBackground { self.scheduleNeighbourPreload() }
     }
         
     public func setControllers(_ controllers: [ViewController], selectedIndex: Int?) {

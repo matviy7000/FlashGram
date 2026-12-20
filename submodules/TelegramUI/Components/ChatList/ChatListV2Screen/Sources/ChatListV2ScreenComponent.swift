@@ -534,7 +534,7 @@ final class ChatListV2ScreenComponent: Component {
                 isForum = false
             }
             let headerTint = usesStormBackdrop && !isForum
-                ? environment.theme.chatList.itemBackgroundColor.withAlphaComponent(0.80) : nil
+                ? ggChatListStormWashColor(theme: environment.theme) : nil
             let headerPanelTint = usesStormBackdrop && isForum
                 ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
             let headerPanels = (environment.controller() as? ChatListV2Screen)?.headerPanels(isTablet: environment.deviceMetrics.type == .tablet, backgroundTint: headerPanelTint, headerPaintsBackdrop: headerTint != nil)
@@ -580,6 +580,7 @@ final class ChatListV2ScreenComponent: Component {
             let active = theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
             let animate = self.isShown && GGFlashStormView.isAnimationsEnabled
             self.flashStorm.configure(active: active, animate: animate)
+            self.flashStorm.setChatListShadeOpacity(ggChatListStormWashColor(theme: theme).cgColor.alpha)
             self.inlinePage?.updateFlashStorm(active: active, animate: animate)
         }
 

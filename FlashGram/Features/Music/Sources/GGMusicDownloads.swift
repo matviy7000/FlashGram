@@ -25,6 +25,7 @@ struct GGMusicDownloadDependencies {
     let remove: ([GGMusicTrack], (() -> Void)?) -> Void
     let scheduleTimeout: (@escaping () -> Void) -> Disposable
     var dispatchNext: (@escaping () -> Void) -> Void = { Queue.mainQueue().justDispatch($0) }
+    var cacheArtwork: (GGMusicTrack, FileMediaReference, GGMusicFileLease) -> Signal<Bool, NoError> = { _, _, _ in .single(true) }
 }
 
 /// Only the synchronous startup owns the confirmation. Signal generators may
@@ -47,7 +48,9 @@ private final class GGMusicDownloadJob {
     let fetch = MetaDisposable()
     let data = MetaDisposable()
     let resolve = MetaDisposable()
+    let artwork = MetaDisposable()
     let timeout = MetaDisposable()
+    var audioCopied = false
 
     init(track: GGMusicTrack) { self.track = track }
     func cancel() {
@@ -56,6 +59,7 @@ private final class GGMusicDownloadJob {
         self.fetch.dispose()
         self.data.dispose()
         self.resolve.dispose()
+        self.artwork.dispose()
     }
     deinit { self.cancel() }
 }
@@ -63,7 +67,7 @@ private final class GGMusicDownloadJob {
 /// One foreground queue per root/account. Offline copies live outside MediaBox's evictable cache.
 /// All copies and removals share a serial queue; cancelling only disposes this queue's fetch handles.
 final class GGMusicDownloads {
-    private static let io = Queue(name: "GGMusicOfflineFiles")
+    static let io = Queue(name: "GGMusicOfflineFiles")
     private let dependencies: GGMusicDownloadDependencies
     private var generation = UUID()
     // A job may finish synchronously during start(). Keep the whole run's owner
@@ -101,6 +105,8 @@ final class GGMusicDownloads {
             let timer = SwiftSignalKit.Timer(timeout: 600.0, repeat: false, completion: completion, queue: .mainQueue())
             timer.start()
             return ActionDisposable { timer.invalidate() }
+        }, cacheArtwork: { track, reference, lease in
+            GGMusicArtwork.cacheOfflineCover(track, context: context, reference: reference, lease: lease)
         }))
     }
 
@@ -225,9 +231,9 @@ final class GGMusicDownloads {
         self.progress.currentId = track.id
         self.promise.set(self.progress)
         guard self.authorizeStart(token, admission: admission) else { return }
-        job.timeout.set(self.dependencies.scheduleTimeout { [weak self] in
-            guard let self, self.authorizeStart(token, admission: admission) else { return }
-            self.finish(failed: true, admission: admission)
+        job.timeout.set(self.dependencies.scheduleTimeout { [weak self, weak job] in
+            guard let self, let job, self.job === job, self.authorizeStart(token, admission: admission) else { return }
+            self.finish(failed: !job.audioCopied, admission: admission)
         })
         guard self.authorizeStart(token, admission: admission) else { return }
         let lease = job.lease
@@ -246,9 +252,9 @@ final class GGMusicDownloads {
             let fetchSignal = self.dependencies.fetch(messageId, reference)
             guard self.authorizeStart(token, admission: admission) else { return }
             fetch.set((fetchSignal
-            |> deliverOnMainQueue).start(error: { [weak self] _ in
-                guard let self, self.authorizeStart(token, admission: admission) else { return }
-                self.finish(failed: true, admission: admission)
+            |> deliverOnMainQueue).start(error: { [weak self, weak job] _ in
+                guard let self, let job, self.job === job, self.authorizeStart(token, admission: admission) else { return }
+                self.finish(failed: !job.audioCopied, admission: admission)
             }))
             guard self.authorizeStart(token, admission: admission) else { return }
             let data = MetaDisposable()
@@ -274,17 +280,28 @@ final class GGMusicDownloads {
                 check.set((checkSignal
                 |> then(.single(nil))
                 |> take(1)
-                |> deliverOnMainQueue).start(next: { [weak self] current in
-                    guard let self, self.authorizeStart(token, admission: admission) else { return }
+                |> deliverOnMainQueue).start(next: { [weak self, weak job] current in
+                    guard let self, let job, self.job === job, self.authorizeStart(token, admission: admission) else { return }
                     let saved = self.dependencies.savedTracks()
                     guard self.authorizeStart(token, admission: admission) else { return }
                     guard current != nil, saved.contains(track) else {
                         self.finish(failed: true, admission: admission)
                         return
                     }
-                    self.dependencies.copy(value.path, track, lease) { [weak self] success in
-                        guard let self, self.authorizeStart(token, admission: admission) else { return }
-                        self.finish(failed: !success, admission: admission)
+                    self.dependencies.copy(value.path, track, lease) { [weak self, weak job] success in
+                        guard let self, let job, self.job === job, self.authorizeStart(token, admission: admission) else { return }
+                        guard success, let current else { self.finish(failed: true, admission: admission); return }
+                        job.audioCopied = true
+                        let artwork = MetaDisposable()
+                        job.artwork.set(artwork)
+                        guard self.authorizeStart(token, admission: admission) else { return }
+                        let signal = self.dependencies.cacheArtwork(track, current, lease)
+                        guard self.authorizeStart(token, admission: admission) else { return }
+                        artwork.set((signal |> then(.single(false)) |> take(1) |> deliverOnMainQueue).start(next: { [weak self] _ in
+                            guard let self, self.authorizeStart(token, admission: admission) else { return }
+                            // An audio file without artwork is still a successful download.
+                            self.finish(failed: false, admission: admission)
+                        }))
                     }
                 }))
                 let _ = self.authorizeStart(token, admission: admission)
@@ -324,6 +341,7 @@ final class GGMusicDownloads {
         // Player shutdown crosses renderer queues. Unlink on the file worker
         // only after every player using the resource has released it.
         try? MediaPlayerResourceFile.remove(path: url.path) {
+            defer { GGMusicOfflineArtwork.remove(forAudio: url) }
             try FileManager.default.removeItem(at: url)
         }
     }

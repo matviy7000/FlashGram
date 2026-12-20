@@ -32,7 +32,6 @@ import GlassControls
 import SideColumnLayout
 import GGHooks // GHOST: chat list chrome points
 import ChatListTitleView // GHOST: folder strip and header style (GGChatListStyleHooks)
-import GGAppearanceSettings
 
 public enum ChatListContainerNodeFilter: Equatable {
     case all
@@ -1624,6 +1623,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let theme = self.presentationData.theme
         let active = GGFlashStormView.isDesignEnabled && theme.overallDarkAppearance
         self.flashStormView.configure(active: active, animate: active && GGFlashStormView.isAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled, isDark: theme.overallDarkAppearance)
+        self.flashStormView.setChatListShadeOpacity(ggChatListStormWashColor(theme: theme).cgColor.alpha)
     }
 
     private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {
@@ -1640,7 +1640,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             isForum = false
         }
         let headerTint = usesStormBackdrop && !isForum
-            ? self.presentationData.theme.chatList.itemBackgroundColor.withAlphaComponent(CGFloat(GGAppearanceSnapshot.current.chatListBackgroundAlpha)) : nil
+            ? ggChatListStormWashColor(theme: self.presentationData.theme) : nil
         let headerPanelTint = usesStormBackdrop && isForum
             ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant)?.withAlphaComponent(0.84) : nil
         

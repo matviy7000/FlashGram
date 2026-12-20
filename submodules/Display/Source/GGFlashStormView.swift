@@ -14,6 +14,16 @@ public final class GGFlashStormView: UIView {
     private static let flashClouds = UIImage(named: "FlashStormClouds.jpg", in: .main, compatibleWith: nil)
     private static let reverseFlashClouds = UIImage(named: "ReverseFlashStormClouds.jpg", in: .main, compatibleWith: nil)
 
+    private final class CityGeometry {
+        let paths: [CGPath]
+        init(paths: [CGPath]) { self.paths = paths }
+    }
+    private static let cityGeometryCache: NSCache<NSString, CityGeometry> = {
+        let cache = NSCache<NSString, CityGeometry>()
+        cache.countLimit = 12
+        return cache
+    }()
+
     public static var isDesignEnabled: Bool { GGFlashState.shared.isDesignEnabled }
     public static var isReverseFlash: Bool { GGFlashState.shared.isReverseFlash }
     public static var currentVariant: GGFlashThemeVariant { GGFlashState.shared.variant }
@@ -170,6 +180,16 @@ public final class GGFlashStormView: UIView {
         NotificationCenter.default.removeObserver(self)
     }
 
+    public func setChatListShadeOpacity(_ opacity: CGFloat) {
+        guard self.style == .chatList else { return }
+        let value = Float(max(0.0, min(1.0, opacity)))
+        guard self.headerShade.opacity != value else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.headerShade.opacity = value
+        CATransaction.commit()
+    }
+
     public func configure(active: Bool, animate: Bool, isDark: Bool = true, variant: GGFlashThemeVariant? = nil,
                           lightningFraction: Double? = nil, showsCity: Bool? = nil) {
         let variant = variant ?? Self.currentVariant
@@ -282,6 +302,13 @@ public final class GGFlashStormView: UIView {
         let width = self.bounds.width
         let height = self.bounds.height
         guard width > 1, height > 1 else { return }
+        // The skyline is deterministic for a size and the call/non-call geometry.
+        // Reuse immutable paths across tabs and profile/settings screens.
+        let key = "\(width)x\(height):\(self.style == .call)" as NSString
+        if let cached = Self.cityGeometryCache.object(forKey: key) {
+            self.applyCityGeometry(cached)
+            return
+        }
         var random = SceneRandom(seed: 753)
         let paths = [CGMutablePath(), CGMutablePath()]
         let farLights = CGMutablePath()
@@ -320,16 +347,19 @@ public final class GGFlashStormView: UIView {
                 }
             }
         }
-        self.farBuildings.path = paths[0]
-        self.farWindows.path = farLights
-        self.nearBuildings.path = paths[1]
-        for (layer, path) in zip(self.windows, lights) { layer.path = path }
         let embers = CGMutablePath()
         for _ in 0 ..< 46 {
             let radius = random.next() * 1.10 + 0.38
             embers.addEllipse(in: CGRect(x: random.next() * width, y: random.next() * height, width: radius * 2, height: radius * 2))
         }
-        self.embers.path = embers
+        let geometry = CityGeometry(paths: [paths[0], farLights, paths[1], lights[0], lights[1], embers])
+        Self.cityGeometryCache.setObject(geometry, forKey: key)
+        self.applyCityGeometry(geometry)
+    }
+
+    private func applyCityGeometry(_ geometry: CityGeometry) {
+        let layers = [self.farBuildings, self.farWindows, self.nearBuildings] + self.windows + [self.embers]
+        for (layer, path) in zip(layers, geometry.paths) { layer.path = path }
     }
 
     private func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, width: CGFloat,
@@ -405,11 +435,10 @@ public final class GGFlashStormView: UIView {
             return
         }
         self.pauseAnimation()
-        guard self.active, self.animated, let window = self.window, !self.bounds.isEmpty,
+        guard self.active, self.animated, let window = self.window, !self.bounds.isEmpty, self.backdrop.frame == self.bounds,
               window.windowScene.map({ $0.activationState == .foregroundActive }) ?? (UIApplication.shared.applicationState == .active),
               !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        self.setStillLightning(visible: false)
         let driftingCloudLayers: [CALayer] = [self.cloudTexture] + self.clouds
         for (index, cloud) in driftingCloudLayers.enumerated() {
             let drift = CABasicAnimation(keyPath: "transform.translation.x")
@@ -421,7 +450,9 @@ public final class GGFlashStormView: UIView {
             drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             cloud.add(drift, forKey: "stormDrift")
         }
-        self.strike()
+        // Keep the still lightning visible during the first frame. Build the
+        // animated strike after the incoming tab has had time to draw.
+        self.scheduleStrike(after: 0.30)
     }
 
     private func scheduleStrike(after interval: TimeInterval) {
@@ -434,7 +465,11 @@ public final class GGFlashStormView: UIView {
     }
 
     private func strike() {
-        guard self.active, self.animated, self.lightningFraction > 0 else { return }
+        guard self.active, self.animated, self.lightningFraction > 0, self.window != nil, !self.isHidden else {
+            self.pauseAnimation()
+            return
+        }
+        self.setStillLightning(visible: false)
         var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
         let timing = Self.strikeTiming(intensity: self.lightningFraction, variation: Double(random.next()))
         let startsOnLeft = self.primaryStartsOnLeft

@@ -497,6 +497,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         self.setVisible(true)
+        self.session.prepareOfflineArtwork()
     }
 
     override func viewDidDisappear(_ animated: Bool) {

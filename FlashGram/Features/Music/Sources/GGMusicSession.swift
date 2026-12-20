@@ -100,6 +100,13 @@ final class GGMusicSession {
     private var sleepTimer: Foundation.Timer?
     var hasSleepTimer: Bool { return self.sleepTimer != nil }
     private let disposables = DisposableSet()
+    private let artworkBackfill = MetaDisposable()
+    private var artworkRequested = false
+    private var artworkOnline = false
+    private var artworkBackfillRunning = false
+    private var artworkBackfillGeneration = UUID()
+    private var artworkBackfillSnapshot: LibrarySnapshot?
+    private var artworkBackfillDate = Date.distantPast
     private let serviceLookup = MetaDisposable()
     private var serviceLookupId: UUID?
     var isFindingAudio: Bool { return self.serviceLookupId != nil }
@@ -112,6 +119,24 @@ final class GGMusicSession {
         self.context = context
         self.librarySnapshot = GGMusicLibrary.playlists.snapshot(for: context.account.id.gg)
         self.downloads = GGMusicDownloads(context: context)
+        self.disposables.add((context.account.networkState
+        |> map { state -> Bool in
+            if case .online = state { return true }
+            return false
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] online in
+            guard let self else { return }
+            self.artworkOnline = online
+            if online {
+                self.artworkBackfillDate = .distantPast
+                self.refreshOfflineArtwork()
+            } else {
+                self.artworkBackfillGeneration = UUID()
+                self.artworkBackfill.set(nil)
+                self.artworkBackfillRunning = false
+            }
+        }))
         self.disposables.add((GGMusicLibrary.playlists.snapshots(for: context.account.id.gg)
         |> deliverOnMainQueue).start(next: { [weak self] snapshot in
             guard let self, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
@@ -123,6 +148,7 @@ final class GGMusicSession {
             // A synchronous playback observer may have saved another snapshot already.
             guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
             self.downloads.updateTracks(playlists.flatMap(\.tracks))
+            self.refreshOfflineArtwork()
             guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
             if let search = self.offlineSearch, search.expected != snapshot {
                 self.cancelDownloads()
@@ -156,6 +182,30 @@ final class GGMusicSession {
             if hadPlayerState || self.playerState != nil {
                 self.changed()
             }
+        }))
+    }
+
+    func prepareOfflineArtwork() {
+        self.artworkRequested = true
+        self.refreshOfflineArtwork()
+    }
+
+    private func refreshOfflineArtwork() {
+        guard self.artworkRequested, self.artworkOnline, !self.artworkBackfillRunning else { return }
+        let snapshot = self.librarySnapshot
+        guard self.artworkBackfillSnapshot != snapshot || Date().timeIntervalSince(self.artworkBackfillDate) >= 300.0 else { return }
+        self.artworkBackfillSnapshot = snapshot
+        self.artworkBackfillDate = Date()
+        self.artworkBackfillRunning = true
+        let generation = UUID()
+        self.artworkBackfillGeneration = generation
+        let request = MetaDisposable()
+        self.artworkBackfill.set(request)
+        request.set((GGMusicArtwork.backfillOfflineCovers(self.playlists.flatMap(\.tracks), context: self.context)
+        |> deliverOnMainQueue).start(completed: { [weak self] in
+            guard let self, self.artworkBackfillGeneration == generation else { return }
+            self.artworkBackfillRunning = false
+            if self.librarySnapshot != snapshot { self.refreshOfflineArtwork() }
         }))
     }
 
@@ -516,16 +566,22 @@ final class GGMusicSession {
 
     private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<OfflineAudio?, NoError> {
         let directory = GGMusicLibrary.directory(self.context)
+        let result: Signal<OfflineAudio?, NoError>
         switch batch.mode {
         case .channelOrInternet:
             let candidates = track.recording.flatMap { batch.channelTracks[$0] } ?? []
-            return GGMusicSongSearch.resolveDurations([track])
+            result = GGMusicSongSearch.resolveDurations([track])
             |> map { $0.first ?? track }
             |> mapToSignal { track in self.matchRecording(track, channelTracks: candidates, directory: directory) }
         case let .direct(source):
-            return GGMusicInternetAudio.download(source, for: track, directory: directory,
+            result = GGMusicInternetAudio.download(source, for: track, directory: directory,
                                                 expectedDuration: track.duration > 0 ? track.duration : nil)
             |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
+        }
+        return result |> mapToSignal { [context = self.context] audio in
+            guard let audio, audio.prepared != nil else { return .single(audio) }
+            return GGMusicArtwork.cacheOfflineCover(audio.track, context: context)
+            |> map { _ in Optional(audio) }
         }
     }
 
@@ -630,6 +686,7 @@ final class GGMusicSession {
     }
 
     deinit {
+        self.artworkBackfill.dispose()
         self.serviceLookup.dispose()
         self.sleepTimer?.invalidate()
         self.promise.invalidate()
