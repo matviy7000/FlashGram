@@ -109,7 +109,7 @@ enum F1Activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
             let attributes = F1ActivityAttributes(title: event.name, sessionID: session.id)
-            let state = F1ActivityAttributes.ContentState(status: session.title, detail: L.next, date: session.start)
+            let state = F1ActivityAttributes.ContentState(status: session.title, detail: GGStrings.Formula1.next, date: session.start)
             do {
                 _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: session.start.addingTimeInterval(60)), pushType: nil)
                 return true
