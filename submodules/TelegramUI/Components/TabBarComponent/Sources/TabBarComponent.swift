@@ -412,6 +412,7 @@ public final class TabBarComponent: Component {
         }
 
         public let content: Content
+        public let selectsItem: Bool
         public let action: (Bool) -> Void
         public let doubleTapAction: (() -> Void)?
         public let contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?
@@ -450,8 +451,9 @@ public final class TabBarComponent: Component {
             return nil
         }
         
-        public init(content: Content, action: @escaping (Bool) -> Void, doubleTapAction: (() -> Void)?, contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?) {
+        public init(content: Content, selectsItem: Bool = true, action: @escaping (Bool) -> Void, doubleTapAction: (() -> Void)?, contextAction: ((ContextGesture, ContextExtractedContentContainingView) -> Void)?) {
             self.content = content
+            self.selectsItem = selectsItem
             self.action = action
             self.doubleTapAction = doubleTapAction
             self.contextAction = contextAction
@@ -462,6 +464,9 @@ public final class TabBarComponent: Component {
                 return true
             }
             if lhs.content != rhs.content {
+                return false
+            }
+            if lhs.selectsItem != rhs.selectsItem {
                 return false
             }
             if (lhs.doubleTapAction == nil) != (rhs.doubleTapAction == nil) {
@@ -798,7 +803,7 @@ public final class TabBarComponent: Component {
                                     }
                                 self.pendingDoubleTapItem = (itemId, timer)
                             } else {
-                                self.overrideSelectedItemId = itemId
+                                self.overrideSelectedItemId = item.selectsItem ? itemId : nil
                                 item.action(false)
                             }
                         }
@@ -816,7 +821,7 @@ public final class TabBarComponent: Component {
         
         /// The tap without the gesture: what activating an item from VoiceOver does.
         private func select(item: Item) {
-            self.overrideSelectedItemId = item.id
+            self.overrideSelectedItemId = item.selectsItem ? item.id : nil
             item.action(false)
             self.state?.updated(transition: .spring(duration: 0.4), isLocal: true)
         }

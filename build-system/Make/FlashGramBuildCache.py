@@ -29,7 +29,7 @@ def prepare_cache(cache_dir, *, reserve, saving):
             # Budget for an uncompressed tar entry with headers and padding.
             entry_size = ((info.st_size + 511) // 512) * 512 + 2048
             archive_size += entry_size
-            if path.relative_to(cache_dir).parts[0] in ('ac', 'cas', 'tmp'):
+            if path.relative_to(cache_dir).parts[0] in ('ac', 'cas', 'tmp', 'repository-cache'):
                 reclaimable = info.st_blocks * 512 if info.st_nlink == 1 else 0
                 files.append((info.st_mtime_ns, path, entry_size, reclaimable))
 

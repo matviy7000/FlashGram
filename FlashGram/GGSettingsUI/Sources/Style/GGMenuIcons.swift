@@ -96,6 +96,8 @@ func ggSettingsHeaderMark(variant: GGFlashThemeVariant) -> UIImage? {
 private func ggRenderMenuIcon(_ icon: GGMenuIcon, color: UIColor) -> UIImage? {
     let tinted: UIImage?
     switch icon {
+    case .brand:
+        return ggSettingsTileIcon()
     case let .bundle(name):
         tinted = generateTintedImage(image: UIImage(bundleImageName: name), color: color)
     case let .system(name):

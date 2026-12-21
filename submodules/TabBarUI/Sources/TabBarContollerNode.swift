@@ -332,6 +332,7 @@ final class TabBarControllerNode: ASDisplayNode {
                     
                     return TabBarComponent.Item(
                         content: .tabBarItem(item.item),
+                        selectsItem: item.selectsItem,
                         action: { [weak self] isLongTap in
                             guard let self else {
                                 return

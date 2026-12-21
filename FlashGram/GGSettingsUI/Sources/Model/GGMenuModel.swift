@@ -55,6 +55,7 @@ public enum GGMenuIcon: Equatable {
     /// An SF Symbol available on iOS 15.
     case system(String)
     case category(symbol: String, fill: UInt32)
+    case brand
 }
 
 public struct GGMenuChoiceOption {

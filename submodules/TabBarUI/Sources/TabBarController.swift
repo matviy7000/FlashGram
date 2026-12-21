@@ -44,6 +44,12 @@ public protocol TabBarContainedController {
     func updateTabBarPreviewingControllerPresentation(_ update: TabBarContainedControllerPresentationUpdate)
 }
 
+/// A tab bar button that opens a separate screen while retaining the selected tab.
+@MainActor
+public protocol TabBarActionController: AnyObject {
+    func performTabBarAction(from navigationController: NavigationController)
+}
+
 private let tabSwipeAnimationKey = "tabSwipe"
 
 /// The swipe between tabs yields to other recognizers the way the chat list's folder pager does: never along with
@@ -280,6 +286,14 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 strongSelf.finishTabSwipeImmediately()
                 guard strongSelf.controllers.indices.contains(index) else { return }
                 let targetController = strongSelf.controllers[index]
+
+                if let actionController = targetController as? TabBarActionController {
+                    strongSelf.pendingControllerDisposable.set(nil)
+                    if let navigationController = strongSelf.navigationController as? NavigationController {
+                        actionController.performTabBarAction(from: navigationController)
+                    }
+                    return
+                }
                 
                 if longTap, let controller = targetController as? TabBarContainedController {
                     controller.presentTabBarPreviewingController(sourceNodes: itemNodes)
@@ -604,10 +618,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
         
         var directions: InteractiveTransitionGestureRecognizerDirections = [.leftCenter, .rightCenter]
-        if selectedIndex == 0 {
+        if self.adjacentTabIndex(from: selectedIndex, step: -1) == nil {
             directions.remove(.rightCenter)
         }
-        if selectedIndex == self.controllers.count - 1 {
+        if self.adjacentTabIndex(from: selectedIndex, step: 1) == nil {
             directions.remove(.leftCenter)
         }
         directions.formIntersection(currentController.tabBarSwipeAllowedDirections(at: self.view.convert(point, to: currentController.view)))
@@ -662,10 +676,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             return
         }
         // The tabs may have changed since the touch began.
-        if originIndex == 0 {
+        if self.adjacentTabIndex(from: originIndex, step: -1) == nil {
             directions.remove(.rightCenter)
         }
-        if originIndex == self.controllers.count - 1 {
+        if self.adjacentTabIndex(from: originIndex, step: 1) == nil {
             directions.remove(.leftCenter)
         }
         if directions.isEmpty {
@@ -732,11 +746,19 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     /// Brings the tab on `side` of the current one in: laid out as the current tab is, a child whose view enters the
     /// hierarchy beside the current tab's. It appears there (`viewWillAppear`, `viewDidAppear`), as a tab a tap
     /// selects does.
-    private func addTabSwipeNeighbour(_ tabSwipe: TabSwipe, side: Int, layout: ContainerViewLayout) {
-        let index = tabSwipe.originIndex + side
-        if index < 0 || index >= self.controllers.count {
-            return
+    private func adjacentTabIndex(from index: Int, step: Int) -> Int? {
+        var neighbour = index + step
+        while self.controllers.indices.contains(neighbour) {
+            if !(self.controllers[neighbour] is TabBarActionController) {
+                return neighbour
+            }
+            neighbour += step
         }
+        return nil
+    }
+
+    private func addTabSwipeNeighbour(_ tabSwipe: TabSwipe, side: Int, layout: ContainerViewLayout) {
+        guard let index = self.adjacentTabIndex(from: tabSwipe.originIndex, step: side) else { return }
         let controller = self.controllers[index]
         tabSwipe.neighbour = (controller, index, side)
         
@@ -998,7 +1020,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         // order of distance, one at a time after the visible tab has appeared.
         let indices = self.usesFlashTabBackground
             ? self.controllers.indices.filter { $0 != selectedIndex }.sorted { abs($0 - selectedIndex) < abs($1 - selectedIndex) }
-            : [selectedIndex - 1, selectedIndex + 1]
+            : [-1, 1].compactMap { self.adjacentTabIndex(from: selectedIndex, step: $0) }
         for index in indices {
             if index < 0 || index >= self.controllers.count {
                 continue
@@ -1160,7 +1182,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
         self.controllers = controllers
         
-        let tabBarItems = self.controllers.map({ TabBarNodeItem(item: $0.tabBarItem, contextActionType: $0.tabBarItemContextActionType) })
+        let tabBarItems = self.controllers.map({ TabBarNodeItem(item: $0.tabBarItem, contextActionType: $0.tabBarItemContextActionType, selectsItem: !($0 is TabBarActionController)) })
         
         self.tabBarControllerNode.updateTabBarItems(items: tabBarItems)
         

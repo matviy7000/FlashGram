@@ -1,6 +1,6 @@
 # Formula 1 in FlashGram
 
-An independent fan module, with an original racing interface. Open Settings → FlashGram → Formula 1 (the latter is its own row directly after FlashGram). The five sections are Overview, Timing, Season, Directory and For me. The main app remains compatible with iOS 15; newer system features are availability-gated.
+An independent fan module, with an original racing interface. Open Formula 1 in the main tab bar directly after Profile. Its five sections are Overview, Timing, Season, Directory and For me. The FlashGram button at the left of the racing navigation returns to the previously selected main tab. The main app remains compatible with iOS 15; newer system features are availability-gated.
 
 ## Data and privacy
 

@@ -71,6 +71,7 @@ struct F1Empty: View {
 
 struct F1RootView: View {
     @ObservedObject var model: F1CenterModel
+    let returnToFlashGram: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentSearch = ""
     private var colors: F1Colors { model.colors }
@@ -128,23 +129,29 @@ struct F1RootView: View {
                     routeView(route).id(route).background(colors.background)
                 }
             }
-            if model.route == nil {
-                HStack(spacing: 2) {
-                    ForEach(F1Tab.allCases, id: \.self) { tab in
-                        Button { model.choose(tab) } label: {
-                            VStack(spacing: 5) {
-                                Image(systemName: tab.symbol).font(.system(size: 22, weight: .semibold))
-                                Text(tab.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                            }.frame(maxWidth: .infinity, minHeight: 58)
-                                .foregroundColor(model.tab == tab ? colors.accent : colors.secondary)
-                                .background(RoundedRectangle(cornerRadius: 17).fill(model.tab == tab ? colors.subtle : .clear))
-                        }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
-                    }
-                }.padding(6)
-                    .background(RoundedRectangle(cornerRadius: 24).fill(colors.panel))
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colors.subtle))
-                    .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
-            }
+            HStack(spacing: 2) {
+                Button(action: returnToFlashGram) {
+                    VStack(spacing: 5) {
+                        Image(systemName: "bolt.fill").font(.system(size: 22, weight: .semibold))
+                        Text(GGStrings.Menu.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                    }.frame(maxWidth: .infinity, minHeight: 58)
+                        .foregroundColor(colors.accent)
+                        .background(RoundedRectangle(cornerRadius: 17).fill(colors.subtle))
+                }.buttonStyle(.plain)
+                ForEach(F1Tab.allCases, id: \.self) { tab in
+                    Button { model.choose(tab) } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: tab.symbol).font(.system(size: 22, weight: .semibold))
+                            Text(tab.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        }.frame(maxWidth: .infinity, minHeight: 58)
+                            .foregroundColor(model.tab == tab ? colors.accent : colors.secondary)
+                            .background(RoundedRectangle(cornerRadius: 17).fill(model.tab == tab ? colors.subtle : .clear))
+                    }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+                }
+            }.padding(6)
+                .background(RoundedRectangle(cornerRadius: 24).fill(colors.panel))
+                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colors.subtle))
+                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
         }
         .foregroundColor(colors.primary)
         .tint(colors.accent)

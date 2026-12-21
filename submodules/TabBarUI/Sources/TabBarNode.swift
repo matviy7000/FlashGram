@@ -311,10 +311,12 @@ private final class TabBarNodeContainer {
 final class TabBarNodeItem {
     let item: UITabBarItem
     let contextActionType: TabBarItemContextActionType
+    let selectsItem: Bool
     
-    init(item: UITabBarItem, contextActionType: TabBarItemContextActionType) {
+    init(item: UITabBarItem, contextActionType: TabBarItemContextActionType, selectsItem: Bool = true) {
         self.item = item
         self.contextActionType = contextActionType
+        self.selectsItem = selectsItem
     }
 }
 

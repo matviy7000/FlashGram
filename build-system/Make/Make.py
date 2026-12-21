@@ -8,6 +8,7 @@ import tempfile
 import subprocess
 import shutil
 import glob
+import time
 
 from BuildEnvironment import resolve_executable, call_executable, run_executable_with_output, BuildEnvironmentVersions, BuildEnvironment
 from ProjectGeneration import generate
@@ -322,7 +323,8 @@ class BazelCommandLine:
             ]
         elif self.cache_dir is not None:
             combined_arguments += [
-                '--disk_cache={path}'.format(path=self.cache_dir)
+                '--disk_cache={path}'.format(path=self.cache_dir),
+                '--repository_cache={path}'.format(path=os.path.join(self.cache_dir, 'repository-cache')),
             ]
 
         combined_arguments += self.configuration_args
@@ -331,7 +333,17 @@ class BazelCommandLine:
 
         print('TelegramBuild: running')
         print(subprocess.list2cmdline(combined_arguments))
-        call_executable(combined_arguments)
+        # Bazel reports repository download and registry connectivity failures with code 32.
+        # Retry in the same workspace so a temporary network outage does not discard build work.
+        for delay in (15, 30, None):
+            try:
+                call_executable(combined_arguments)
+                break
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 32 or delay is None:
+                    raise
+                print(f'TelegramBuild: Bazel environment error (32), retrying in {delay} seconds.', flush=True)
+                time.sleep(delay)
 
     def invoke_test(self, test_patterns, test_filter=None, test_jobs=None):
         """Runs the tests `test_patterns` match (bazel target patterns; a `-` one subtracts), iOS and host (macOS) tests

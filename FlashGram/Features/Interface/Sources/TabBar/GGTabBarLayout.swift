@@ -206,29 +206,37 @@ enum GGTabBarFeature {
                 entry.itemIds[ObjectIdentifier(controller.tabBarItem)] = id
             }
         }
-        if snapshot.tabOrder == GGTabBarLayout.defaultOrder && snapshot.hiddenTabs.isEmpty {
-            return controllers
+        var result = controllers
+        if snapshot.tabOrder != GGTabBarLayout.defaultOrder || !snapshot.hiddenTabs.isEmpty {
+            var known: [String: ViewController] = [:]
+            var others: [ViewController] = []
+            for controller in controllers {
+                if let id = GGTabBarLayout.allIds.first(where: { entry.controller(for: $0) === controller }) {
+                    known[id] = controller
+                } else {
+                    others.append(controller)
+                }
+            }
+            result = []
+            for id in snapshot.tabOrder {
+                guard let controller = known[id], !snapshot.hiddenTabs.contains(id) else {
+                    continue
+                }
+                result.append(controller)
+            }
+            result.append(contentsOf: others)
         }
-        var known: [String: ViewController] = [:]
-        var others: [ViewController] = []
-        for controller in controllers {
-            if let id = GGTabBarLayout.allIds.first(where: { entry.controller(for: $0) === controller }) {
-                known[id] = controller
+
+        // Formula 1 opens its own navigation and follows Profile even after reordering.
+        if let launcher = entry.controller(for: "formula1"),
+           let launcherIndex = result.firstIndex(where: { $0 === launcher }) {
+            result.remove(at: launcherIndex)
+            if let profileIndex = result.firstIndex(where: { $0 === entry.settings }) {
+                result.insert(launcher, at: profileIndex + 1)
             } else {
-                others.append(controller)
+                result.append(launcher)
             }
         }
-        var result: [ViewController] = []
-        for id in snapshot.tabOrder {
-            guard let controller = known[id] else {
-                continue
-            }
-            if snapshot.hiddenTabs.contains(id) {
-                continue
-            }
-            result.append(controller)
-        }
-        result.append(contentsOf: others)
         return result
     }
 

@@ -542,7 +542,7 @@ private func ggBuildRootEntries(menuContext: GGMenuContext, state: GGMenuScreenS
         id: .assistant,
         key: GGMenuSortKey(section: 2, rank: 1, order: 0, tie: ""),
         section: 2,
-        payload: .navigation(title: GGStrings.Menu.Assistant.title, subtitle: nil, label: nil, icon: .system("sparkles"), enabled: true, destructive: false),
+        payload: .navigation(title: GGStrings.Menu.Assistant.title, subtitle: nil, label: nil, icon: .brand, enabled: true, destructive: false),
         menuContext: menuContext
     ))
     var categoryEntries: [GGMenuEntry] = []

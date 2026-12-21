@@ -9,6 +9,7 @@ import GGFormula1Core
 import TelegramPresentationData
 import AccountContext
 import TelegramCore
+import TabBarUI
 
 public enum GGFormula1Module {
     private static var registered = false
@@ -17,15 +18,11 @@ public enum GGFormula1Module {
         assert(Thread.isMainThread)
         guard !registered else { return }
         registered = true
-        GGSettingsTabHooks.rows.register(GGSettingsTabRow(
-            id: "formula1.menu", placement: .ownSectionAfterMyProfile, order: 1,
-            icon: { _ in F1Controller.icon }, title: { GGStrings.Formula1.title },
-            action: { context, navigation in
-                MainActor.assumeIsolated {
-                    if let navigation { F1Controller.open(context: context, navigation: navigation, link: nil) }
-                }
+        GGRootHooks.additionalTabs.register { context in
+            MainActor.assumeIsolated {
+                [F1LauncherController(context: context)]
             }
-        ), order: 1)
+        }
         GGLifecycleHooks.remoteNotificationToken.register({ token in
             Task { @MainActor in F1PushManager.shared.receivedToken(token) }
         })
@@ -47,24 +44,38 @@ public enum GGFormula1Module {
     }
 }
 
+private final class F1LauncherController: ViewController, GGRootTabIdentifying, TabBarActionController {
+    private let context: AccountContext
+    var ggRootTabId: String { "formula1" }
+    override var preloadsAsTabNeighbour: Bool { false }
+
+    init(context: AccountContext) {
+        self.context = context
+        let data = context.sharedContext.currentPresentationData.with { $0 }
+        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
+        let configuration = UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold)
+        let icon = UIImage(systemName: "flag.checkered", withConfiguration: configuration)
+            ?? UIImage(systemName: "flag.fill", withConfiguration: configuration)
+        self.tabBarItem.title = GGStrings.Formula1.title
+        self.tabBarItem.image = icon?.withRenderingMode(.alwaysTemplate)
+        self.tabBarItem.selectedImage = self.tabBarItem.image
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func performTabBarAction(from navigationController: NavigationController) {
+        MainActor.assumeIsolated {
+            F1Controller.open(context: context, navigation: navigationController, link: nil)
+        }
+    }
+}
+
 final class F1Controller: ViewController {
     private let model: F1CenterModel
-    private let host: UIHostingController<F1RootView>
-    // Like the existing FlashGram menu tile, created once.
-    nonisolated static let icon: UIImage? = {
-        let size = CGSize(width: 30, height: 30)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            UIColor(red: 0.82, green: 0.11, blue: 0.12, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8).fill()
-            UIColor.white.setFill()
-            let origin = CGPoint(x: 6, y: 6)
-            for row in 0..<4 {
-                for column in 0..<4 where (row + column).isMultiple(of: 2) {
-                    context.fill(CGRect(x: origin.x + CGFloat(column) * 4.5, y: origin.y + CGFloat(row) * 4.5, width: 4.5, height: 4.5))
-                }
-            }
-        }
-    }()
+    private lazy var host = UIHostingController(rootView: F1RootView(model: model, returnToFlashGram: { [weak self] in
+        guard let self, let navigation = self.navigationController as? NavigationController else { return }
+        navigation.filterController(self, animated: true)
+    }))
 
     @MainActor static func open(context: AccountContext, navigation: NavigationController, link: F1DeepLink?) {
         if let current = navigation.topViewController as? F1Controller, current.model.account == context.account.id.int64 {
@@ -78,7 +89,6 @@ final class F1Controller: ViewController {
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let colors = F1Colors(dark: data.theme.overallDarkAppearance, palette: GGFlashState.shared.variant.palette)
         self.model = F1CenterModel(account: context.account.id.int64, colors: colors, link: link)
-        self.host = UIHostingController(rootView: F1RootView(model: model))
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
         self.title = GGStrings.Formula1.title
         self.attemptNavigation = { [weak model] _ in
