@@ -393,6 +393,7 @@ filegroup(
     srcs = [
         "Telegram-iOS/FlashGramEmblem.png",
         "Telegram-iOS/ReverseFlashEmblem.png",
+        "Telegram-iOS/Formula1Mark.png",
     ],
 )
 

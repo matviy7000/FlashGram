@@ -39,15 +39,15 @@ enum F1Tab: String, CaseIterable {
         case .home: return "house.fill"
         case .live: return "waveform.path"
         case .season: return "calendar"
-        case .catalog: return "person.2.fill"
-        case .me: return "star.fill"
+        case .catalog: return "trophy.fill"
+        case .me: return "person.crop.circle"
         }
     }
 }
 
 enum F1Route: Hashable {
     case event(String), session(String), timing(String), driver(String), team(String), circuit(String)
-    case drivers, teams, circuits, calendar, standings, news, preferences, quiz, reaction, predictions, achievements, recap, simulator, widgets
+    case drivers, teams, circuits, calendar, standings, news, preferences, games, quiz, reaction, predictions, achievements, recap, simulator, widgets
 }
 
 struct F1Colors {
@@ -64,9 +64,9 @@ struct F1Colors {
         func color(_ hex: UInt32) -> Color {
             Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
         }
-        self.accent = dark ? color(palette?.accent ?? 0xff503c) : color(0xb82722)
-        background = dark ? color(palette?.surface ?? 0x111216) : color(0xf3f4f6)
-        panel = dark ? color(palette?.raised ?? 0x202126) : .white
+        self.accent = dark ? color(0xff6247) : color(0xb82722)
+        background = dark ? color(0x090b10) : color(0xf3f4f6)
+        panel = dark ? color(0x171a21) : .white
         subtle = dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
         primary = dark ? .white : color(0x15161b)
         secondary = dark ? color(0xc8c5c8) : color(0x565862)
@@ -354,7 +354,8 @@ final class F1CenterModel: ObservableObject {
             timing: timing, result: Array(result),
             news: news.prefix(3).map { F1WidgetRow(title: $0.title, detail: $0.source) },
             quiz: [F1WidgetRow(title: GGStrings.Formula1.quiz, detail: "\(fan.quizScore(day: quizDay))/5")],
-            staleLabel: GGStrings.Formula1.cached, hiddenLabel: GGStrings.Formula1.hidden, hidden: !permits
+            staleLabel: GGStrings.Formula1.cached, hiddenLabel: GGStrings.Formula1.hidden, hidden: !permits,
+            circuitGeometryID: next.flatMap { F1CircuitGeometry.match($0.event.circuit)?.id }
         )
         let container = Bundle.main.bundleIdentifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + $0) } ?? URL(fileURLWithPath: path)
         try? snapshot.write(container: container)

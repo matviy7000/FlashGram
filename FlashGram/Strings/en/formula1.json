@@ -183,5 +183,11 @@
   "formula1.backgroundAlerts": "Background race alerts",
   "formula1.pushKey": "Gateway registration key",
   "formula1.savePushKey": "Save registration key",
-  "formula1.pushInfo": "Alerts require authorized APNs and gateway setup. Only neutral notifications are sent."
+  "formula1.pushInfo": "Alerts require authorized APNs and gateway setup. Only neutral notifications are sent.",
+  "formula1.days": "Days",
+  "formula1.countdownMinutes": "Minutes",
+  "formula1.games": "Quiz & games",
+  "formula1.about": "About",
+  "formula1.circuitLength": "Circuit length",
+  "formula1.altitude": "Altitude"
 }

@@ -27,13 +27,14 @@ public struct F1WidgetState: Codable, Sendable {
     public let staleLabel: String
     public let hiddenLabel: String
     public let hidden: Bool
+    public let circuitGeometryID: String?
 
-    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool) {
+    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil) {
         self.writtenAt = writtenAt; self.title = title; self.subtitle = subtitle; self.date = date; self.sessionID = sessionID
         self.schedule = schedule; self.standings = hidden ? [] : standings; self.teams = hidden ? [] : teams
         self.favorites = hidden ? [] : favorites; self.timing = hidden ? [] : timing; self.result = hidden ? [] : result
         self.news = hidden ? [] : news; self.quiz = quiz
-        self.staleLabel = staleLabel; self.hiddenLabel = hiddenLabel; self.hidden = hidden
+        self.staleLabel = staleLabel; self.hiddenLabel = hiddenLabel; self.hidden = hidden; self.circuitGeometryID = circuitGeometryID
     }
 
     public func write(container: URL) throws {

@@ -21,6 +21,8 @@ enum GGSigningOnDeviceInstaller {
         CheckCancellation, UnsafeMutableRawPointer?
     ) -> Int32
 
+    private typealias QueryInstalled = @convention(c) (UnsafePointer<UInt8>, Int, UnsafePointer<CChar>, CheckCancellation, UnsafeMutableRawPointer?, UnsafeMutablePointer<Int32>) -> Int32
+
     static let pairingByteLimit = 2 * 1_024 * 1_024
     private static let library: UnsafeMutableRawPointer? = {
         #if targetEnvironment(simulator)
@@ -104,6 +106,46 @@ enum GGSigningOnDeviceInstaller {
             throw Failure.keychain
         }
         return data
+    }
+
+    static func isInstalled(bundleIdentifier: String, cancellation: GGSigningCancellation) throws -> Bool {
+        guard let library, let symbol = dlsym(library, "gg_device_is_installed") else { throw Failure.unavailable }
+        guard let pairing = try self.loadPairing() else { throw Failure.missingPairing }
+        guard !bundleIdentifier.isEmpty, bundleIdentifier.utf8.count <= 255, !bundleIdentifier.contains("\0") else { throw Failure.installationFailed }
+        try cancellation.check()
+        let query = unsafeBitCast(symbol, to: QueryInstalled.self)
+        let check: CheckCancellation = { context in
+            guard let context else { return 1 }
+            return (try? Unmanaged<GGSigningCancellation>.fromOpaque(context).takeUnretainedValue().check()) != nil ? 0 : 1
+        }
+        var installed: Int32 = 0
+        let result = withExtendedLifetime(cancellation) {
+            pairing.withUnsafeBytes { bytes -> Int32 in
+                guard let base = bytes.bindMemory(to: UInt8.self).baseAddress else { return 1 }
+                return bundleIdentifier.withCString { identifier in
+                    query(base, pairing.count, identifier, check, Unmanaged.passUnretained(cancellation).toOpaque(), &installed)
+                }
+            }
+        }
+        switch result {
+        case 0: return installed != 0
+        case 1: throw Failure.invalidPairing
+        case 5: throw GGSigningError.cancelled
+        default: throw Failure.connectionUnavailable
+        }
+    }
+
+    static func installLibraryRevision(id: UUID, storage: GGSigningStorage, cancellation: GGSigningCancellation) throws {
+        guard let revision = try storage.localRevision(id: id),
+              let pairing = try self.loadPairing(), let device = self.deviceIdentifier(from: pairing) else { throw Failure.missingPairing }
+        let application = try storage.load().first { $0.id == id }
+        guard let bundleIdentifier = revision.bundleIdentifier ?? application?.mainBundle?.bundleIdentifier else { throw GGSigningError.invalidApplication }
+        let url = try storage.createSignedExport(id: id, cancellation: cancellation)
+        defer { try? storage.discardExport(url) }
+        try self.installSignedArchive(url, cancellation: cancellation)
+        // Do not advance the installed expiry until installation has succeeded.
+        let receipt = GGSigningInstallationReceipt(revisionID: revision.id, bundleIdentifier: bundleIdentifier, deviceUDID: device, installedAt: Date(), expiresAt: revision.expiresAt)
+        try storage.recordInstallation(id: id, receipt: receipt)
     }
 
     static func installSignedArchive(_ url: URL, cancellation: GGSigningCancellation) throws {

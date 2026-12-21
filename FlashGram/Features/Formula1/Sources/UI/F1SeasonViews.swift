@@ -8,14 +8,28 @@ struct F1SeasonView: View {
     @ObservedObject var model: F1CenterModel
     var body: some View {
         let colors = model.colors
+        F1SectionTitle(GGStrings.Formula1.season, detail: String(model.year))
         F1Card(colors: colors) {
-            Text(String(model.year)).font(.system(size: 42, weight: .heavy, design: .rounded))
-            Text(GGStrings.Formula1.season).font(.headline).foregroundColor(colors.secondary)
+            let events = model.season?.events ?? []
+            let completed = events.filter { event in
+                guard let race = event.race, !race.cancelled else { return false }
+                return (race.end ?? race.start.addingTimeInterval(3 * 3600)) < Date()
+            }.count
+            let progress = Double(completed) / Double(max(1, events.count))
+            HStack(alignment: .bottom) {
+                Text("\(completed) / \(events.count)").font(.system(size: 39, weight: .black, design: .monospaced))
+                Spacer()
+                Text("\(Int(progress * 100))%").font(.title.bold()).foregroundColor(colors.accent)
+            }
+            Text(GGStrings.Formula1.finished).font(.caption.weight(.semibold)).foregroundColor(colors.secondary)
+            ProgressView(value: progress).tint(colors.accent)
             HStack {
-                metric(GGStrings.Formula1.calendar, String(model.season?.events.count ?? 0))
                 metric(GGStrings.Formula1.drivers, String(model.season?.drivers.count ?? 0))
                 metric(GGStrings.Formula1.teams, String(model.season?.teams.count ?? 0))
             }
+        }
+        if let season = model.season, model.preferences.permitsSeason(season, now: Date()), let leader = season.driverStandings.first {
+            F1StandingHero(entry: leader, colors: colors, year: season.year) { model.push(.recap) }.frame(height: 248)
         }
         F1Card(colors: colors) {
             ForEach([(GGStrings.Formula1.calendar, "calendar", F1Route.calendar), (GGStrings.Formula1.standings, "trophy", .standings), (GGStrings.Formula1.simulator, "chart.line.uptrend.xyaxis", .simulator), (GGStrings.Formula1.recap, "chart.bar", .recap)], id: \.0) { title, symbol, route in
@@ -43,13 +57,17 @@ struct F1CalendarView: View {
     }
     var body: some View {
         let colors = model.colors
-        Text(GGStrings.Formula1.calendar).font(.title2.bold())
+        F1SectionTitle(GGStrings.Formula1.calendar)
         TextField(GGStrings.Formula1.search, text: $search).padding(12).background(RoundedRectangle(cornerRadius: 12).fill(colors.panel))
         Picker(GGStrings.Formula1.calendar, selection: $filter) {
             Text(GGStrings.Formula1.all).tag(0); Text(GGStrings.Formula1.upcoming).tag(1); Text(GGStrings.Formula1.past).tag(2); Text(GGStrings.Formula1.sprint).tag(3)
         }.pickerStyle(.segmented)
         if events.isEmpty {
             F1Empty(text: model.loading ? GGStrings.Formula1.loading : GGStrings.Formula1.noEvents, colors: colors)
+        }
+        if filter != 2, search.isEmpty, let event = events.first(where: { $0.sessions.contains { $0.isUpcoming(at: Date()) } }),
+           let session = event.sessions.first(where: { $0.isUpcoming(at: Date()) }) {
+            Button { model.push(.event(event.id)) } label: { F1RaceHero(model: model, event: event, session: session) }.buttonStyle(.plain)
         }
         ForEach(events) { event in
             Button { model.push(.event(event.id)) } label: {
@@ -65,7 +83,8 @@ struct F1CalendarView: View {
                             Text(model.date(event.firstDate, time: false) + " – " + model.date(event.lastDate, time: false)).font(.caption)
                             if event.isSprint { Text(GGStrings.Formula1.sprint).font(.caption.weight(.bold)).foregroundColor(colors.accent) }
                         }
-                        Spacer()
+                        Spacer(minLength: 3)
+                        F1CircuitArt(geometry: F1CircuitGeometry.match(event.circuit), tint: colors.circuit(event.circuit), dimensional: false).frame(width: 64, height: 54)
                         Image(systemName: "chevron.right").font(.caption).foregroundColor(colors.secondary)
                     }
                 }
@@ -80,10 +99,8 @@ struct F1EventView: View {
     @State private var allReminders = false
     var body: some View {
         let colors = model.colors
+        F1RaceHero(model: model, event: event, session: event.sessions.first(where: { $0.isUpcoming(at: Date()) }))
         F1Card(colors: colors) {
-            Text(GGStrings.Formula1.round + " " + String(event.round)).font(.subheadline.weight(.heavy)).foregroundColor(colors.accent)
-            Text(event.name).font(.largeTitle.bold())
-            Text(event.circuit.name + " · " + event.circuit.country).foregroundColor(colors.secondary)
             if event.isSprint { Label(GGStrings.Formula1.sprint, systemImage: "flag.2.crossed").font(.caption).foregroundColor(colors.accent) }
             F1Action(title: GGStrings.Formula1.map, symbol: "map", colors: colors) { model.push(.circuit(event.circuit.id)) }
             F1Action(title: GGStrings.Formula1.predictions, symbol: "trophy", colors: colors) { model.push(.predictions) }
@@ -121,6 +138,7 @@ struct F1SessionView: View {
     let session: F1Session
     @State private var share: F1ShareImage?
     @State private var reminderBusy = false
+    @State private var startingGrid = false
     @State private var isLoading = false
     private var allowed: Bool { model.preferences.permits(session: session, now: Date(), live: false) }
     var body: some View {
@@ -204,22 +222,38 @@ struct F1SessionView: View {
                     }
                 }
             }
+            if session.kind == .race || session.kind == .sprint {
+                Picker(GGStrings.Formula1.results, selection: $startingGrid) {
+                    Text(GGStrings.Formula1.results).tag(false)
+                    Text(GGStrings.Formula1.grid).tag(true)
+                }.pickerStyle(.segmented)
+            }
             F1Card(colors: colors) {
-                ForEach(rows) { row in
+                ForEach(startingGrid ? rows.sorted { ($0.grid ?? 0) == 0 ? false : ($1.grid ?? 0) == 0 || ($0.grid ?? 0) < ($1.grid ?? 0) } : rows) { row in
                     Button { model.push(.driver(row.driver.id)) } label: {
-                        HStack(spacing: 10) {
-                            Text(row.positionText ?? row.position.map(String.init) ?? "—").font(.headline.monospacedDigit()).frame(width: 36)
+                        let tint = colors.team(row.team?.id)
+                        HStack(spacing: 9) {
+                            Capsule().fill(tint).frame(width: 4, height: 47)
+                            Text(startingGrid ? row.grid.map(String.init) ?? "—" : row.positionText ?? row.position.map(String.init) ?? "—")
+                                .font(.headline.monospacedDigit()).frame(width: 27)
+                            Text(row.driver.initials).font(.caption.weight(.black)).foregroundColor(tint)
+                                .frame(width: 34, height: 34).background(tint.opacity(0.15), in: Circle())
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(row.driver.name).font(.headline)
-                                Text(row.team?.name ?? "").font(.caption).foregroundColor(colors.secondary)
+                                Text(row.driver.name).font(.headline).lineLimit(2)
+                                Text(row.team?.name ?? "").font(.caption).foregroundColor(tint)
                                 if session.kind == .qualifying {
-                                    Text(row.qualifying.map { $0 ?? "—" }.joined(separator: " / ")).font(.caption.monospacedDigit()).foregroundColor(colors.secondary)
+                                    Text(row.qualifying.map { $0 ?? "—" }.joined(separator: " / ")).font(.caption2.monospacedDigit()).foregroundColor(colors.secondary)
                                 } else {
-                                    Text([row.status, row.time, row.laps.map { "\($0) " + GGStrings.Formula1.laps }, row.grid.map { GGStrings.Formula1.grid + " \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundColor(colors.secondary)
+                                    Text([row.status, row.laps.map { "\($0) " + GGStrings.Formula1.laps }].compactMap { $0 }.joined(separator: " · ")).font(.caption2).foregroundColor(colors.secondary)
                                 }
                             }
-                            Spacer()
-                            if let points = row.points { Text(f1Points(points)).font(.subheadline.bold().monospacedDigit()) }
+                            Spacer(minLength: 3)
+                            if !startingGrid {
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    if let time = row.time { Text(time).font(.caption.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65) }
+                                    if let points = row.points { Text(f1Points(points) + " " + GGStrings.Formula1.points).font(.caption2.weight(.semibold)).foregroundColor(colors.secondary) }
+                                }
+                            }
                         }.padding(.vertical, 8).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     Divider().overlay(colors.subtle)
@@ -263,21 +297,14 @@ struct F1StandingsView: View {
         if let season = model.season {
             if model.preferences.permitsSeason(season, now: Date()) {
                 let entries = selected == 0 ? season.driverStandings : season.teamStandings
-                let maximum = max(1, entries.compactMap(\.points).max() ?? 1)
+                if let leader = entries.first {
+                    F1StandingHero(entry: leader, colors: colors, year: season.year) { model.push(selected == 0 ? .driver(leader.id) : .team(leader.id)) }
+                        .frame(height: 264)
+                }
                 F1Card(colors: colors) {
                     ForEach(entries) { entry in
                         Button { model.push(selected == 0 ? .driver(entry.id) : .team(entry.id)) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                F1Row(title: entry.name, subtitle: entry.teams.map(\.name).joined(separator: " · "), detail: f1Points(entry.points), symbol: nil, colors: colors)
-                                HStack(spacing: 7) {
-                                    Text(entry.positionText ?? "—").font(.caption.monospacedDigit()).foregroundColor(colors.secondary)
-                                    GeometryReader { geometry in
-                                        Capsule().fill(colors.subtle).overlay(alignment: .leading) {
-                                            Capsule().fill(colors.accent).frame(width: max(0, geometry.size.width * CGFloat(max(0, entry.points ?? 0) / maximum)))
-                                        }
-                                    }.frame(height: 4)
-                                }
-                            }
+                            F1StandingRow(entry: entry, colors: colors)
                         }.buttonStyle(.plain)
                         Divider().overlay(colors.subtle)
                     }
@@ -305,8 +332,11 @@ struct F1DirectoryIndex: View {
     @Binding var search: String
     var body: some View {
         let colors = model.colors
+        F1SectionTitle(GGStrings.Formula1.standings)
         TextField(GGStrings.Formula1.search, text: $search).padding(13).background(RoundedRectangle(cornerRadius: 14).fill(colors.panel))
         if search.isEmpty {
+            F1StandingsView(model: model)
+            F1SectionTitle(GGStrings.Formula1.catalog)
             ForEach([(GGStrings.Formula1.drivers, "person.2", F1Route.drivers), (GGStrings.Formula1.teams, "flag.2.crossed", .teams), (GGStrings.Formula1.circuits, "map", .circuits)], id: \.0) { title, symbol, route in
                 Button { model.push(route) } label: {
                     F1Card(colors: colors) { F1Row(title: title, symbol: symbol, colors: colors) }
@@ -440,7 +470,15 @@ struct F1CircuitDetail: View {
         if let circuit = model.currentEvents.map(\.circuit).first(where: { $0.id == id }) ?? model.season?.circuits.first(where: { $0.id == id }) ?? F1CircuitCache.shared.get(id) {
             F1Card(colors: colors) {
                 Text(circuit.name).font(.largeTitle.bold())
-                Text(circuit.locality + " · " + circuit.country).foregroundColor(colors.secondary)
+                Text(circuit.locality + " · " + circuit.country).foregroundColor(colors.circuit(circuit))
+                if let geometry = F1CircuitGeometry.match(circuit) {
+                    F1CircuitArt(geometry: geometry, tint: colors.circuit(circuit)).frame(height: 220)
+                    F1Metric(title: GGStrings.Formula1.circuitLength, value: String(format: "%.3f km", Double(geometry.lengthMetres) / 1000), tint: colors.primary)
+                    if let altitude = geometry.altitudeMetres {
+                        F1Metric(title: GGStrings.Formula1.altitude, value: "\(altitude) m", tint: colors.primary, size: 23)
+                    }
+                    Link("F1 circuit geometry · MIT", destination: URL(string: "https://github.com/bacinger/f1-circuits")!).font(.caption2)
+                }
                 if let lat = circuit.latitude, let lon = circuit.longitude {
                     Text(String(format: "%.5f°, %.5f°", lat, lon)).font(.caption.monospacedDigit())
                     if mapVisible {

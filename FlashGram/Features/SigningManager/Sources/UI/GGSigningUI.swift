@@ -116,14 +116,27 @@ enum GGSigningUI {
             case .missingMaterials: return GGStrings.SigningManager.localSigningMaterialsRequired
             case .incompatibleMaterials: return GGStrings.SigningManager.localSigningIncompatible
             case .renewalMaterialsRequired: return GGStrings.SigningManager.localSigningRenewalMaterialsRequired
-            case .invalidProfile: return GGStrings.SigningManager.localSigningTrustFailed
+            case .invalidProfile: return GGStrings.SigningManager.profileRepairError
             case .invalidPackage: return GGStrings.SigningManager.localSigningPackageFailed
             }
         }
         if case .encrypted? = error as? GGSigningMachOSigningError { return GGStrings.SigningManager.encryptedNotice }
-        if error is GGSigningAppleTrustError || error is GGSigningDeveloperCertificateError || error is GGSigningCMSBindingError {
-            return GGStrings.SigningManager.localSigningTrustFailed
+        if let trust = error as? GGSigningAppleTrustError {
+            switch trust {
+            case .certificateRevoked: return GGStrings.SigningManager.certificateRevokedRepair
+            case .revocationNotConfirmed, .trustNotEstablished, .staleEvaluation: return GGStrings.SigningManager.trustNetworkRepair
+            default: return GGStrings.SigningManager.profileRepairError
+            }
         }
+        if let certificate = error as? GGSigningDeveloperCertificateError {
+            switch certificate {
+            case .expired: return GGStrings.SigningManager.certificateExpiredRepair
+            case .notYetValid, .invalidVerificationTime: return GGStrings.SigningManager.clockRepair
+            case .wrongTeam, .invalidTeam, .unsupportedPurpose: return GGStrings.SigningManager.certificateTeamRepair
+            default: return GGStrings.SigningManager.profileRepairError
+            }
+        }
+        if error is GGSigningCMSBindingError { return GGStrings.SigningManager.profileRepairError }
         if let reason = error as? GGSigningError { return self.errorText(reason) }
         return GGStrings.SigningManager.localSigningPackageFailed
     }
@@ -139,7 +152,7 @@ enum GGSigningUI {
         case .connectionUnavailable: return GGStrings.SigningManager.installConnectionError
         case .uploadFailed: return GGStrings.SigningManager.installTransferError
         case .installationFailed: return GGStrings.SigningManager.installRejectedError
-        case .signatureRejected: return GGStrings.SigningManager.localSigningTrustFailed
+        case .signatureRejected: return GGStrings.SigningManager.profileRepairError
         case .keychain: return GGStrings.SigningManager.storageError
         }
     }

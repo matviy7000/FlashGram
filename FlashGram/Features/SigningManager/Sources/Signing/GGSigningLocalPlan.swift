@@ -173,13 +173,20 @@ struct GGSigningLocalPlan {
         let anchors = assets.anchors.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
         guard !anchors.isEmpty, anchors.count == assets.anchors.count else { throw GGSigningLocalError.invalidProfile }
         let leafData = SecCertificateCopyData(signed.leaf) as Data
-        let chain = [signed.leaf] + signed.candidates.filter { SecCertificateCopyData($0) as Data != leafData }
+        var known = Set([leafData])
+        var chain = [signed.leaf]
+        for candidate in signed.candidates where known.insert(SecCertificateCopyData(candidate) as Data).inserted {
+            chain.append(candidate)
+        }
+        for der in assets.intermediates where known.insert(der).inserted {
+            if let certificate = SecCertificateCreateWithData(nil, der as CFData) { chain.append(certificate) }
+        }
         var result: SecTrust?
         guard SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateBasicX509(), &result) == errSecSuccess,
               let trust = result,
               SecTrustSetAnchorCertificates(trust, anchors as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
-              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, true) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil) else { throw GGSigningLocalError.invalidProfile }
         try cancellation.check()
     }

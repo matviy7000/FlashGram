@@ -186,3 +186,46 @@ cleanup:
     free(buffer);
     return result;
 }
+
+/* Query the paired device, rather than assuming a locally signed IPA is installed. */
+int gg_device_is_installed(const uint8_t *data, size_t length, const char *bundleID,
+                           GGIsCancelled cancel, void *context, int *installed) {
+    struct RpPairingFileHandle *pairing = NULL;
+    struct AdapterHandle *adapter = NULL;
+    struct RsdHandshakeHandle *handshake = NULL;
+    struct InstallationProxyClientHandle *installer = NULL;
+    void *apps = NULL;
+    size_t count = 0;
+    int result = GGPairingInvalid;
+    *installed = 0;
+    if (ggFailed(rp_pairing_file_from_bytes(data, length, &pairing))) goto cleanup;
+    result = ggConnect(pairing, &adapter, &handshake, cancel, context);
+    if (result) goto cleanup;
+    result = GGConnectionUnavailable;
+    if (ggFailed(installation_proxy_connect_rsd(adapter, handshake, &installer))) goto cleanup;
+    if (cancel(context)) { result = GGCancelled; goto cleanup; }
+    const char *ids[] = { bundleID };
+    if (ggFailed(installation_proxy_get_apps(installer, "User", ids, 1, &apps, &count))) goto cleanup;
+    if (cancel(context)) { result = GGCancelled; goto cleanup; }
+    /* Lookup is limited to the requested identifier. Verify the returned identity. */
+    for (size_t index = 0; index < count; index++) {
+        plist_t entry = ((plist_t *)apps)[index];
+        plist_t field = plist_dict_get_item(entry, "CFBundleIdentifier");
+        uint64_t size = 0;
+        const char *identifier = field ? plist_get_string_ptr(field, &size) : NULL;
+        if (identifier && size == strlen(bundleID) && memcmp(identifier, bundleID, size) == 0) {
+            *installed = 1;
+            break;
+        }
+    }
+    /* A response without the requested identity is inconclusive if it contained an entry. */
+    if (count != 0 && !*installed) goto cleanup;
+    result = 0;
+cleanup:
+    if (apps) idevice_plist_array_free((plist_t *)apps, count);
+    if (installer) installation_proxy_client_free(installer);
+    if (handshake) rsd_handshake_free(handshake);
+    if (adapter) adapter_free(adapter);
+    if (pairing) rp_pairing_file_free(pairing);
+    return result;
+}

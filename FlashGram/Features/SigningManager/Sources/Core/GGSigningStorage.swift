@@ -21,6 +21,14 @@ struct GGSigningLocalRevision: Codable, Equatable {
     var events: [Event] { return [Event(id: self.id, signedAt: self.signedAt, expiresAt: self.expiresAt)] + (self.earlierEvents ?? []) }
 }
 
+struct GGSigningInstallationReceipt: Codable, Equatable {
+    let revisionID: UUID?
+    let bundleIdentifier: String
+    let deviceUDID: String
+    let installedAt: Date
+    let expiresAt: Date?
+}
+
 /// Worker-confined storage. Entries commit by one directory rename, never by overwriting the
 /// original IPA or another entry's metadata. This is an app-owned library, not a Telegram account.
 final class GGSigningStorage: GGSigningLibraryStore {
@@ -225,6 +233,24 @@ final class GGSigningStorage: GGSigningLibraryStore {
               revision.events.allSatisfy({ $0.signedAt < $0.expiresAt }) else { throw GGSigningError.corruptLibrary }
         _ = try Self.regularFile(folder.appendingPathComponent(revision.fileName), size: revision.bytes)
         return revision
+    }
+
+    func installationReceipt(id: UUID) throws -> GGSigningInstallationReceipt? {
+        let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
+        try Self.regularDirectory(folder)
+        let file = folder.appendingPathComponent("installed.json")
+        guard self.manager.fileExists(atPath: file.path) else { return nil }
+        let receipt = try JSONDecoder().decode(GGSigningInstallationReceipt.self, from: self.readMetadata(file))
+        guard !receipt.bundleIdentifier.isEmpty, receipt.bundleIdentifier.utf8.count <= 255,
+              (20...64).contains(receipt.deviceUDID.count), receipt.deviceUDID.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") }) else { throw GGSigningError.corruptLibrary }
+        return receipt
+    }
+
+    func recordInstallation(id: UUID, receipt: GGSigningInstallationReceipt) throws {
+        let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
+        try Self.regularDirectory(folder)
+        guard !receipt.bundleIdentifier.isEmpty else { throw GGSigningError.invalidApplication }
+        try JSONEncoder().encode(receipt).write(to: folder.appendingPathComponent("installed.json"), options: [.atomic])
     }
 
     /// Keep the chosen App ID across retries and renewals. Older signed copies

@@ -147,7 +147,7 @@ actor F1HTTP {
         for attempt in 0..<3 {
             do {
                 try await reserve(host: host)
-                let response = try await f1Fetch(GGNetworkRequest(url: url, etag: existing?.etag, maxBytes: maxBytes, allowedHosts: [host], userAgent: "FlashGram/Formula1"))
+                let response = try await f1Fetch(GGNetworkRequest(url: url, etag: existing?.etag, maxBytes: maxBytes, allowedHosts: [host], userAgent: "FlashGramFormula1/1.0 (https://github.com/matviy7000/FlashGram)"))
                 guard let bytes = response.notModified ? existing?.data : response.data, bytes.count <= maxBytes else { throw F1ProviderError.malformed }
                 let result = F1CachedPayload(data: bytes, etag: response.etag ?? existing?.etag, fetchedAt: Date(), stale: false)
                 if cache { write(result, url: url); cleanup() }

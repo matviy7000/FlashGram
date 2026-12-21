@@ -13,6 +13,7 @@ struct F1ProfileView: View {
     @State private var failed = false
     @State private var compareID = ""
     @State private var share: F1ShareImage?
+    @State private var media: F1ProfileMedia?
     private var id: String { driver?.id ?? team?.id ?? "" }
     private var name: String { driver?.name ?? team?.name ?? "" }
     private var results: [F1Result] { races.flatMap { $0["Results"].list.compactMap(F1Result.init) } }
@@ -20,18 +21,31 @@ struct F1ProfileView: View {
 
     var body: some View {
         let colors = model.colors
-        F1Card(colors: colors) {
-            HStack(spacing: 14) {
-                Text(driver?.initials ?? String(name.prefix(2)).uppercased())
-                    .font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundColor(colors.accent)
-                    .frame(width: 82, height: 82).background(RoundedRectangle(cornerRadius: 20).fill(colors.subtle))
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(name).font(.title2.bold())
-                    if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).foregroundColor(colors.secondary) }
-                    if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption) }
-                    if let number = driver?.number { Text("#" + number).font(.headline.monospacedDigit()).foregroundColor(colors.accent) }
-                }
+        let entry = (driver != nil ? model.season?.driverStandings : model.season?.teamStandings)?.first { $0.id == id }
+        let tint = colors.team(team?.id ?? (allowed ? entry?.teams.last?.id : nil))
+        ZStack(alignment: .bottomLeading) {
+            F1HeroBackground(tint: tint)
+            GeometryReader { size in
+                F1ProfilePhoto(article: driver?.infoURL ?? team?.infoURL, fallback: driver?.initials ?? String(name.prefix(3)).uppercased(), tint: tint, fillsFrame: true, showCredit: true)
+                    .frame(width: size.size.width * 0.56, height: size.size.height * 0.94)
+                    .position(x: size.size.width * 0.75, y: size.size.height * 0.49)
             }
+            VStack(alignment: .leading, spacing: 12) {
+                if let number = driver?.number { Text("#" + number).font(.system(size: 39, weight: .black, design: .monospaced)).foregroundColor(tint) }
+                Text(name).font(.system(size: 34, weight: .black)).lineLimit(3).minimumScaleFactor(0.66).frame(maxWidth: 200, alignment: .leading)
+                if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).font(.subheadline.weight(.semibold)) }
+                if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption) }
+                Spacer()
+                if allowed {
+                    F1Metric(title: GGStrings.Formula1.position, value: entry?.positionText ?? "—", tint: .white, size: 34)
+                    F1Metric(title: GGStrings.Formula1.points, value: f1Points(entry?.points), tint: tint, size: 46)
+                }
+            }.padding(18)
+        }.frame(height: 320).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 26))
+        if let media, let credit = media.credit, let source = media.photoSource {
+            Link(credit, destination: source).font(.caption2).foregroundColor(colors.secondary)
+        }
+        F1Card(colors: colors) {
             F1Action(title: GGStrings.Formula1.favorites, symbol: (driver != nil ? model.preferences.favoritesDrivers.contains(id) : model.preferences.favoritesTeams.contains(id)) ? "star.fill" : "star", colors: colors) {
                 if driver != nil { model.toggleDriver(id) } else { model.toggleTeam(id) }
             }
@@ -40,9 +54,8 @@ struct F1ProfileView: View {
             let entry = (driver != nil ? season.driverStandings : season.teamStandings).first { $0.id == id }
             F1Card(colors: colors) {
                 HStack {
-                    metric(GGStrings.Formula1.points, f1Points(entry?.points))
-                    metric(GGStrings.Formula1.position, entry?.positionText ?? "—")
-                    metric(GGStrings.Formula1.wins, entry?.wins.map(String.init) ?? "—")
+                    F1Metric(title: GGStrings.Formula1.wins, value: entry?.wins.map(String.init) ?? "—", tint: tint)
+                    if !results.isEmpty { F1Metric(title: GGStrings.Formula1.podiums, value: String(results.filter { (1...3).contains($0.position ?? 0) }.count), tint: tint) }
                 }
                 if !results.isEmpty {
                     HStack {
@@ -100,7 +113,7 @@ struct F1ProfileView: View {
                 let points = races.map { $0["Results"].list.compactMap { $0["points"].double }.reduce(0, +) }
                 F1Card(colors: colors) {
                     Text(GGStrings.Formula1.points).font(.headline)
-                    F1LineGraph(series: [F1GraphSeries(name: name, color: colors.accent, values: points.enumerated().map { F1GraphPoint(x: Double($0.offset + 1), y: $0.element) })], colors: colors)
+                    F1PointsBars(values: points, tint: tint)
                 }
             }
             if !years.isEmpty {
@@ -117,10 +130,20 @@ struct F1ProfileView: View {
             F1Empty(text: GGStrings.Formula1.hidden, colors: colors)
             F1Action(title: GGStrings.Formula1.revealSeason, symbol: "eye", colors: colors) { model.edit { $0.preferences.revealedSeasons.insert(model.year) } }
         }
+        if let media, let bio = media.biography, !bio.isEmpty {
+            F1Card(colors: colors) {
+                F1SectionTitle(GGStrings.Formula1.about)
+                Text(bio).font(.body).foregroundColor(colors.primary).lineSpacing(4)
+                Link("Wikipedia · CC BY-SA", destination: media.article).font(.caption)
+            }
+        }
         if let raw = driver?.infoURL ?? team?.infoURL, let url = URL(string: raw), ["http","https"].contains(url.scheme ?? "") {
             Link(GGStrings.Formula1.openSource, destination: url)
         }
         Text(GGStrings.Formula1.seasonSource).font(.caption).foregroundColor(colors.secondary)
+        .task(id: driver?.infoURL ?? team?.infoURL) {
+            media = await model.repository.profileMedia(article: driver?.infoURL ?? team?.infoURL)
+        }
         .task(id: allowed) {
             model.edit({ state in if driver != nil { state.viewedDrivers.insert(id) } else { state.viewedTeams.insert(id) } }, publish: false)
             guard allowed else { return }
@@ -146,8 +169,11 @@ struct F1MeView: View {
     @ObservedObject var model: F1CenterModel
     var body: some View {
         let colors = model.colors
+        F1SectionTitle(GGStrings.Formula1.me)
         F1Card(colors: colors) {
-            Text(GGStrings.Formula1.me).font(.largeTitle.bold())
+            Button { model.push(.games) } label: {
+                F1Row(title: GGStrings.Formula1.games, symbol: "gamecontroller.fill", colors: colors)
+            }.buttonStyle(.plain)
             HStack {
                 VStack(alignment: .leading) {
                     Text(String(model.fan.streak(now: Date()))).font(.title.bold())
@@ -342,13 +368,7 @@ struct F1ReactionView: View {
         let colors = model.colors
         Group {
         F1Card(colors: colors) {
-            HStack {
-                ForEach(0..<5, id: \.self) { index in
-                    Circle().fill(index < lights ? Color.red : colors.subtle)
-                        .overlay(Circle().strokeBorder(colors.secondary.opacity(0.3), lineWidth: 2))
-                        .frame(maxWidth: 70).aspectRatio(1, contentMode: .fit)
-                }
-            }.padding(.vertical, 30)
+            F1StartLights(lights: lights).padding(.vertical, 22)
             Text(state == 1 ? GGStrings.Formula1.reactionReady : state == 2 ? GGStrings.Formula1.reactionGo : state == 3 ? String(format: "%.0f ms", result * 1000) : state == 4 ? GGStrings.Formula1.falseStart : GGStrings.Formula1.reaction)
                 .font(.title2.bold()).frame(maxWidth: .infinity).multilineTextAlignment(.center)
             Button(action: tap) {
@@ -463,7 +483,7 @@ struct F1AchievementsView: View {
             ForEach(progress.indices, id: \.self) { index in
                 F1Card(colors: colors) {
                     let item = progress[index]
-                    Image(systemName: item.0 >= item.1 ? "medal.fill" : "medal").font(.largeTitle).foregroundColor(item.0 >= item.1 ? colors.accent : colors.secondary)
+                    F1Medal(symbol: item.0 >= item.1 ? "star.fill" : "lock.fill", tint: item.0 >= item.1 ? .racing(0xe8ba64) : .gray).frame(width: 68, height: 68)
                     Text(labels[index]).font(.headline)
                     ProgressView(value: Double(min(item.0,item.1)), total: Double(item.1)).tint(colors.accent)
                     Text("\(item.0)/\(item.1)").font(.caption.monospacedDigit())

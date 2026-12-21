@@ -496,13 +496,18 @@ enum GGSigningProvisioner {
                     serialMatch = false
                 }
                 guard portalHashes.contains(info.id) || serialMatch else { continue }
-                if (try? GGSigningDeveloperCertificatePolicy.evaluate(
-                    leaf,
-                    expectedTeam: teamID,
-                    now: now,
-                    cancellation: cancellation,
-                    budget: GGSigningCodeDirectoryBudget()
-                )) != nil {
+                guard (try? GGSigningDeveloperCertificatePolicy.evaluate(leaf, expectedTeam: teamID, now: now,
+                    cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())) != nil else { continue }
+                do {
+                    _ = try GGSigningAppleCertificateTrust.verifyCertificate(leaf, expectedTeam: teamID,
+                        network: .allowed, cancellation: cancellation)
+                    return info.id
+                } catch GGSigningAppleTrustError.certificateRevoked {
+                    // A revoked identity cannot sign a renewed profile. Issue a replacement if allowed by Apple.
+                    continue
+                } catch {
+                    // A network or temporary trust failure must not consume another certificate slot.
+                    try cancellation.check()
                     return info.id
                 }
             }

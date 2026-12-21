@@ -16,6 +16,7 @@ final class GGSigningViewModel: ObservableObject {
         let applications: [GGSigningApplication]
         let icons: [UUID: UIImage]
         let revisions: [UUID: GGSigningLocalRevision]
+        let receipts: [UUID: GGSigningInstallationReceipt]
     }
 
     // Both dependencies are accessed on the serial worker, including when a test injects a store.
@@ -48,6 +49,7 @@ final class GGSigningViewModel: ObservableObject {
     @Published private(set) var pairingDeviceID: String?
     @Published private(set) var revisions: [UUID: GGSigningLocalRevision] = [:]
     @Published private(set) var installedInThisSession: Set<UUID> = []
+    @Published private(set) var installationReceipts: [UUID: GGSigningInstallationReceipt] = [:]
     @Published private(set) var ready = false
     let currentApplication: GGSigningSelfApplication?
 
@@ -108,10 +110,21 @@ final class GGSigningViewModel: ObservableObject {
         return UIImage(named: "AppIcon60x60", in: bundle, compatibleWith: nil)
             ?? UIImage(named: GGFlashState.shared.variant.emblemImageName)
     }
+    func wasInstalled(id: UUID) -> Bool {
+        if self.installedInThisSession.contains(id) { return true }
+        guard let receipt = self.installationReceipts[id] else { return false }
+        return self.pairingDeviceID?.caseInsensitiveCompare(receipt.deviceUDID) == .orderedSame
+    }
+
+    func installedExpiry(id: UUID) -> Date? {
+        guard let receipt = self.installationReceipts[id], self.pairingDeviceID?.caseInsensitiveCompare(receipt.deviceUDID) == .orderedSame else { return nil }
+        return receipt.expiresAt
+    }
+
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
         return self.listedApplications.compactMap { application in
-            guard let expiry = self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate,
+            guard let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate,
                   expiry <= cutoff else { return nil }
             return (application.id, expiry)
         }
@@ -280,6 +293,7 @@ final class GGSigningViewModel: ObservableObject {
                     self.applications.removeAll(where: { $0.id == id })
                     self.icons.removeValue(forKey: id)
                     self.installedInThisSession.remove(id)
+                    self.installationReceipts.removeValue(forKey: id)
                     self.revisions.removeValue(forKey: id)
                     self.applyRefresh(refresh)
                 case let .failure(error): self.fail(error)
@@ -372,10 +386,17 @@ final class GGSigningViewModel: ObservableObject {
             let url = try storage.createExport(id: id, cancellation: cancellation)
             defer { try? storage.discardExport(url) }
             try GGSigningOnDeviceInstaller.installSignedArchive(url, cancellation: cancellation)
+            if let concrete = storage as? GGSigningStorage, let pairing = try GGSigningOnDeviceInstaller.loadPairing(),
+               let device = GGSigningOnDeviceInstaller.deviceIdentifier(from: pairing), let bundle = application.mainBundle {
+                let expiry = application.bundles.compactMap { $0.profile?.expirationDate }.min()
+                try concrete.recordInstallation(id: id, receipt: GGSigningInstallationReceipt(revisionID: nil, bundleIdentifier: bundle.bundleIdentifier,
+                    deviceUDID: device, installedAt: Date(), expiresAt: expiry))
+            }
         } completed: { _ in
             self.hasDevicePairing = true
             self.installedInThisSession.insert(id)
             self.successMessage = GGStrings.SigningManager.installSuccess
+            self.refreshInstallationReceipts()
         }
     }
 
@@ -459,17 +480,18 @@ final class GGSigningViewModel: ObservableObject {
         }
     }
 
-    func signAndInstall(id: UUID, revokeCertificateID: String? = nil) {
+    func signAndInstall(id: UUID, renew: Bool = false, revokeCertificateID: String? = nil) {
         guard self.canChooseFile, let device = self.pairingDeviceID,
               self.applications.contains(where: { $0.id == id }) else { return }
-        let preserveIdentity = self.applications.first(where: { $0.id == id })
-            .map { self.currentApplication?.matches($0) == true } ?? false
+        let preserveIdentity = (self.applications.first(where: { $0.id == id })
+            .map { self.currentApplication?.matches($0) == true } ?? false) || (self.installationReceipts[id].map { $0.revisionID == nil } ?? false)
+        let installedExpiry = renew ? (self.installedExpiry(id: id) ?? self.revisions[id]?.expiresAt) : nil
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
-                    self?.signAndInstall(id: id, revokeCertificateID: chosenID)
+                    self?.signAndInstall(id: id, renew: renew, revokeCertificateID: chosenID)
                 }
             },
             perform: { [weak self] cancellation in
@@ -484,9 +506,9 @@ final class GGSigningViewModel: ObservableObject {
                 self.operation = .signing
                 let baseProgress = max(self.progress, 0.25)
                 self.progress = baseProgress
-                let request = LocalSigningRequest(id: id, expiry: nil, preserveInstalledIdentity: preserveIdentity)
+                let request = LocalSigningRequest(id: id, expiry: installedExpiry, preserveInstalledIdentity: preserveIdentity)
                 let revision: GGSigningLocalRevision
-                if let existing = prep.revision {
+                if let existing = prep.revision, installedExpiry.map({ existing.expiresAt > $0 }) ?? true {
                     revision = existing
                 } else {
                     revision = try await self.signPrepared(request, root: prep.root, device: device, deviceName: deviceName,
@@ -511,9 +533,7 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     nonisolated private static func installSignedCopy(id: UUID, storage: GGSigningStorage, cancellation: GGSigningCancellation) throws {
-        let url = try storage.createSignedExport(id: id, cancellation: cancellation)
-        defer { try? storage.discardExport(url) }
-        try GGSigningOnDeviceInstaller.installSignedArchive(url, cancellation: cancellation)
+        try GGSigningOnDeviceInstaller.installLibraryRevision(id: id, storage: storage, cancellation: cancellation)
     }
 
     private func installPrepared(id: UUID, cancellation: GGSigningCancellation) async -> Result<Void, Error> {
@@ -552,6 +572,7 @@ final class GGSigningViewModel: ObservableObject {
         case .success:
             self.installedInThisSession.insert(id)
             self.successMessage = GGStrings.SigningManager.installSuccess
+            self.refreshInstallationReceipts()
         case let .failure(error):
             guard (error as? GGSigningError) != .cancelled else { return }
             self.errorMessage = error is GGSigningOnDeviceInstaller.Failure
@@ -570,7 +591,7 @@ final class GGSigningViewModel: ObservableObject {
 
     func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.listedApplications.map { application -> LocalSigningRequest in
-            let expiry = self.revisions[application.id]?.expiresAt
+            let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt
             return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: false)
         }
         if requests.isEmpty, self.currentApplication != nil {
@@ -631,8 +652,9 @@ final class GGSigningViewModel: ObservableObject {
         }
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
-        let installCurrent = includeCurrent && GGSigningOnDeviceInstaller.isAvailable
-            && self.pairingDeviceID?.caseInsensitiveCompare(device) == .orderedSame
+        let paired = GGSigningOnDeviceInstaller.isAvailable && self.pairingDeviceID?.caseInsensitiveCompare(device) == .orderedSame
+        let installCurrent = includeCurrent && paired
+        let installedReceipts = self.installationReceipts.filter { $0.value.deviceUDID.caseInsensitiveCompare(device) == .orderedSame }
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
@@ -708,6 +730,11 @@ final class GGSigningViewModel: ObservableObject {
                 for (index, request) in resolvedRequests.enumerated() {
                     guard (try? cancellation.check()) != nil else { break }
                     do {
+                        if let receipt = installedReceipts[request.id], let expiry = receipt.expiresAt,
+                           let existing = self.revisions[request.id], existing.expiresAt > max(expiry, Date()) {
+                            completed[request.id] = existing
+                            continue
+                        }
                         completed[request.id] = try await self.signPrepared(request, root: prep.root, device: device,
                             deviceName: deviceName, isIPad: isIPad, cancellation: cancellation,
                             progressStart: baseProgress + Double(index) * step, progressRange: step,
@@ -723,6 +750,26 @@ final class GGSigningViewModel: ObservableObject {
                             default:
                                 firstError = error
                             }
+                        }
+                    }
+                }
+                if batch && paired {
+                    for request in resolvedRequests where request.id != importedCurrent?.id {
+                        guard let receipt = installedReceipts[request.id], let revision = completed[request.id], (try? cancellation.check()) != nil else { continue }
+                        do {
+                            let remainsInstalled = try await self.runOnWorker { _ in
+                                try GGSigningOnDeviceInstaller.isInstalled(bundleIdentifier: receipt.bundleIdentifier, cancellation: cancellation)
+                            }
+                            if remainsInstalled {
+                                let (newRevision, outcome) = await self.installWithRecovery(request, revision: revision, root: prep.root,
+                                    device: device, deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
+                                completed[request.id] = newRevision
+                                try outcome.get()
+                                self.refreshInstallationReceipts()
+                            }
+                        } catch {
+                            failures += 1
+                            if firstError == nil { firstError = error }
                         }
                     }
                 }
@@ -881,6 +928,24 @@ final class GGSigningViewModel: ObservableObject {
         }
     }
 
+    private func refreshInstallationReceipts() {
+        let state = self.workerState
+        let generation = self.generation
+        self.worker.async {
+            guard let concrete = (try? state.storage.get()) as? GGSigningStorage,
+                  let apps = try? concrete.load() else { return }
+            var receipts: [UUID: GGSigningInstallationReceipt] = [:]
+            for app in apps {
+                if let receipt = try? concrete.installationReceipt(id: app.id) { receipts[app.id] = receipt }
+            }
+            let updated = receipts
+            DispatchQueue.main.async {
+                guard self.generation == generation else { return }
+                self.installationReceipts = updated
+            }
+        }
+    }
+
     func updatePairingStatus() {
         guard GGSigningOnDeviceInstaller.isAvailable else { return }
         let generation = self.generation
@@ -938,6 +1003,7 @@ final class GGSigningViewModel: ObservableObject {
         self.applications = snapshot.applications
         self.icons = snapshot.icons
         self.revisions = snapshot.revisions
+        self.installationReceipts = snapshot.receipts
         self.ready = true
     }
 
@@ -966,12 +1032,14 @@ final class GGSigningViewModel: ObservableObject {
     nonisolated private static func snapshot(_ storage: GGSigningLibraryStore) throws -> Snapshot {
         let applications = try storage.load()
         var revisions: [UUID: GGSigningLocalRevision] = [:]
+        var receipts: [UUID: GGSigningInstallationReceipt] = [:]
         if let concrete = storage as? GGSigningStorage {
             for application in applications {
                 if let revision = try? concrete.localRevision(id: application.id) { revisions[application.id] = revision }
+                if let receipt = try? concrete.installationReceipt(id: application.id) { receipts[application.id] = receipt }
             }
         }
-        return Snapshot(applications: applications, icons: self.loadIcons(applications: applications, storage: storage), revisions: revisions)
+        return Snapshot(applications: applications, icons: self.loadIcons(applications: applications, storage: storage), revisions: revisions, receipts: receipts)
     }
 
     nonisolated private static func loadIcons(applications: [GGSigningApplication], storage: GGSigningLibraryStore) -> [UUID: UIImage] {

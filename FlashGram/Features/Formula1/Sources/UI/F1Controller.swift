@@ -49,7 +49,7 @@ private final class F1LauncherController: ViewController, GGRootTabIdentifying, 
     var ggRootTabId: String { "formula1" }
     override var preloadsAsTabNeighbour: Bool { false }
 
-    init(context: AccountContext) {
+    @MainActor init(context: AccountContext) {
         self.context = context
         let data = context.sharedContext.currentPresentationData.with { $0 }
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
@@ -57,7 +57,7 @@ private final class F1LauncherController: ViewController, GGRootTabIdentifying, 
         let icon = UIImage(systemName: "flag.checkered", withConfiguration: configuration)
             ?? UIImage(systemName: "flag.fill", withConfiguration: configuration)
         self.tabBarItem.title = GGStrings.Formula1.title
-        self.tabBarItem.image = icon?.withRenderingMode(.alwaysTemplate)
+        self.tabBarItem.image = F1BrandMark.tabImage() ?? icon?.withRenderingMode(.alwaysTemplate)
         self.tabBarItem.selectedImage = self.tabBarItem.image
     }
 
@@ -86,10 +86,10 @@ final class F1Controller: ViewController {
     }
 
     @MainActor init(context: AccountContext, link: F1DeepLink?) {
-        let data = context.sharedContext.currentPresentationData.with { $0 }
-        let colors = F1Colors(dark: data.theme.overallDarkAppearance, palette: GGFlashState.shared.variant.palette)
+        let colors = F1Colors(dark: true, palette: GGFlashState.shared.variant.palette)
         self.model = F1CenterModel(account: context.account.id.int64, colors: colors, link: link)
-        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
+        super.init(navigationBarPresentationData: nil)
+        self.statusBar.statusBarStyle = .White
         self.title = GGStrings.Formula1.title
         self.attemptNavigation = { [weak model] _ in
             guard let model, model.route != nil else { return true }
@@ -112,9 +112,9 @@ final class F1Controller: ViewController {
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
-        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
         host.view.frame = CGRect(x: layout.safeInsets.left, y: top,
                                  width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
-                                 height: max(0, layout.size.height - top - layout.intrinsicInsets.bottom))
+                                 height: max(0, layout.size.height - top - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))
     }
 }

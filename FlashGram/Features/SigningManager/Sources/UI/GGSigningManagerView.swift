@@ -150,7 +150,7 @@ struct GGSigningManagerView: View {
                     }
                     NavigationLink {
                         List {
-                            let installed = model.applications.filter { model.installedInThisSession.contains($0.id) }
+                            let installed = model.applications.filter { model.wasInstalled(id: $0.id) }
                             if installed.isEmpty {
                                 Text(GGStrings.SigningManager.historyEmpty).foregroundColor(.secondary)
                             }
@@ -257,7 +257,7 @@ struct GGSigningManagerView: View {
 
     @ViewBuilder
     private func installedApplicationRow(_ application: GGSigningApplication) -> some View {
-        let expiry = model.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
+        let expiry = model.installedExpiry(id: application.id) ?? model.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate
         HStack(alignment: .center, spacing: 10) {
             NavigationLink {
                 GGSigningApplicationView(model: model, id: application.id)
@@ -267,7 +267,9 @@ struct GGSigningManagerView: View {
             .buttonStyle(.plain)
             if let expiry {
                 GGSigningInstalledExpiryAction(expiry: expiry) {
-                    self.requestSigning(.application(application.id))
+                    if model.wasInstalled(id: application.id), model.pairingDeviceID != nil {
+                        model.signAndInstall(id: application.id, renew: true)
+                    } else { self.requestSigning(.application(application.id)) }
                 }
                 .buttonStyle(.borderless)
                 .disabled(!model.canChooseFile)
@@ -602,7 +604,7 @@ private struct GGSigningApplicationView: View {
                     GGSigningField(title: GGStrings.SigningManager.signatureStatus,
                                    value: revision == nil ? GGSigningUI.statusText(application.displayStatus(now: Date())) : GGStrings.SigningManager.localSigningStatus)
                     GGSigningField(title: GGStrings.SigningManager.installation,
-                                   value: model.installedInThisSession.contains(application.id) ? GGStrings.SigningManager.installSuccess : GGStrings.SigningManager.unknown)
+                                   value: model.wasInstalled(id: application.id) ? GGStrings.SigningManager.installSuccess : GGStrings.SigningManager.unknown)
                     GGSigningField(title: GGStrings.SigningManager.lastSigning,
                                    value: (revision?.signedAt ?? application.lastSignedAt)?.formatted() ?? GGStrings.SigningManager.neverSigned)
                     GGSigningField(title: GGStrings.SigningManager.imported, value: application.importedAt.formatted())
@@ -927,6 +929,8 @@ private struct GGSigningSettingsView: View {
             if renewal.supported {
                 Section(footer: Text(GGStrings.SigningManager.automaticRenewalNotice)) {
                     Toggle(GGStrings.SigningManager.automaticRenewal, isOn: Binding(get: { renewal.enabled }, set: { renewal.setEnabled($0) }))
+                    if let failure = renewal.lastFailure { Text(failure).font(.footnote).foregroundColor(.secondary) }
+                    Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }.disabled(!renewal.enabled || renewal.isRenewing)
                 }
             }
             Section(header: Text(GGStrings.SigningManager.expiryReminders), footer: Text(GGStrings.SigningManager.expiryRemindersNotice)) {

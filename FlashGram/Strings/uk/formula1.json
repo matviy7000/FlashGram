@@ -183,5 +183,11 @@
   "formula1.backgroundAlerts": "Фонові сповіщення гонки",
   "formula1.pushKey": "Ключ реєстрації сервера",
   "formula1.savePushKey": "Зберегти ключ реєстрації",
-  "formula1.pushInfo": "Сповіщення потребують авторизованого APNs та налаштованого сервера. Надсилаються нейтральні сповіщення."
+  "formula1.pushInfo": "Сповіщення потребують авторизованого APNs та налаштованого сервера. Надсилаються нейтральні сповіщення.",
+  "formula1.days": "Дні",
+  "formula1.countdownMinutes": "Хвилини",
+  "formula1.games": "Вікторини та ігри",
+  "formula1.about": "Про",
+  "formula1.circuitLength": "Довжина траси",
+  "formula1.altitude": "Висота над рівнем моря"
 }

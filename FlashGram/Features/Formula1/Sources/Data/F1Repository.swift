@@ -17,7 +17,7 @@ struct F1News: Identifiable, Sendable {
 
 actor F1Repository {
     static let shared = F1Repository()
-    private let http: F1HTTP
+    let http: F1HTTP
     init(http: F1HTTP = .shared) { self.http = http }
 
     private func jolpicaURL(_ path: String, offset: Int = 0) -> URL {

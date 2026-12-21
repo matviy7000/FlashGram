@@ -183,5 +183,11 @@
   "formula1.backgroundAlerts": "تنبيهات السباق في الخلفية",
   "formula1.pushKey": "مفتاح تسجيل الخادم",
   "formula1.savePushKey": "حفظ مفتاح التسجيل",
-  "formula1.pushInfo": "تتطلب التنبيهات إعداد APNs وخادما مصرحا به. ترسل إشعارات محايدة فقط."
+  "formula1.pushInfo": "تتطلب التنبيهات إعداد APNs وخادما مصرحا به. ترسل إشعارات محايدة فقط.",
+  "formula1.days": "أيام",
+  "formula1.countdownMinutes": "دقائق",
+  "formula1.games": "مسابقات وألعاب",
+  "formula1.about": "نبذة",
+  "formula1.circuitLength": "طول الحلبة",
+  "formula1.altitude": "الارتفاع"
 }

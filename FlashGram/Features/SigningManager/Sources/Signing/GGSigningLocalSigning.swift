@@ -135,9 +135,10 @@ extension GGSigningProvisioner {
             }
         }
         // Certificate validation can fail temporarily while the phone is changing networks.
-        if let trust = failure as? GGSigningAppleTrustError,
-           trust == .revocationNotConfirmed || trust == .trustNotEstablished || trust == .staleEvaluation {
-            try await Task.sleep(nanoseconds: 1_000_000_000)
+        for retry in 1...2 {
+            guard let trust = failure as? GGSigningAppleTrustError,
+                  trust == .revocationNotConfirmed || trust == .trustNotEstablished || trust == .staleEvaluation else { break }
+            try await Task.sleep(nanoseconds: UInt64(retry) * 1_000_000_000)
             try cancellation.check()
             do { return try await sign() } catch { failure = error }
         }
@@ -148,6 +149,7 @@ extension GGSigningProvisioner {
         case .invalidProfile?: forceRefresh = true
         default:
             guard failure is GGSigningCMSBindingError || failure is GGSigningDeveloperCertificateError
+                || (failure as? GGSigningAppleTrustError) == .certificateRevoked
                 || (failure as? GGSigningMaterialError) == .invalidIdentity || (failure as? GGSigningMaterialError) == .keyMismatch else { throw failure }
             forceRefresh = true
         }

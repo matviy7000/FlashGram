@@ -6,7 +6,7 @@ enum GGSigningAppleTrustError: Error, Equatable {
     case unsupportedPlatform, workerRequired, invalidEvidence, limit, invalidCertificate
     case invalidTrustAssets, policyConfiguration, trustNotEstablished
     case unexpectedLeaf, unexpectedChain, unsupportedIntermediate, untrustedAnchor
-    case revocationNotConfirmed, invalidClock, staleEvaluation
+    case revocationNotConfirmed, certificateRevoked, invalidClock, staleEvaluation
 }
 
 /// A short-lived certificate-chain fact for the SAME CMS signer DER, NOT a
@@ -201,8 +201,15 @@ enum GGSigningAppleCertificateTrust {
         try cancellation.check()
         var error: CFError?
         let trusted = SecTrustEvaluateWithError(trust, &error)
-        // Never log or pass through certificate/server details from CFError.
+        // Keep only the public OSStatus reason, never certificate/server details.
         try cancellation.check()
+        if !trusted, let error {
+            switch CFErrorGetCode(error) {
+            case Int(errSecCertificateRevoked): throw GGSigningAppleTrustError.certificateRevoked
+            case Int(errSecIncompleteCertRevocationCheck): throw GGSigningAppleTrustError.revocationNotConfirmed
+            default: break
+            }
+        }
         guard trusted else { throw GGSigningAppleTrustError.trustNotEstablished }
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], chain.count == 3 else {
             throw GGSigningAppleTrustError.unexpectedChain

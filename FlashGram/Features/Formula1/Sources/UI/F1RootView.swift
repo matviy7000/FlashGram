@@ -7,11 +7,11 @@ struct F1Card<Content: View>: View {
     let colors: F1Colors
     @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
+        VStack(alignment: .leading, spacing: 12) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 20).fill(colors.panel))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(colors.subtle, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 24).fill(colors.panel))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colors.subtle, lineWidth: 1))
     }
 }
 
@@ -27,7 +27,7 @@ struct F1Action: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .padding(.horizontal, 8)
-                .background(RoundedRectangle(cornerRadius: 13).fill(emphasized ? colors.accent : colors.subtle))
+                .background(RoundedRectangle(cornerRadius: 16).fill(emphasized ? colors.accent : colors.subtle))
                 .foregroundColor(emphasized ? (colors.dark ? Color.black : Color.white) : colors.primary)
         }.buttonStyle(.plain)
     }
@@ -74,6 +74,9 @@ struct F1RootView: View {
     let returnToFlashGram: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentSearch = ""
+    @State private var visitedTabs: Set<F1Tab> = [.home]
+    @Namespace private var navigationSelection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var colors: F1Colors { model.colors }
 
     var body: some View {
@@ -82,13 +85,14 @@ struct F1RootView: View {
                 HStack(spacing: 10) {
                     Button { model.pop() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44)
-                            .background(Circle().fill(colors.subtle))
+                            .f1Glass()
                     }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Formula1.home))
                     Text(routeTitle(route)).font(.headline).lineLimit(2)
                     Spacer()
                 }.padding(.horizontal, 16).padding(.vertical, 7)
             } else {
-                HStack {
+                HStack(spacing: 12) {
+                    F1BrandMark().frame(width: 56, height: 26).accessibilityLabel(Text(GGStrings.Formula1.title))
                     Menu {
                         ForEach(Array(Set(model.years + [model.year, F1Date.currentYear(), F1Date.currentYear()+1])).sorted(by: >), id: \.self) { year in
                             Button(String(year)) { model.selectYear(year) }
@@ -97,7 +101,7 @@ struct F1RootView: View {
                         HStack(spacing: 8) {
                             Text(String(model.year)).font(.title3.bold().monospacedDigit())
                             Image(systemName: "chevron.down").font(.caption.weight(.bold))
-                        }.padding(11).background(Capsule().fill(colors.panel))
+                        }.padding(.horizontal, 12).padding(.vertical, 10).f1Glass()
                     }
                     if model.loading { ProgressView().scaleEffect(0.85) }
                     Spacer()
@@ -106,8 +110,9 @@ struct F1RootView: View {
                 }.padding(.horizontal, 18).padding(.vertical, 8)
             }
 
-            ZStack(alignment: .top) {
+            ZStack(alignment: .bottom) {
                 ForEach(F1Tab.allCases, id: \.self) { tab in
+                    if visitedTabs.contains(tab) || model.tab == tab {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 14) {
                             switch tab {
@@ -117,41 +122,21 @@ struct F1RootView: View {
                             case .catalog: F1DirectoryIndex(model: model, search: $currentSearch)
                             case .me: F1MeView(model: model)
                             }
-                        }.padding(16).frame(maxWidth: 850)
+                        }.padding(16).padding(.bottom, 84).frame(maxWidth: 850)
                         .frame(maxWidth: .infinity)
                     }
                     .refreshable { await model.load(force: true) }
                     .opacity(model.tab == tab && model.route == nil ? 1 : 0)
                     .allowsHitTesting(model.tab == tab && model.route == nil)
                     .accessibilityHidden(model.tab != tab || model.route != nil)
+                    }
                 }
                 if let route = model.route {
                     routeView(route).id(route).background(colors.background)
                 }
+                navigationBar
             }
-            HStack(spacing: 2) {
-                Button(action: returnToFlashGram) {
-                    VStack(spacing: 5) {
-                        Image(systemName: "bolt.fill").font(.system(size: 22, weight: .semibold))
-                        Text(GGStrings.Menu.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                    }.frame(maxWidth: .infinity, minHeight: 58)
-                        .foregroundColor(colors.accent)
-                        .background(RoundedRectangle(cornerRadius: 17).fill(colors.subtle))
-                }.buttonStyle(.plain)
-                ForEach(F1Tab.allCases, id: \.self) { tab in
-                    Button { model.choose(tab) } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: tab.symbol).font(.system(size: 22, weight: .semibold))
-                            Text(tab.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        }.frame(maxWidth: .infinity, minHeight: 58)
-                            .foregroundColor(model.tab == tab ? colors.accent : colors.secondary)
-                            .background(RoundedRectangle(cornerRadius: 17).fill(model.tab == tab ? colors.subtle : .clear))
-                    }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
-                }
-            }.padding(6)
-                .background(RoundedRectangle(cornerRadius: 24).fill(colors.panel))
-                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colors.subtle))
-                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
+
         }
         .foregroundColor(colors.primary)
         .tint(colors.accent)
@@ -161,12 +146,45 @@ struct F1RootView: View {
         .environment(\.layoutDirection, GGLocalization.shared.languageCode == "ar" ? .rightToLeft : .leftToRight)
         .task(id: model.year) { await model.load() }
         .task { await model.loadYears() }
+        .onChange(of: model.tab) { tab in visitedTabs.insert(tab) }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.load() } }
         }
         .alert(GGStrings.Formula1.title, isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button(GGStrings.Formula1.done, role: .cancel) { model.notice = nil }
         } message: { Text(model.notice ?? "") }
+    }
+
+    private var navigationBar: some View {
+        HStack(spacing: 8) {
+            Button(action: returnToFlashGram) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 27, weight: .black))
+                    .foregroundStyle(LinearGradient(colors: [.white, .yellow, .orange], startPoint: .top, endPoint: .bottomTrailing))
+                    .frame(width: 54, height: 64)
+                    .f1Glass()
+            }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Menu.title))
+            HStack(spacing: 1) {
+                ForEach(F1Tab.allCases, id: \.self) { tab in
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.8)) { model.choose(tab) }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: tab.symbol).font(.system(size: 21, weight: .semibold))
+                            Text(tab.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                        }.frame(maxWidth: .infinity, minHeight: 54)
+                            .foregroundColor(model.tab == tab ? colors.accent : colors.primary)
+                            .background {
+                                if model.tab == tab {
+                                    Capsule().fill(Color.black.opacity(0.55))
+                                        .matchedGeometryEffect(id: "selection", in: navigationSelection)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+                }
+            }.padding(5).f1Glass()
+        }.padding(.horizontal, 12).padding(.bottom, 7)
     }
 
     private func routeTitle(_ route: F1Route) -> String {
@@ -184,6 +202,7 @@ struct F1RootView: View {
         case .standings: return GGStrings.Formula1.standings
         case .news: return GGStrings.Formula1.news
         case .preferences: return GGStrings.Formula1.preferences
+        case .games: return GGStrings.Formula1.games
         case .quiz: return GGStrings.Formula1.quiz
         case .reaction: return GGStrings.Formula1.reaction
         case .predictions: return GGStrings.Formula1.predictions
@@ -196,7 +215,7 @@ struct F1RootView: View {
 
     @ViewBuilder private func routeView(_ route: F1Route) -> some View {
         if case let .timing(id) = route, let (event, session) = model.findSession(id) {
-            F1LiveScreen(model: model, event: event, session: session)
+            F1LiveScreen(model: model, event: event, session: session).padding(.bottom, 78)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -220,6 +239,7 @@ struct F1RootView: View {
                     case .standings: F1StandingsView(model: model)
                     case .news: F1NewsView(model: model)
                     case .preferences: F1PreferencesView(model: model)
+                    case .games: F1GameHubView(model: model)
                     case .quiz: F1QuizView(model: model)
                     case .reaction: F1ReactionView(model: model)
                     case .predictions: F1PredictionsView(model: model)
@@ -228,7 +248,7 @@ struct F1RootView: View {
                     case .simulator: F1ChampionshipView(model: model)
                     case .widgets: F1WidgetsView(model: model)
                     }
-                }.padding(16).frame(maxWidth: 850).frame(maxWidth: .infinity)
+                }.padding(16).padding(.bottom, 84).frame(maxWidth: 850).frame(maxWidth: .infinity)
             }
         }
     }
@@ -239,6 +259,10 @@ struct F1HomeView: View {
     private var colors: F1Colors { model.colors }
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 10)]
     var body: some View {
+        F1SectionTitle(GGStrings.Formula1.home, detail: String(model.year) + " · " + GGStrings.Formula1.season)
+        if let season = model.season, model.preferences.permitsSeason(season, now: Date()), !season.driverStandings.isEmpty {
+            F1SpotlightCarousel(model: model, season: season)
+        }
         if let active = model.currentEvents.flatMap({ event in event.sessions.map { (event, $0) } }).first(where: { entry in
             !entry.1.cancelled && entry.1.start <= Date() && (entry.1.end ?? .distantPast) > Date()
         }) {
@@ -251,37 +275,10 @@ struct F1HomeView: View {
             }
         }
         if let next = model.next() {
-            F1Card(colors: colors) {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Label(GGStrings.Formula1.next.uppercased(), systemImage: "flag.checkered").font(.caption.weight(.bold)).foregroundColor(colors.accent)
-                        Spacer()
-                        Text(GGStrings.Formula1.round + " " + String(next.event.round)).font(.caption.monospacedDigit()).foregroundColor(colors.secondary)
-                    }
-                    Text(next.event.name).font(.system(.largeTitle, design: .rounded).weight(.heavy)).fixedSize(horizontal: false, vertical: true)
-                    Text(next.event.circuit.name + " · " + next.event.circuit.country).font(.subheadline).foregroundColor(colors.secondary)
-                    Rectangle().fill(colors.accent).frame(height: 2)
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(next.session.title).font(.headline)
-                            Text(model.date(next.session.start, session: next.session, time: next.session.hasTime)).font(.caption).foregroundColor(colors.secondary)
-                        }
-                        Spacer(minLength: 12)
-                        if next.session.hasTime {
-                            if model.tab == .home && model.route == nil {
-                                TimelineView(.periodic(from: Date(), by: 1)) { context in
-                                    Text(f1Countdown(next.session.start.timeIntervalSince(context.date)))
-                                        .font(.system(.title2, design: .monospaced).weight(.heavy)).foregroundColor(colors.accent)
-                                        .minimumScaleFactor(0.55).lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                    HStack {
-                        F1Action(title: GGStrings.Formula1.weekend, symbol: "calendar", colors: colors, emphasized: true) { model.push(.event(next.event.id)) }
-                        F1Action(title: GGStrings.Formula1.reminder, symbol: "bell", colors: colors) { model.push(.session(next.session.id)) }
-                    }
-                }
+            F1RaceHero(model: model, event: next.event, session: next.session)
+            HStack {
+                F1Action(title: GGStrings.Formula1.weekend, symbol: "calendar", colors: colors, emphasized: true) { model.push(.event(next.event.id)) }
+                F1Action(title: GGStrings.Formula1.reminder, symbol: "bell", colors: colors) { model.push(.session(next.session.id)) }
             }
             if model.forecast != .null {
                 F1Card(colors: colors) {
@@ -315,7 +312,7 @@ struct F1HomeView: View {
                     Text(GGStrings.Formula1.standings).font(.headline)
                     ForEach(season.driverStandings.prefix(3)) { entry in
                         Button { model.push(.driver(entry.id)) } label: {
-                            F1Row(title: entry.name, subtitle: entry.teams.map(\.name).joined(separator: " · "), detail: f1Points(entry.points), colors: colors)
+                            F1StandingRow(entry: entry, colors: colors)
                         }.buttonStyle(.plain)
                     }
                 }
@@ -339,7 +336,7 @@ struct F1HomeView: View {
             shortcut(GGStrings.Formula1.standings, "chart.bar.xaxis", .standings)
             shortcut(GGStrings.Formula1.calendar, "calendar", .calendar)
             shortcut(GGStrings.Formula1.news, "newspaper", .news)
-            shortcut(GGStrings.Formula1.quiz, "questionmark.circle", .quiz)
+            shortcut(GGStrings.Formula1.games, "gamecontroller.fill", .games)
             shortcut(GGStrings.Formula1.predictions, "trophy", .predictions)
         }
         if let event = model.season?.events.last(where: { ($0.race?.start ?? .distantFuture) <= Date() }), let session = event.race {

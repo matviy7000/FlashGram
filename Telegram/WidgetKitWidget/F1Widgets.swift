@@ -137,11 +137,32 @@ struct F1QuizWidget: Widget {
 }
 
 @available(iOS 15.0, *)
+private struct F1WidgetTrack: View {
+    let geometry: F1CircuitGeometry
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width, size.height) * 0.91
+            let points = geometry.points.map { CGPoint(x: size.width / 2 + CGFloat($0.x - 0.5) * scale,
+                                                       y: size.height / 2 + CGFloat($0.y - 0.5) * scale) }
+            guard points.count > 2 else { return }
+            var path = Path()
+            path.addLines(points)
+            path.closeSubpath()
+            context.stroke(path, with: .color(.red.opacity(0.2)), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(.orange), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+            if let first = points.first {
+                context.fill(Path(ellipseIn: CGRect(x: first.x - 3, y: first.y - 3, width: 6, height: 6)), with: .color(.white))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+@available(iOS 15.0, *)
 private struct F1WidgetView: View {
     let entry: F1WidgetEntry
     let section: F1WidgetSection
     @Environment(\.widgetFamily) private var family
-    private let background = Color(red: 0.13,green: 0.045,blue: 0.04)
+    private let background = LinearGradient(colors: [Color(red: 0.28, green: 0.09, blue: 0.08), Color(red: 0.045, green: 0.052, blue: 0.07)], startPoint: .topTrailing, endPoint: .bottomLeading)
     var body: some View {
         if #available(iOS 17.0, *) {
             content.containerBackground(background, for: .widget)
@@ -172,19 +193,29 @@ private struct F1WidgetView: View {
                 }
                 if let state = entry.state {
                     if section == .next || section == .weekend {
-                        Text(state.title).font(.headline.bold()).lineLimit(2)
-                        Text(state.subtitle).font(.caption2).lineLimit(1)
-                        if let date = state.date, date > entry.date {
-                            Text(date, style: .timer).font(.title3.bold().monospacedDigit()).foregroundColor(.orange)
-                        } else if let date = state.date {
-                            Text(date, style: .date).font(.caption)
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(state.title).font(.headline.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                                Text(state.subtitle).font(.caption2).lineLimit(1).foregroundColor(.white.opacity(0.7))
+                                if let date = state.date, date > entry.date {
+                                    Text(date, style: .timer).font(.system(.title2, design: .monospaced).weight(.heavy)).foregroundColor(.orange).lineLimit(1).minimumScaleFactor(0.6)
+                                } else if let date = state.date {
+                                    Text(date, style: .date).font(.caption)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if family != .systemSmall, let id = state.circuitGeometryID, let geometry = F1CircuitGeometry.geometry(id: id) {
+                                F1WidgetTrack(geometry: geometry).frame(width: 104, height: 88)
+                            }
                         }
+
                     }
                     if state.hidden && ![.next,.weekend,.quiz].contains(section) {
                         Text(state.hiddenLabel).font(.caption)
                     } else {
-                        ForEach(Array(rows(state).prefix(family == .systemLarge ? 7 : family == .systemMedium ? 4 : 2).enumerated()), id: \.offset) { _, row in
+                        ForEach(Array(rows(state).prefix(family == .systemLarge ? 7 : family == .systemMedium ? (section == .weekend ? 1 : 4) : section == .standings ? 3 : 2).enumerated()), id: \.offset) { index, row in
                             HStack(spacing: 4) {
+                                if section == .standings { Text(String(index + 1)).font(.caption2.bold().monospacedDigit()).foregroundColor(.orange) }
                                 Text(row.title).font(.caption.weight(.semibold)).lineLimit(1)
                                 Spacer(minLength: 2)
                                 Text(row.detail).font(.caption2.monospacedDigit()).lineLimit(1)

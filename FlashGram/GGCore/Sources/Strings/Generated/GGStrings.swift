@@ -6359,6 +6359,11 @@ public enum GGStrings {
     }
 
     public enum Formula1 {
+        /// About
+        public static var about: Swift.String {
+            return GGLocalization.shared.string("formula1.about")
+        }
+
         /// Achievements
         public static var achievements: Swift.String {
             return GGLocalization.shared.string("formula1.achievements")
@@ -6397,6 +6402,11 @@ public enum GGStrings {
         /// All
         public static var all: Swift.String {
             return GGLocalization.shared.string("formula1.all")
+        }
+
+        /// Altitude
+        public static var altitude: Swift.String {
+            return GGLocalization.shared.string("formula1.altitude")
         }
 
         /// Analysis
@@ -6479,6 +6489,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.choose")
         }
 
+        /// Circuit length
+        public static var circuitLength: Swift.String {
+            return GGLocalization.shared.string("formula1.circuitLength")
+        }
+
         /// Circuits
         public static var circuits: Swift.String {
             return GGLocalization.shared.string("formula1.circuits")
@@ -6507,6 +6522,16 @@ public enum GGStrings {
         /// Correct
         public static var correct: Swift.String {
             return GGLocalization.shared.string("formula1.correct")
+        }
+
+        /// Minutes
+        public static var countdownMinutes: Swift.String {
+            return GGLocalization.shared.string("formula1.countdownMinutes")
+        }
+
+        /// Days
+        public static var days: Swift.String {
+            return GGLocalization.shared.string("formula1.days")
         }
 
         /// Debrief
@@ -6577,6 +6602,11 @@ public enum GGStrings {
         /// Forecast: Open-Meteo (CC BY 4.0)
         public static var forecastSource: Swift.String {
             return GGLocalization.shared.string("formula1.forecastSource")
+        }
+
+        /// Quiz & games
+        public static var games: Swift.String {
+            return GGLocalization.shared.string("formula1.games")
         }
 
         /// Gap
@@ -12568,7 +12598,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.automaticRenewal")
         }
 
-        /// Automatically renews and reinstalls FlashGram when its installed profile is due to expire on the paired device. Other signed copies are refreshed in the libr...
+        /// Renewal checks the paired iPhone and refreshes installed apps 48 hours before expiry. iOS schedules background tasks; open FlashGram periodically and keep de...
         public static var automaticRenewalNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.automaticRenewalNotice")
         }
@@ -12608,6 +12638,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.certificateDetails")
         }
 
+        /// The development certificate expired. Renew it through your Apple account or import a new certificate and profiles.
+        public static var certificateExpiredRepair: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateExpiredRepair")
+        }
+
         /// Certificate expiry
         public static var certificateExpiry: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateExpiry")
@@ -12628,22 +12663,22 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.certificateManager")
         }
 
-        /// An imported certificate's expiry date is in 1 day. Review local materials in Signing Manager.
+        /// An imported certificate's expiry date is in 1 day. Review local materials in AltStore.
         public static var certificateReminderOne: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateReminderOne")
         }
 
-        /// An imported certificate's expiry date is in 3 days. Review local materials in Signing Manager.
+        /// An imported certificate's expiry date is in 3 days. Review local materials in AltStore.
         public static var certificateReminderThree: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateReminderThree")
         }
 
-        /// An imported certificate has reached its expiry date. This is not a signature or installation check. Review Signing Manager.
+        /// An imported certificate has reached its expiry date. This is not a signature or installation check. Review AltStore.
         public static var certificateReminderToday: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateReminderToday")
         }
 
-        /// An imported certificate's expiry date is in 2 days. Review local materials in Signing Manager.
+        /// An imported certificate's expiry date is in 2 days. Review local materials in AltStore.
         public static var certificateReminderTwo: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateReminderTwo")
         }
@@ -12663,9 +12698,19 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.certificateRevokeNotice")
         }
 
+        /// Apple revoked the signing certificate. Sign in and provision a new development certificate, or import a valid one.
+        public static var certificateRevokedRepair: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateRevokedRepair")
+        }
+
         /// Certificate not valid before
         public static var certificateStart: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateStart")
+        }
+
+        /// The signing certificate must be an iOS development identity for the same Apple team as the profile. Select the correct team and renew the profile.
+        public static var certificateTeamRepair: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateTeamRepair")
         }
 
         /// The key pair is checked by signing and verifying a random challenge. This does not verify Apple trust, revocation or eligibility for app signing. Self-signed...
@@ -12681,6 +12726,11 @@ public enum GGStrings {
         /// Certificates
         public static var certificates: Swift.String {
             return GGLocalization.shared.string("signingManager.certificates")
+        }
+
+        /// Check the iPhone’s automatic date and time, then retry.
+        public static var clockRepair: Swift.String {
+            return GGLocalization.shared.string("signingManager.clockRepair")
         }
 
         /// CMS signature and trust
@@ -12723,12 +12773,12 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.currentApplicationExport")
         }
 
-        /// Signing Manager uses the installed copy of FlashGram. To update it in place, import newer profiles for the same signing team, bundle ID and extensions.
+        /// AltStore uses the installed copy of FlashGram. To update it in place, import newer profiles for the same signing team, bundle ID and extensions.
         public static var currentApplicationNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.currentApplicationNotice")
         }
 
-        /// Import this iPhone’s pairing file in Signing Manager to reinstall directly.
+        /// Import this iPhone’s pairing file in AltStore to reinstall directly.
         public static var currentApplicationPairingRequired: Swift.String {
             return GGLocalization.shared.string("signingManager.currentApplicationPairingRequired")
         }
@@ -12783,7 +12833,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.encryption")
         }
 
-        /// Signing Manager Error
+        /// AltStore Error
         public static var errorTitle: Swift.String {
             return GGLocalization.shared.string("signingManager.errorTitle")
         }
@@ -12958,7 +13008,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installConnectionError")
         }
 
-        /// Installs in this session
+        /// Installation history
         public static var installHistory: Swift.String {
             return GGLocalization.shared.string("signingManager.installHistory")
         }
@@ -13146,11 +13196,6 @@ public enum GGStrings {
         /// Signed IPA saved. You can install or export it.
         public static var localSigningSuccess: Swift.String {
             return GGLocalization.shared.string("signingManager.localSigningSuccess")
-        }
-
-        /// The Apple certificate chain or provisioning profile could not be authenticated.
-        public static var localSigningTrustFailed: Swift.String {
-            return GGLocalization.shared.string("signingManager.localSigningTrustFailed")
         }
 
         /// Local Library
@@ -13348,22 +13393,22 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.profileNotice")
         }
 
-        /// An imported profile reports expiry in 1 day. Its CMS signature is unverified. Review Signing Manager.
+        /// An imported profile reports expiry in 1 day. Its CMS signature is unverified. Review AltStore.
         public static var profileReminderOne: Swift.String {
             return GGLocalization.shared.string("signingManager.profileReminderOne")
         }
 
-        /// An imported profile reports expiry in 3 days. Its CMS signature is unverified. Review Signing Manager.
+        /// An imported profile reports expiry in 3 days. Its CMS signature is unverified. Review AltStore.
         public static var profileReminderThree: Swift.String {
             return GGLocalization.shared.string("signingManager.profileReminderThree")
         }
 
-        /// An imported profile has reached its reported expiry date. Its CMS signature is unverified; this is not an installation check. Review Signing Manager.
+        /// An imported profile has reached its reported expiry date. Its CMS signature is unverified; this is not an installation check. Review AltStore.
         public static var profileReminderToday: Swift.String {
             return GGLocalization.shared.string("signingManager.profileReminderToday")
         }
 
-        /// An imported profile reports expiry in 2 days. Its CMS signature is unverified. Review Signing Manager.
+        /// An imported profile reports expiry in 2 days. Its CMS signature is unverified. Review AltStore.
         public static var profileReminderTwo: Swift.String {
             return GGLocalization.shared.string("signingManager.profileReminderTwo")
         }
@@ -13371,6 +13416,11 @@ public enum GGStrings {
         /// Remove this local profile? Certificates, library IPAs and installed apps stay unchanged.
         public static var profileRemovalNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.profileRemovalNotice")
+        }
+
+        /// Apple could not authenticate the provisioning profile. Sign in to your Apple account and enable automatic provisioning, or import a fresh matching profile an...
+        public static var profileRepairError: Swift.String {
+            return GGLocalization.shared.string("signingManager.profileRepairError")
         }
 
         /// Import the matching .p12 certificate first.
@@ -13471,6 +13521,11 @@ public enum GGStrings {
         /// Reload Library
         public static var retry: Swift.String {
             return GGLocalization.shared.string("signingManager.retry")
+        }
+
+        /// Retry automatic renewal
+        public static var retryRenewal: Swift.String {
+            return GGLocalization.shared.string("signingManager.retryRenewal")
         }
 
         /// Review Certificate
@@ -13583,9 +13638,14 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.teamSelection")
         }
 
-        /// Signing Manager
+        /// AltStore
         public static var title: Swift.String {
             return GGLocalization.shared.string("signingManager.title")
+        }
+
+        /// Apple certificate or revocation verification failed. Check the internet connection, automatic date and time, and Apple account, then retry.
+        public static var trustNetworkRepair: Swift.String {
+            return GGLocalization.shared.string("signingManager.trustNetworkRepair")
         }
 
         /// 6-digit code
