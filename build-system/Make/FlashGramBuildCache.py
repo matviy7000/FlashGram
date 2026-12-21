@@ -11,12 +11,29 @@ GIB = 1024 ** 3
 
 
 def prepare_cache(cache_dir, *, reserve, saving):
+    if cache_dir.is_symlink():
+        raise ValueError(f'Expected a Bazel cache directory, got a symlink: {cache_dir}')
+    # Bazel 9 previously stored extracted repositories under this directory. Individual
+    # file eviction could leave a repository present but incomplete. Remove the old tree
+    # while retaining the downloaded, content-addressed archives used to rebuild it.
+    repository_cache = cache_dir / 'repository-cache'
+    if repository_cache.is_symlink():
+        raise ValueError(f'Expected a repository cache directory, got a symlink: {repository_cache}')
+    contents = repository_cache / 'contents'
+    if contents.is_symlink():
+        contents.unlink()
+    elif contents.is_dir():
+        for root, _, _ in os.walk(contents):
+            directory = Path(root)
+            mode = directory.stat().st_mode
+            directory.chmod(mode | stat.S_IRWXU)
+        shutil.rmtree(contents)
+        print('Removed the legacy extracted-repository cache.')
+
     free = shutil.disk_usage(cache_dir.parent).free
     print(f'Runner disk before cache preparation: {free / GIB:.1f} GiB free.')
     if not cache_dir.is_dir() or (not saving and free >= reserve):
         return False
-    if cache_dir.is_symlink():
-        raise ValueError(f'Expected a Bazel cache directory, got a symlink: {cache_dir}')
 
     files = []
     archive_size = 0

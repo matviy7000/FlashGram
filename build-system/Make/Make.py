@@ -325,6 +325,8 @@ class BazelCommandLine:
             combined_arguments += [
                 '--disk_cache={path}'.format(path=self.cache_dir),
                 '--repository_cache={path}'.format(path=os.path.join(self.cache_dir, 'repository-cache')),
+                # Extracted repositories must stay intact; the runner prunes its persisted cache.
+                '--repo_contents_cache=',
             ]
 
         combined_arguments += self.configuration_args
