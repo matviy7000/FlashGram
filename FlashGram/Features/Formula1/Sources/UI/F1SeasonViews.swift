@@ -380,6 +380,7 @@ struct F1DirectoryIndex: View {
         F1SectionTitle(GGStrings.Formula1.standings)
         TextField(GGStrings.Formula1.search, text: $search).padding(13).background(RoundedRectangle(cornerRadius: 14).fill(colors.panel))
         if search.isEmpty {
+            Text(GGStrings.Formula1.catalog).font(.subheadline.weight(.semibold)).foregroundColor(colors.secondary)
             ForEach([(GGStrings.Formula1.drivers, "person.2", F1Route.drivers), (GGStrings.Formula1.teams, "flag.2.crossed", .teams), (GGStrings.Formula1.circuits, "map", .circuits)], id: \.0) { title, symbol, route in
                 Button { model.push(route) } label: {
                     F1Card(colors: colors) { F1Row(title: title, symbol: symbol, colors: colors) }
