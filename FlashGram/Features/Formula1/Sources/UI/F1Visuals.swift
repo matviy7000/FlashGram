@@ -482,7 +482,7 @@ struct F1StartLights: View {
             .background(LinearGradient(colors: [.racing(0x313234), .racing(0x101012)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.17)))
             .overlay(alignment: .bottom) {
-                Capsule().fill(.racing(0xff3b24)).frame(height: 2).padding(.horizontal, 15).shadow(color: .red.opacity(0.7), radius: 8)
+                Capsule().fill(Color.racing(0xff3b24)).frame(height: 2).padding(.horizontal, 15).shadow(color: .red.opacity(0.7), radius: 8)
             }
         }.accessibilityHidden(true)
     }

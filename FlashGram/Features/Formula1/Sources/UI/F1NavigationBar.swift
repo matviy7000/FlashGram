@@ -102,7 +102,6 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
         let exitSize = min(bounds.height, 50.0)
         let gap: CGFloat = 8
         let tabWidth = bounds.width - exitSize - gap
-        let tabSize = CGSize(width: tabWidth, height: bounds.height)
         tabFrame = CGRect(x: exitSize + gap, y: 0, width: tabWidth, height: bounds.height)
         lens.frame = tabFrame
         exitGlass.frame = CGRect(x: 0, y: (bounds.height-exitSize)/2, width: exitSize, height: exitSize)
