@@ -425,9 +425,9 @@ struct F1LiveScreen: View {
             if allowed, live.mode == .live, Date().timeIntervalSince(lastSystemUpdate) >= 30 {
                 lastSystemUpdate = Date()
                 let rows = live.sortedDrivers.prefix(5).map { driver in
-                    F1WidgetRow(title: driver.name, detail: live.snapshot?.drivers[driver.number]?.position.map(String.init) ?? "—")
+                    F1WidgetRow(title: driver.name, detail: live.snapshot?.drivers[driver.number]?.position.map(String.init) ?? "—", accentRGB: driver.color.flatMap { UInt32($0, radix: 16) }, shortTitle: driver.code)
                 }
-                model.publishWidget(force: true, timing: Array(rows), displayDate: live.displayDate)
+                model.publishWidget(force: true, timing: Array(rows), timingSession: session, timingEvent: event)
                 Task { await F1Activities.update(session: session, status: status, detail: rows.first.map { $0.detail + " " + $0.title } ?? GGStrings.Formula1.pending) }
             }
         }

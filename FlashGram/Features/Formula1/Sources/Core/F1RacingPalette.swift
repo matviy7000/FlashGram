@@ -20,6 +20,16 @@ public enum F1RacingPalette {
     }
 
     public static func circuitRGB(_ id: String) -> UInt32 {
+        switch id.lowercased() {
+        case "bahrain", "sakhir": return 0xe54c40
+        case "jeddah": return 0x24a86d
+        case "albert_park": return 0xeab657
+        case "suzuka", "shanghai", "villeneuve", "monaco": return 0xe54c48
+        case "miami", "las_vegas", "vegas": return 0x5276d5
+        case "losail", "lusail": return 0xaa365b
+        case "yas_marina": return 0x399e69
+        default: break
+        }
         let values: [UInt32] = [0xf04e40, 0x4480ed, 0x3bb7a8, 0xeab657, 0xd853a0, 0x8768e3]
         return values[id.utf8.reduce(0) { ($0 + Int($1)) % values.count }]
     }

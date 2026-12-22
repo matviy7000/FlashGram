@@ -103,10 +103,14 @@ final class F1CoreTests: XCTestCase {
         XCTAssertFalse(preferences.permits(session:session,now:now,live:true))
         let secret=F1WidgetRow(title:"WINNER",detail:"25")
         let widget=F1WidgetState(title:"Next",subtitle:"Race",date:now,sessionID:session.id,
-            standings:[secret],teams:[secret],favorites:[secret],timing:[secret],result:[secret],news:[secret],staleLabel:"Cached",hiddenLabel:"Hidden",hidden:true)
+            standings:[secret],teams:[secret],favorites:[secret],timing:[secret],result:[secret],news:[secret],staleLabel:"Cached",hiddenLabel:"Hidden",hidden:true,
+            timingSessionID: session.id, timingTitle: "WINNER", resultSessionID: session.id, resultTitle: "WINNER")
         let encoded=try JSONEncoder().encode(widget)
         XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("WINNER"))
-        XCTAssertEqual(try JSONDecoder().decode(F1WidgetState.self,from:encoded).schemaVersion,1)
+        let redacted = try JSONDecoder().decode(F1WidgetState.self,from:encoded)
+        XCTAssertEqual(redacted.schemaVersion,1)
+        XCTAssertNil(redacted.timingSessionID)
+        XCTAssertNil(redacted.resultSessionID)
         XCTAssertEqual(F1DeepLink(url:F1DeepLink(route:"session",sessionID:session.id).url!),F1DeepLink(route:"session",sessionID:session.id))
         XCTAssertNil(F1DeepLink(url:URL(string:"flashgram://formula1/session?session=../../")!))
     }
@@ -124,7 +128,7 @@ final class F1CoreTests: XCTestCase {
         XCTAssertEqual(geometry.id, "bh-2002")
         XCTAssertGreaterThan(geometry.points.count, 10)
         XCTAssertTrue(geometry.points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
-        let tinted = F1WidgetRow(title: "Driver", detail: "10", accentRGB: F1RacingPalette.teamRGB("ferrari"))
+        let tinted = F1WidgetRow(title: "Driver", detail: "10", accentRGB: F1RacingPalette.teamRGB("ferrari"), shortTitle: "DRV")
         let widget = F1WidgetState(title: "Next", subtitle: "Race", date: nil, sessionID: nil,
                                    standings: [tinted], staleLabel: "Cached", hiddenLabel: "Hidden", hidden: false,
                                    circuitGeometryID: geometry.id, circuitTintRGB: F1RacingPalette.circuitRGB(circuit.id), daysLabel: "Days")
@@ -132,6 +136,8 @@ final class F1CoreTests: XCTestCase {
         XCTAssertEqual(decoded.circuitGeometryID, geometry.id)
         XCTAssertEqual(decoded.standings.first?.accentRGB, F1RacingPalette.teamRGB("ferrari"))
         XCTAssertEqual(decoded.daysLabel, "Days")
+        XCTAssertEqual(decoded.standings.first?.shortTitle, "DRV")
+        XCTAssertEqual(F1DeepLink(url: F1DeepLink(route: "standings").url!)?.route, "standings")
     }
 
     func testDailyQuizAndReactionIdempotency() throws {

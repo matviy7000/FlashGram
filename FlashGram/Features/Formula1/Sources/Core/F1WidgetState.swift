@@ -5,8 +5,9 @@ public struct F1WidgetRow: Codable, Identifiable, Sendable {
     public let title: String
     public let detail: String
     public let accentRGB: UInt32?
-    public init(title: String, detail: String, accentRGB: UInt32? = nil) {
-        self.title = title; self.detail = detail; self.accentRGB = accentRGB
+    public let shortTitle: String?
+    public init(title: String, detail: String, accentRGB: UInt32? = nil, shortTitle: String? = nil) {
+        self.title = title; self.detail = detail; self.accentRGB = accentRGB; self.shortTitle = shortTitle
     }
 }
 
@@ -33,13 +34,22 @@ public struct F1WidgetState: Codable, Sendable {
     public let circuitGeometryID: String?
     public let circuitTintRGB: UInt32?
     public let daysLabel: String?
+    public let driversLabel: String?
+    public let teamsLabel: String?
+    public let timingSessionID: String?
+    public let timingTitle: String?
+    public let resultSessionID: String?
+    public let resultTitle: String?
 
-    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil, circuitTintRGB: UInt32? = nil, daysLabel: String? = nil) {
+    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil, circuitTintRGB: UInt32? = nil, daysLabel: String? = nil, driversLabel: String? = nil, teamsLabel: String? = nil, timingSessionID: String? = nil, timingTitle: String? = nil, resultSessionID: String? = nil, resultTitle: String? = nil) {
         self.writtenAt = writtenAt; self.title = title; self.subtitle = subtitle; self.date = date; self.sessionID = sessionID
         self.schedule = schedule; self.standings = hidden ? [] : standings; self.teams = hidden ? [] : teams
         self.favorites = hidden ? [] : favorites; self.timing = hidden ? [] : timing; self.result = hidden ? [] : result
         self.news = hidden ? [] : news; self.quiz = quiz
         self.staleLabel = staleLabel; self.hiddenLabel = hiddenLabel; self.hidden = hidden; self.circuitGeometryID = circuitGeometryID; self.circuitTintRGB = circuitTintRGB; self.daysLabel = daysLabel
+        self.driversLabel = driversLabel; self.teamsLabel = teamsLabel
+        self.timingSessionID = hidden ? nil : timingSessionID; self.timingTitle = hidden ? nil : timingTitle
+        self.resultSessionID = hidden ? nil : resultSessionID; self.resultTitle = hidden ? nil : resultTitle
     }
 
     public func write(container: URL) throws {

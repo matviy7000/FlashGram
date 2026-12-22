@@ -147,7 +147,7 @@ struct F1StandingRow: View {
         let tint = colors.team(entry.team?.id ?? entry.teams.last?.id)
         HStack(spacing: 12) {
             Capsule().fill(tint).frame(width: 4, height: 42)
-            Text(entry.positionText ?? "—").font(.system(size: 21, weight: .heavy, design: .monospaced))
+            Text(entry.positionText ?? entry.position.map(String.init) ?? "—").font(.system(size: 21, weight: .heavy, design: .monospaced))
                 .foregroundColor(colors.secondary).frame(width: 34, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
                 Text(entry.name).font(.system(size: 18, weight: .bold)).lineLimit(2)
@@ -292,7 +292,7 @@ struct F1StandingHero: View {
                 if let team = entry.teams.last { Text(team.name).font(.subheadline.weight(.semibold)).foregroundColor(tint) }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
-                    F1Metric(title: GGStrings.Formula1.position, value: entry.positionText ?? "—", tint: .white, size: 25)
+                    F1Metric(title: GGStrings.Formula1.position, value: entry.positionText ?? entry.position.map(String.init) ?? "—", tint: .white, size: 25)
                     F1Metric(title: GGStrings.Formula1.wins, value: entry.wins.map(String.init) ?? "—", tint: .white, size: 25)
                 }.frame(maxWidth: 155)
                 HStack(alignment: .bottom, spacing: 6) {

@@ -170,9 +170,18 @@ private struct F1WidgetView: View {
                 Text(entry.state?.title ?? "Formula 1").widgetURL(link)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.state?.title ?? "Formula 1").font(.caption.bold()).lineLimit(1)
-                    if let date = entry.state?.date, date > entry.date { Text(date, style: .timer).monospacedDigit().font(.caption) }
-                    else { Text(entry.state?.subtitle ?? "FlashGram").font(.caption2).lineLimit(1) }
+                    if let state = entry.state, section != .next && section != .weekend {
+                        if state.hidden && section != .quiz {
+                            Text(state.hiddenLabel).font(.caption).lineLimit(2)
+                        } else if let row = rows(state).first {
+                            Text(row.shortTitle ?? row.title).font(.caption.bold()).lineLimit(1)
+                            Text(row.detail).font(.caption2.monospacedDigit()).lineLimit(1)
+                        } else { Text("Formula 1").font(.caption.bold()) }
+                    } else {
+                        Text(entry.state?.title ?? "Formula 1").font(.caption.bold()).lineLimit(1)
+                        if let date = entry.state?.date, date > entry.date { Text(date, style: .timer).monospacedDigit().font(.caption) }
+                        else { Text(entry.state?.subtitle ?? "FlashGram").font(.caption2).lineLimit(1) }
+                    }
                 }.widgetURL(link)
             }
         } else {
@@ -228,16 +237,16 @@ private struct F1WidgetView: View {
                     if state.hidden && ![.next,.weekend,.quiz].contains(section) {
                         Text(state.hiddenLabel).font(.caption)
                     } else {
-                        ForEach(Array(rows(state).prefix(family == .systemLarge ? 7 : family == .systemMedium ? (section == .weekend ? 1 : 4) : section == .standings ? 3 : 2).enumerated()), id: \.offset) { index, row in
-                            HStack(spacing: 4) {
-                                if section == .standings {
-                                    Capsule().fill(row.accentRGB.map(f1WidgetColor) ?? accent).frame(width: 3, height: 19)
-                                    Text(String(index + 1)).font(.caption2.bold().monospacedDigit()).foregroundColor(.white.opacity(0.65))
-                                }
-                                Text(row.title).font(.caption.weight(.semibold)).lineLimit(1)
-                                Spacer(minLength: 2)
-                                Text(row.detail).font(.caption.weight(.bold).monospacedDigit()).lineLimit(1).foregroundColor(row.accentRGB.map(f1WidgetColor) ?? .white)
+                        if section == .standings && family == .systemLarge {
+                            Text(state.driversLabel ?? "Drivers").font(.caption.bold()).foregroundColor(.white.opacity(0.65))
+                            listRows(state.standings, limit: 4, ranked: true)
+                            Text(state.teamsLabel ?? "Teams").font(.caption.bold()).foregroundColor(.white.opacity(0.65))
+                            listRows(state.teams, limit: 3, ranked: true)
+                        } else {
+                            if section == .timing, let title = state.timingTitle ?? state.resultTitle {
+                                Text(title).font(.caption.bold()).lineLimit(1)
                             }
+                            listRows(rows(state), limit: family == .systemLarge ? 7 : family == .systemMedium ? (section == .weekend ? 1 : 4) : section == .standings ? 3 : 2, ranked: section == .standings)
                         }
                     }
                 } else {
@@ -249,6 +258,20 @@ private struct F1WidgetView: View {
             }.foregroundColor(.white).widgetURL(link).frame(maxWidth: .infinity,maxHeight: .infinity,alignment: .topLeading)
         }
     }
+    @ViewBuilder private func listRows(_ rows: [F1WidgetRow], limit: Int, ranked: Bool) -> some View {
+        ForEach(Array(rows.prefix(limit).enumerated()), id: \.offset) { index, row in
+            HStack(spacing: 4) {
+                if ranked {
+                    Capsule().fill(row.accentRGB.map(f1WidgetColor) ?? accent).frame(width: 3, height: 19)
+                    Text(String(index + 1)).font(.caption2.bold().monospacedDigit()).foregroundColor(.white.opacity(0.65))
+                }
+                Text(family == .systemSmall ? row.shortTitle ?? row.title : row.title).font(.caption.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(row.detail).font(.caption.weight(.bold).monospacedDigit()).lineLimit(1).foregroundColor(row.accentRGB.map(f1WidgetColor) ?? .white)
+            }
+        }
+    }
+
     @ViewBuilder private func countdown(date: Date, state: F1WidgetState) -> some View {
         let days = Int(max(0, date.timeIntervalSince(entry.date))) / 86_400
         let remaining = date.addingTimeInterval(-Double(days) * 86_400)
@@ -266,7 +289,12 @@ private struct F1WidgetView: View {
     }
 
     private var link: URL? {
-        let id = [.next,.weekend,.timing].contains(section) ? entry.state?.sessionID : nil
+        if section == .timing, let state = entry.state {
+            if !state.timing.isEmpty, let id = state.timingSessionID { return F1DeepLink(route: "live", sessionID: id).url }
+            if !state.result.isEmpty, let id = state.resultSessionID { return F1DeepLink(route: "session", sessionID: id).url }
+            return F1DeepLink(route: "live").url
+        }
+        let id = [.next,.weekend].contains(section) ? entry.state?.sessionID : nil
         return F1DeepLink(route: section.route, sessionID: id).url
     }
     private func rows(_ state: F1WidgetState) -> [F1WidgetRow] {
@@ -274,7 +302,7 @@ private struct F1WidgetView: View {
         case .next: return []
         case .weekend: return state.schedule
         case .timing: return state.timing.isEmpty ? state.result : state.timing
-        case .standings: return family == .systemLarge ? state.standings + state.teams : state.standings
+        case .standings: return state.standings
         case .favorites: return state.favorites
         case .news: return state.news
         case .quiz: return state.quiz

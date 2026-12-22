@@ -331,19 +331,20 @@ final class F1CenterModel: ObservableObject {
         return String(format: "%.0f %@", preferences.mph ? kmh * 0.621371 : kmh, preferences.mph ? "mph" : "km/h")
     }
 
-    func publishWidget(force: Bool = false, timing: [F1WidgetRow] = [], displayDate: Date? = nil) {
+    func publishWidget(force: Bool = false, timing: [F1WidgetRow] = [], timingSession: F1Session? = nil, timingEvent: F1Event? = nil) {
         guard let path = GGCore.environment?.appGroupPath,
               force || Date().timeIntervalSince(lastWidgetWrite) > 60 else { return }
         lastWidgetWrite = Date()
         let next = next()
         let permits = season.map { preferences.permitsSeason($0, now: Date()) } ?? false
-        let standings = (season?.driverStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
-        let teams = (season?.teamStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
-        let favorites = (season?.driverStandings ?? []).filter { preferences.favoritesDrivers.contains($0.id) }.prefix(3).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
-        let latestRace = (season?.events ?? []).last { event in
+        let standings = (season?.driverStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
+        let teams = (season?.teamStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
+        let favorites = (season?.driverStandings ?? []).filter { preferences.favoritesDrivers.contains($0.id) }.prefix(3).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
+        let latestEvent = (season?.events ?? []).last { event in
             event.race.map { results[$0.id]?.isEmpty == false } ?? false
-        }?.race
-        let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—", accentRGB: F1RacingPalette.teamRGB($0.team?.id)) } ?? []
+        }
+        let latestRace = latestEvent?.race
+        let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—", accentRGB: F1RacingPalette.teamRGB($0.team?.id), shortTitle: $0.driver.initials) } ?? []
         let quizDay = F1Quiz.dayKey(Date())
         let snapshot = F1WidgetState(
             title: next?.event.name ?? GGStrings.Formula1.title,
@@ -357,7 +358,9 @@ final class F1CenterModel: ObservableObject {
             quiz: [F1WidgetRow(title: GGStrings.Formula1.quiz, detail: "\(fan.quizScore(day: quizDay))/5")],
             staleLabel: GGStrings.Formula1.cached, hiddenLabel: GGStrings.Formula1.hidden, hidden: !permits,
             circuitGeometryID: next.flatMap { F1CircuitGeometry.match($0.event.circuit)?.id },
-            circuitTintRGB: next.map { F1RacingPalette.circuitRGB($0.event.circuit.id) }, daysLabel: GGStrings.Formula1.days
+            circuitTintRGB: next.map { F1RacingPalette.circuitRGB($0.event.circuit.id) }, daysLabel: GGStrings.Formula1.days,
+            driversLabel: GGStrings.Formula1.drivers, teamsLabel: GGStrings.Formula1.teams,
+            timingSessionID: timingSession?.id, timingTitle: timingEvent?.name, resultSessionID: latestRace?.id, resultTitle: latestEvent?.name
         )
         let container = Bundle.main.bundleIdentifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + $0) } ?? URL(fileURLWithPath: path)
         try? snapshot.write(container: container)
