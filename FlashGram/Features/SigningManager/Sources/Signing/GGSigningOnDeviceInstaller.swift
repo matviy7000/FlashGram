@@ -21,6 +21,8 @@ enum GGSigningOnDeviceInstaller {
         CheckCancellation, UnsafeMutableRawPointer?
     ) -> Int32
 
+    private typealias ResolveDevice = @convention(c) (UnsafePointer<UInt8>, Int, CheckCancellation, UnsafeMutableRawPointer?, UnsafeMutablePointer<CChar>, Int) -> Int32
+
     private typealias QueryInstalled = @convention(c) (UnsafePointer<UInt8>, Int, UnsafePointer<CChar>, CheckCancellation, UnsafeMutableRawPointer?, UnsafeMutablePointer<Int32>) -> Int32
 
     static let pairingByteLimit = 2 * 1_024 * 1_024
@@ -52,7 +54,7 @@ enum GGSigningOnDeviceInstaller {
               let fields = (try? PropertyListSerialization.propertyList(from: bytes, options: [], format: nil)) as? [String: Any] else { return nil }
         let nested = (fields["remote_pairing"] as? [String: Any])?["udid"]
         let device = (fields["DeviceInfo"] as? [String: Any])?["UniqueDeviceID"]
-        let id = (fields["UDID"] ?? fields["UniqueDeviceID"] ?? nested ?? device) as? String
+        let id = (fields["UDID"] ?? fields["udid"] ?? fields["UniqueDeviceID"] ?? nested ?? device) as? String
         guard let id, (20...64).contains(id.count), id.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") }) else { return nil }
         return id
     }
@@ -82,30 +84,79 @@ enum GGSigningOnDeviceInstaller {
 
     static func loadPairing() throws -> Data? {
         guard self.isAvailable else { return nil }
+        let manager = FileManager.default
+        // A trusted Mac may stage a pairing file in our private container. The
+        // standard iLoader filename is supported along with our setup filename.
+        let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let documents = manager.urls(for: .documentDirectory, in: .userDomainMask).first
+        let staged = [
+            support?.appendingPathComponent("FlashGram/DeviceInstallSetup.rppairing"),
+            documents?.appendingPathComponent("ALTPairingFile.rppairing"),
+            documents?.appendingPathComponent("ALTPairingFile.mobiledevicepairing"),
+            documents?.appendingPathComponent("RPPairing.plist")
+        ].compactMap { $0 }
+        var stagedFailure: Error?
+        for candidate in staged where manager.fileExists(atPath: candidate.path) {
+            do {
+                let data = try GGSigningMaterialFiles.localRead(candidate, byteLimit: self.pairingByteLimit, cancellation: GGSigningCancellation())
+                try self.savePairing(data)
+                // The validated Keychain copy survives even if cleanup is unavailable.
+                try? manager.removeItem(at: candidate)
+                return data
+            } catch {
+                // A malformed replacement must not block a previously saved pairing.
+                stagedFailure = error
+            }
+        }
         var query = self.keychainQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound {
-            // A trusted development Mac can place the fresh pairing record in this
-            // app's private container during setup. Keep only the Keychain copy.
-            guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-                return nil
-            }
-            let staged = support.appendingPathComponent("FlashGram", isDirectory: true)
-                .appendingPathComponent("DeviceInstallSetup.rppairing")
-            guard FileManager.default.fileExists(atPath: staged.path) else { return nil }
-            let data = try GGSigningMaterialFiles.localRead(staged, byteLimit: self.pairingByteLimit,
-                                                            cancellation: GGSigningCancellation())
-            try self.savePairing(data)
-            try FileManager.default.removeItem(at: staged)
-            return data
+            if let stagedFailure { throw stagedFailure }
+            return nil
         }
         guard status == errSecSuccess, let data = item as? Data, !data.isEmpty, data.count <= self.pairingByteLimit else {
             throw Failure.keychain
         }
         return data
+    }
+
+    /// Older remote-pairing exporters omit the device's UDID. Resolve it from
+    /// the authenticated device, then persist it alongside the original keys.
+    static func resolvePairingDevice(cancellation: GGSigningCancellation) throws -> String {
+        guard let pairing = try self.loadPairing() else { throw Failure.missingPairing }
+        if let identifier = self.deviceIdentifier(from: pairing) { return identifier }
+        guard let library, let symbol = dlsym(library, "gg_device_resolve_udid") else { throw Failure.unavailable }
+        let resolve = unsafeBitCast(symbol, to: ResolveDevice.self)
+        let check: CheckCancellation = { context in
+            guard let context else { return 1 }
+            return (try? Unmanaged<GGSigningCancellation>.fromOpaque(context).takeUnretainedValue().check()) != nil ? 0 : 1
+        }
+        var buffer = [CChar](repeating: 0, count: 65)
+        let result = withExtendedLifetime(cancellation) {
+            pairing.withUnsafeBytes { bytes -> Int32 in
+                guard let address = bytes.bindMemory(to: UInt8.self).baseAddress else { return 1 }
+                return buffer.withUnsafeMutableBufferPointer { output in
+                    guard let target = output.baseAddress else { return 1 }
+                    return resolve(address, pairing.count, check, Unmanaged.passUnretained(cancellation).toOpaque(), target, output.count)
+                }
+            }
+        }
+        switch result {
+        case 0: break
+        case 1: throw Failure.invalidPairing
+        case 5: throw GGSigningError.cancelled
+        default: throw Failure.connectionUnavailable
+        }
+        let identifier = String(cString: buffer)
+        guard var fields = (try? PropertyListSerialization.propertyList(from: pairing, options: [], format: nil)) as? [String: Any] else { throw Failure.invalidPairing }
+        fields["UDID"] = identifier
+        let normalized = try PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
+        guard self.deviceIdentifier(from: normalized) != nil else { throw Failure.invalidPairing }
+        try self.savePairing(normalized)
+        return identifier
     }
 
     static func isInstalled(bundleIdentifier: String, cancellation: GGSigningCancellation) throws -> Bool {

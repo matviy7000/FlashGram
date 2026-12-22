@@ -134,7 +134,6 @@
   "signingManager.installingApp": "Встановлення…",
   "signingManager.invalidApplicationError": "Не знайдено єдиний коректний Payload/*.app з Info.plist і виконуваними файлами або його вкладені компоненти несумісні.",
   "signingManager.invalidArchiveError": "ZIP-архів пошкоджено або контрольна сума файлу не збігається. Нічого не додано.",
-  "signingManager.invalidPairingFile": "Імпортуйте дійсний файл сполучення цього пристрою та спробуйте ще раз.",
   "signingManager.invalidProfile": "Недійсний профіль",
   "signingManager.keyPair": "Сертифікат і приватний ключ",
   "signingManager.keyPairProven": "Відповідність підтверджена викликом",
@@ -233,7 +232,6 @@
   "signingManager.settings": "Налаштування",
   "signingManager.sideStoreNotice": "SideStore — основа для наступних етапів авторизації, створення профілів і встановлення. Його залежності підписування в цю збірку ще не включено.",
   "signingManager.signAndInstall": "Підписати й встановити",
-  "signingManager.signAndInstallConfirm": "Підписати цей IPA профілями розробника й встановити на сполучений iPhone?",
   "signingManager.signatureExpiry": "Строк дії підпису",
   "signingManager.signatureStatus": "Стан підпису",
   "signingManager.signed": "Підписано",
@@ -262,5 +260,15 @@
   "signingManager.unsupportedArchiveError": "ZIP64, багатотомні архіви, шифрування або цей формат стиснення не підтримуються.",
   "signingManager.unverifiedExpiry": "Строк профілю (не перевірено): {date}",
   "signingManager.updatingExpiryReminders": "Оновлення локальних нагадувань…",
-  "signingManager.versionBuild": "Версія {version} · Збірка {build}"
+  "signingManager.versionBuild": "Версія {version} · Збірка {build}",
+  "signingManager.pendingInstallation": "Встановлення очікує налаштування або повторної спроби.",
+  "signingManager.continueInstallation": "Продовжити встановлення",
+  "signingManager.deviceConnection": "Підключення пристрою",
+  "signingManager.pairingSaved": "Сполучення збережено",
+  "signingManager.pairingSetupHelp": "Підключи iPhone до довіреного Mac і створи файл Remote Pairing (RPPairing) через idevice_pair. Імпортуй його один раз. Увімкни LocalDevVPN і залиш Wi-Fi увімкненим під час встановлення. FlashGram використовуватиме збережене сполучення для наступних встановлень.",
+  "signingManager.pairingGuide": "Інструкція зі сполучення",
+  "signingManager.technicalDetails": "Технічні деталі",
+  "signingManager.advancedActions": "Додаткові дії",
+  "signingManager.missingPairingHelp": "Для встановлення застосунків потрібно один раз налаштувати підключення пристрою. IPA збережено. Встановлення продовжиться після сполучення.",
+  "signingManager.invalidPairingHelp": "Файл не є дійсним записом Remote Pairing. Створи новий RPPairing для цього iPhone та імпортуй його."
 }

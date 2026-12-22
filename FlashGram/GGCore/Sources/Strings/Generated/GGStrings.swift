@@ -6474,6 +6474,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.cancelled")
         }
 
+        /// 3D car
+        public static var carModel: Swift.String {
+            return GGLocalization.shared.string("formula1.carModel")
+        }
+
+        /// Drag to orbit · Pinch to zoom
+        public static var carModelGesture: Swift.String {
+            return GGLocalization.shared.string("formula1.carModelGesture")
+        }
+
         /// Career
         public static var career: Swift.String {
             return GGLocalization.shared.string("formula1.career")
@@ -6567,6 +6577,16 @@ public enum GGStrings {
         /// Drivers’ champion
         public static var driverChampion: Swift.String {
             return GGLocalization.shared.string("formula1.driverChampion")
+        }
+
+        /// Portrait
+        public static var driverPhoto: Swift.String {
+            return GGLocalization.shared.string("formula1.driverPhoto")
+        }
+
+        /// Driver illustration
+        public static var driverRender: Swift.String {
+            return GGLocalization.shared.string("formula1.driverRender")
         }
 
         /// Drivers
@@ -6757,6 +6777,11 @@ public enum GGStrings {
         /// Next session
         public static var next: Swift.String {
             return GGLocalization.shared.string("formula1.next")
+        }
+
+        /// Next question
+        public static var nextQuestion: Swift.String {
+            return GGLocalization.shared.string("formula1.nextQuestion")
         }
 
         /// Calendar not published yet
@@ -7014,6 +7039,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.reactionReady")
         }
 
+        /// Tap anywhere to start
+        public static var reactionTap: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionTap")
+        }
+
         /// Season recap
         public static var recap: Swift.String {
             return GGLocalization.shared.string("formula1.recap")
@@ -7234,9 +7264,24 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.starts")
         }
 
+        /// Race story
+        public static var story: Swift.String {
+            return GGLocalization.shared.string("formula1.story")
+        }
+
+        /// Strategy
+        public static var strategy: Swift.String {
+            return GGLocalization.shared.string("formula1.strategy")
+        }
+
         /// Streak
         public static var streak: Swift.String {
             return GGLocalization.shared.string("formula1.streak")
+        }
+
+        /// Summary
+        public static var summary: Swift.String {
+            return GGLocalization.shared.string("formula1.summary")
         }
 
         /// Suspended
@@ -12468,6 +12513,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.addToLibrary")
         }
 
+        /// Advanced actions
+        public static var advancedActions: Swift.String {
+            return GGLocalization.shared.string("signingManager.advancedActions")
+        }
+
         /// Analysis checks archive integrity and inventories code. A detected signature is not a verified signature; installation state is unknown.
         public static var analysisNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.analysisNotice")
@@ -12783,6 +12833,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.confirmBeforeProcessing")
         }
 
+        /// Continue installation
+        public static var continueInstallation: Swift.String {
+            return GGLocalization.shared.string("signingManager.continueInstallation")
+        }
+
         /// The library contains missing or inconsistent files. Existing files were not reset or overwritten.
         public static var corruptLibraryError: Swift.String {
             return GGLocalization.shared.string("signingManager.corruptLibraryError")
@@ -12826,6 +12881,11 @@ public enum GGStrings {
         /// DER entitlements are present but not decoded or verified in this build.
         public static var derEntitlementsNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.derEntitlementsNotice")
+        }
+
+        /// Device connection
+        public static var deviceConnection: Swift.String {
+            return GGLocalization.shared.string("signingManager.deviceConnection")
         }
 
         /// Done
@@ -13103,9 +13163,9 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.invalidArchiveError")
         }
 
-        /// Import a valid pairing file for this device and try again.
-        public static var invalidPairingFile: Swift.String {
-            return GGLocalization.shared.string("signingManager.invalidPairingFile")
+        /// This file is not a valid Remote Pairing record. Create a new RPPairing file for this iPhone and import it.
+        public static var invalidPairingHelp: Swift.String {
+            return GGLocalization.shared.string("signingManager.invalidPairingHelp")
         }
 
         /// Invalid Profile
@@ -13298,6 +13358,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.materialsNotice")
         }
 
+        /// To install apps, set up the device connection once. Your imported IPA is saved and installation will resume after pairing.
+        public static var missingPairingHelp: Swift.String {
+            return GGLocalization.shared.string("signingManager.missingPairingHelp")
+        }
+
         /// Not signed by this manager
         public static var neverSigned: Swift.String {
             return GGLocalization.shared.string("signingManager.neverSigned")
@@ -13363,9 +13428,29 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.originalFile")
         }
 
+        /// Pairing setup guide
+        public static var pairingGuide: Swift.String {
+            return GGLocalization.shared.string("signingManager.pairingGuide")
+        }
+
+        /// Pairing saved
+        public static var pairingSaved: Swift.String {
+            return GGLocalization.shared.string("signingManager.pairingSaved")
+        }
+
+        /// Connect the iPhone to a trusted Mac and create a Remote Pairing (RPPairing) file with idevice_pair. Import it once. Enable LocalDevVPN and keep Wi-Fi connect...
+        public static var pairingSetupHelp: Swift.String {
+            return GGLocalization.shared.string("signingManager.pairingSetupHelp")
+        }
+
         /// The password is used in memory for this import only. It is not saved or sent to a service. No key is saved before you confirm the review.
         public static var passwordNotice: Swift.String {
             return GGLocalization.shared.string("signingManager.passwordNotice")
+        }
+
+        /// Installation is waiting for setup or a retry.
+        public static var pendingInstallation: Swift.String {
+            return GGLocalization.shared.string("signingManager.pendingInstallation")
         }
 
         /// PKCS#12 password (may be empty)
@@ -13598,11 +13683,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.signAndInstall")
         }
 
-        /// Sign this IPA using your development profiles and install it on the paired iPhone?
-        public static var signAndInstallConfirm: Swift.String {
-            return GGLocalization.shared.string("signingManager.signAndInstallConfirm")
-        }
-
         /// Signature expires
         public static var signatureExpiry: Swift.String {
             return GGLocalization.shared.string("signingManager.signatureExpiry")
@@ -13671,6 +13751,11 @@ public enum GGStrings {
         /// Signing Team
         public static var teamSelection: Swift.String {
             return GGLocalization.shared.string("signingManager.teamSelection")
+        }
+
+        /// Technical details
+        public static var technicalDetails: Swift.String {
+            return GGLocalization.shared.string("signingManager.technicalDetails")
         }
 
         /// AltStore

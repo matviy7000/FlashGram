@@ -196,5 +196,14 @@
   "formula1.classification": "Классификация",
   "formula1.winner": "Победитель",
   "formula1.saveRace": "Сохранить гонку в историю",
-  "formula1.savedRace": "Сохранено в истории"
+  "formula1.savedRace": "Сохранено в истории",
+  "formula1.carModel": "3D-болид",
+  "formula1.carModelGesture": "Проведи для вращения · Сведи или разведи пальцы для масштаба",
+  "formula1.driverPhoto": "Фото пилота",
+  "formula1.driverRender": "3D-иллюстрация",
+  "formula1.nextQuestion": "Следующий вопрос",
+  "formula1.reactionTap": "Коснись экрана для старта",
+  "formula1.summary": "Обзор",
+  "formula1.story": "Ход гонки",
+  "formula1.strategy": "Стратегия"
 }

@@ -46,7 +46,7 @@ enum F1Tab: String, CaseIterable {
 }
 
 enum F1Route: Hashable {
-    case event(String), session(String), timing(String), driver(String), team(String), circuit(String)
+    case event(String), session(String), timing(String), timingSection(String, Int), driver(String), team(String), circuit(String)
     case drivers, teams, circuits, calendar, standings, news, preferences, games, quiz, reaction, predictions, achievements, recap, simulator, widgets
 }
 

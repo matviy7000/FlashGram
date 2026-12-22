@@ -32,6 +32,7 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     enum Operation { case loading, importing, committing, exporting, removing, pairing, installing, provisioning, signing }
+    enum InstallRepair: Equatable { case pairing, connection, account, materials, retry }
     static let shared = GGSigningViewModel(storage: Result { GGSigningStorage(root: try GGSigningStorage.defaultRoot()) },
                                            currentApplication: GGSigningSelfApplication(bundle: .main),
                                            worker: GGSigningLocations.worker)
@@ -41,6 +42,10 @@ final class GGSigningViewModel: ObservableObject {
     @Published private(set) var operation: Operation?
     @Published private(set) var progress: Double = 0
     @Published private(set) var selectedIPA: URL?
+    @Published private(set) var automaticImport = false
+    @Published private(set) var pendingInstallID: UUID?
+    @Published private(set) var installRepair: InstallRepair?
+    private var pendingRenewal = false
     @Published private(set) var export: Export?
     @Published var errorMessage: String?
     @Published var successMessage: String?
@@ -182,9 +187,13 @@ final class GGSigningViewModel: ObservableObject {
         return selection
     }
 
-    func chooseIPA(_ url: URL, selection: GGSigningFileSelection) {
+    func chooseIPA(_ url: URL, selection: GGSigningFileSelection, installAutomatically: Bool = false) {
         guard self.consumeFileSelection(selection) else { return }
         self.chooseIPA(url)
+        if installAutomatically, self.selectedIPA != nil {
+            self.automaticImport = true
+            self.addToLibrary()
+        }
     }
 
     func filePickerFailed(_ error: Error, selection: GGSigningFileSelection) {
@@ -207,6 +216,7 @@ final class GGSigningViewModel: ObservableObject {
         self.errorMessage = nil
         self.progress = 0
         // URL-only selection, including for missing/offline files. No worker or file I/O.
+        self.automaticImport = false
         self.selectedIPA = url
     }
 
@@ -219,6 +229,7 @@ final class GGSigningViewModel: ObservableObject {
         let cancellation = GGSigningCancellation()
         self.cancellation = cancellation
         let state = self.workerState
+        let automatic = self.automaticImport
         self.worker.async {
             let mutation = Result { () -> GGSigningApplication in
                 try cancellation.check()
@@ -239,6 +250,11 @@ final class GGSigningViewModel: ObservableObject {
                 // Failed/cancelled commits discard it; a completed rename has nothing to discard.
                 defer { try? store.discard(pending) }
                 try cancellation.check()
+                // Selecting the same IPA again retries the existing application,
+                // retaining its signed revision and installation history.
+                if automatic, let existing = try store.load().first(where: { $0.archiveSHA256 == pending.application.archiveSHA256 }) {
+                    return existing
+                }
                 DispatchQueue.main.async {
                     if self.generation == generation, self.operation == .importing { self.operation = .committing }
                 }
@@ -256,10 +272,12 @@ final class GGSigningViewModel: ObservableObject {
                 switch mutation {
                 case let .success(application):
                     self.selectedIPA = nil
-                    // Record the known committed fact even if an unrelated entry breaks reload.
-                    self.applications.insert(application, at: 0)
+                    self.automaticImport = false
+                    self.remember(application)
                     self.applyRefresh(refresh)
+                    if automatic, self.ready { self.signAndInstall(id: application.id) }
                 case let .failure(error):
+                    if automatic { self.selectedIPA = nil; self.automaticImport = false }
                     if (try? cancellation.check()) != nil { self.fail(error) }
                 }
             }
@@ -269,6 +287,7 @@ final class GGSigningViewModel: ObservableObject {
     func discardPending() {
         guard !self.isBusy else { return }
         self.selectedIPA = nil
+        self.automaticImport = false
         self.errorMessage = nil
         self.reloadIfNeeded()
     }
@@ -296,6 +315,7 @@ final class GGSigningViewModel: ObservableObject {
                     self.installedInThisSession.remove(id)
                     self.installationReceipts.removeValue(forKey: id)
                     self.revisions.removeValue(forKey: id)
+                    if self.pendingInstallID == id { self.clearPendingInstall() }
                     self.applyRefresh(refresh)
                 case let .failure(error): self.fail(error)
                 }
@@ -350,6 +370,7 @@ final class GGSigningViewModel: ObservableObject {
             self.hasDevicePairing = true
             self.pairingDeviceID = device
             GGSigningAutomaticRenewal.shared.materialsDidChange()
+            self.resumePendingInstall()
         }
     }
 
@@ -482,8 +503,31 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func signAndInstall(id: UUID, renew: Bool = false, revokeCertificateID: String? = nil) {
-        guard self.canChooseFile, let device = self.pairingDeviceID,
-              self.applications.contains(where: { $0.id == id }) else { return }
+        guard self.canChooseFile, self.applications.contains(where: { $0.id == id }) else { return }
+        self.pendingInstallID = id
+        self.pendingRenewal = renew
+        self.installRepair = nil
+        self.errorMessage = nil
+        self.successMessage = nil
+        guard GGSigningOnDeviceInstaller.isAvailable else {
+            self.recordInstallFailure(GGSigningOnDeviceInstaller.Failure.unavailable)
+            return
+        }
+        guard let device = self.pairingDeviceID else {
+            // Resolve the device using the saved file, even when the file has no UDID.
+            self.runDeviceOperation(.pairing, onFailure: { [weak self] error in
+                self?.recordInstallFailure(error)
+                return true
+            }) { _, cancellation in
+                try GGSigningOnDeviceInstaller.resolvePairingDevice(cancellation: cancellation)
+            } completed: { device in
+                self.hasDevicePairing = true
+                self.pairingDeviceID = device
+                guard self.pendingInstallID == id else { return }
+                self.signAndInstall(id: id, renew: renew, revokeCertificateID: revokeCertificateID)
+            }
+            return
+        }
         let preserveIdentity = (self.applications.first(where: { $0.id == id })
             .map { self.currentApplication?.matches($0) == true } ?? false) || (self.installationReceipts[id].map { $0.revisionID == nil } ?? false)
         let installedExpiry = renew ? (self.installedExpiry(id: id) ?? self.revisions[id]?.expiresAt) : nil
@@ -519,6 +563,7 @@ final class GGSigningViewModel: ObservableObject {
                 return await self.installWithRecovery(request, revision: revision, root: prep.root, device: device,
                     deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
             },
+            onFailure: { [weak self] error in self?.recordInstallFailure(error) },
             completed: { revision, installation in
                 self.revisions[id] = revision
                 self.finishInstallation(installation, id: id)
@@ -572,13 +617,55 @@ final class GGSigningViewModel: ObservableObject {
         switch result {
         case .success:
             self.installedInThisSession.insert(id)
+            if self.pendingInstallID == id { self.clearPendingInstall() }
             self.successMessage = GGStrings.SigningManager.installSuccess
             self.refreshInstallationReceipts()
         case let .failure(error):
             guard (error as? GGSigningError) != .cancelled else { return }
-            self.errorMessage = error is GGSigningOnDeviceInstaller.Failure
-                ? GGSigningUI.deviceErrorText(error, pairing: false) : GGSigningUI.localSigningErrorText(error)
+            self.recordInstallFailure(error)
         }
+    }
+
+    private func recordInstallFailure(_ error: Error) {
+        if let failure = error as? GGSigningOnDeviceInstaller.Failure {
+            switch failure {
+            case .missingPairing, .invalidPairing:
+                self.installRepair = .pairing
+                self.pairingDeviceID = nil
+                self.hasDevicePairing = false
+            case .connectionUnavailable, .uploadFailed: self.installRepair = .connection
+            default: self.installRepair = .retry
+            }
+            self.errorMessage = GGSigningUI.deviceErrorText(error, pairing: false)
+            return
+        }
+        if let provisioning = error as? GGSigningProvisioningError {
+            switch provisioning {
+            case .notSignedIn, .unauthorized, .portal(.unauthorized): self.installRepair = .account
+            case .currentApplicationCertificate, .teamMismatch, .material: self.installRepair = .materials
+            default: self.installRepair = .retry
+            }
+        } else if let local = error as? GGSigningLocalError {
+            switch local {
+            case .missingMaterials, .incompatibleMaterials, .renewalMaterialsRequired, .invalidProfile:
+                self.installRepair = GGSigningAccountViewModel.shared.isSignedIn ? .materials : .account
+            default: self.installRepair = .retry
+            }
+        } else {
+            self.installRepair = .retry
+        }
+        self.errorMessage = GGSigningUI.localSigningErrorText(error)
+    }
+
+    func resumePendingInstall() {
+        guard let id = self.pendingInstallID, self.canChooseFile else { return }
+        self.signAndInstall(id: id, renew: self.pendingRenewal)
+    }
+
+    private func clearPendingInstall() {
+        self.pendingInstallID = nil
+        self.installRepair = nil
+        self.pendingRenewal = false
     }
 
     nonisolated private static func validDeviceIdentifier(_ value: String) -> Bool {
@@ -868,6 +955,7 @@ final class GGSigningViewModel: ObservableObject {
 
     private func runAsyncSigningOperation<Value>(onCertificateLimit: @escaping ([GGSigningApplePortalCertificate]) -> Void,
                                                  perform: @escaping @MainActor (GGSigningCancellation) async throws -> Value,
+                                                 onFailure: ((Error) -> Void)? = nil,
                                                  completed: @escaping (Value) -> Void) {
         self.operation = .signing
         self.errorMessage = nil
@@ -899,9 +987,12 @@ final class GGSigningViewModel: ObservableObject {
                     onCertificateLimit(certs)
                     return
                 }
-                self.errorMessage = !(error is GGSigningOnDeviceInstaller.Failure)
-                    ? GGSigningUI.localSigningErrorText(error)
-                    : GGSigningUI.deviceErrorText(error, pairing: false)
+                if let onFailure { onFailure(error) }
+                else {
+                    self.errorMessage = !(error is GGSigningOnDeviceInstaller.Failure)
+                        ? GGSigningUI.localSigningErrorText(error)
+                        : GGSigningUI.deviceErrorText(error, pairing: false)
+                }
             }
         }
     }
@@ -981,6 +1072,12 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func cancel() {
+        self.clearPendingInstall()
+        self.cancellation?.cancel()
+        self.activeTask?.cancel()
+    }
+
+    func pauseInstallation() {
         self.cancellation?.cancel()
         self.activeTask?.cancel()
     }
@@ -991,6 +1088,7 @@ final class GGSigningViewModel: ObservableObject {
         self.cancel()
         self.certificateRevocationPrompt = nil
         self.selectedIPA = nil
+        self.automaticImport = false
         self.reloadAfterOperation = false
         self.errorMessage = nil
         self.successMessage = nil

@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import SwiftUI
+import MapKit
 import AsyncDisplayKit
 import Display
 import GGCore
@@ -70,7 +71,7 @@ private final class F1LauncherController: ViewController, GGRootTabIdentifying, 
     }
 }
 
-final class F1Controller: ViewController {
+final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     private let model: F1CenterModel
     private lazy var host = UIHostingController(rootView: F1RootView(model: model, returnToFlashGram: { [weak self] in
         guard let self, let navigation = self.navigationController as? NavigationController else { return }
@@ -91,11 +92,7 @@ final class F1Controller: ViewController {
         super.init(navigationBarPresentationData: nil)
         self.statusBar.statusBarStyle = .White
         self.title = GGStrings.Formula1.title
-        self.attemptNavigation = { [weak model] _ in
-            guard let model, model.route != nil else { return true }
-            model.pop()
-            return false
-        }
+        self.attemptNavigation = { _ in false }
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -108,6 +105,49 @@ final class F1Controller: ViewController {
         host.view.backgroundColor = .clear
         self.displayNode.view.addSubview(host.view)
         host.didMove(toParent: self)
+        // Formula 1 owns horizontal navigation. The Telegram navigation stack
+        // must never interpret these drags as a request to leave racing mode.
+        self.displayNode.view.disablesInteractiveTransitionGestureRecognizerNow = { true }
+        let swipe = UIPanGestureRecognizer(target: self, action: #selector(self.swipeTabs(_:)))
+        swipe.maximumNumberOfTouches = 1
+        swipe.delegate = self
+        self.host.view.addGestureRecognizer(swipe)
+    }
+
+    @objc private func swipeTabs(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .ended, let view = gesture.view else { return }
+        let movement = gesture.translation(in: view)
+        guard abs(movement.x) > 55, abs(movement.x) > abs(movement.y) * 1.35,
+              let index = F1Tab.allCases.firstIndex(of: model.tab) else { return }
+        let rtl = GGLocalization.shared.languageCode == "ar"
+        let next = index + ((movement.x < 0) != rtl ? 1 : -1)
+        guard F1Tab.allCases.indices.contains(next) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.35, dampingFraction: 0.82)) {
+            model.choose(F1Tab.allCases[next])
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
+        let velocity = pan.velocity(in: view)
+        guard abs(velocity.x) > abs(velocity.y) * 1.4 else { return false }
+        let point = pan.location(in: view)
+        guard point.y < view.bounds.maxY - 66 else { return false }
+        // Preserve horizontal carousels and any horizontal chart inside a tab.
+        var hit = view.hitTest(point, with: nil)
+        while let subview = hit, subview !== view {
+            if subview is MKMapView { return false }
+            if let scroll = subview as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 8 || scroll.alwaysBounceHorizontal { return false }
+            hit = subview.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let scroll = otherGestureRecognizer.view as? UIScrollView,
+              otherGestureRecognizer === scroll.panGestureRecognizer else { return false }
+        return !scroll.alwaysBounceHorizontal && scroll.contentSize.width <= scroll.bounds.width + 8
     }
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {

@@ -112,6 +112,45 @@ int gg_device_validate_pairing(const uint8_t *data, size_t length) {
     return !failed;
 }
 
+/* RPPairing files created by idevice_pair can contain keys without a UDID.
+ * Obtain the actual device identifier over the authenticated local tunnel. */
+int gg_device_resolve_udid(const uint8_t *data, size_t length, GGIsCancelled cancel,
+                           void *context, char *outUDID, size_t capacity) {
+    struct RpPairingFileHandle *pairing = NULL;
+    struct AdapterHandle *adapter = NULL;
+    struct RsdHandshakeHandle *handshake = NULL;
+    struct LockdowndClientHandle *lockdown = NULL;
+    plist_t value = NULL;
+    int result = GGPairingInvalid;
+    if (!outUDID || capacity < 65) return result;
+    outUDID[0] = '\0';
+    if (ggFailed(rp_pairing_file_from_bytes(data, length, &pairing))) goto cleanup;
+    result = ggConnect(pairing, &adapter, &handshake, cancel, context);
+    if (result) goto cleanup;
+    result = GGConnectionUnavailable;
+    if (cancel(context)) { result = GGCancelled; goto cleanup; }
+    if (ggFailed(lockdownd_connect_rsd(adapter, handshake, &lockdown))) goto cleanup;
+    if (ggFailed(lockdownd_get_value(lockdown, "UniqueDeviceID", NULL, &value)) || !value) goto cleanup;
+    uint64_t size = 0;
+    const char *udid = plist_get_string_ptr(value, &size);
+    if (!udid || size < 20 || size > 64 || size >= capacity) goto cleanup;
+    for (uint64_t index = 0; index < size; index++) {
+        const char c = udid[index];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+              (c >= 'A' && c <= 'F') || c == '-')) goto cleanup;
+    }
+    memcpy(outUDID, udid, (size_t)size);
+    outUDID[size] = '\0';
+    result = 0;
+cleanup:
+    if (value) plist_free(value);
+    if (lockdown) lockdownd_client_free(lockdown);
+    if (handshake) rsd_handshake_free(handshake);
+    if (adapter) adapter_free(adapter);
+    if (pairing) rp_pairing_file_free(pairing);
+    return result;
+}
+
 int gg_device_install_ipa(const uint8_t *data, size_t length, const char *localPath, const char *job,
                           GGIsCancelled cancel, void *context) {
     struct RpPairingFileHandle *pairing = NULL;

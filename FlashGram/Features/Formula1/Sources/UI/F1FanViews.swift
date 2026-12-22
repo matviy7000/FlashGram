@@ -14,6 +14,8 @@ struct F1ProfileView: View {
     @State private var compareID = ""
     @State private var share: F1ShareImage?
     @State private var media: F1ProfileMedia?
+    @State private var showPortrait = false
+    @State private var showCar = false
     private var id: String { driver?.id ?? team?.id ?? "" }
     private var name: String { driver?.name ?? team?.name ?? "" }
     private var results: [F1Result] { races.flatMap { $0["Results"].list.compactMap(F1Result.init) } }
@@ -23,28 +25,80 @@ struct F1ProfileView: View {
         let colors = model.colors
         let entry = (driver != nil ? model.season?.driverStandings : model.season?.teamStandings)?.first { $0.id == id }
         let tint = colors.team(team?.id ?? (allowed ? entry?.teams.last?.id : nil))
-        ZStack(alignment: .bottomLeading) {
-            F1HeroBackground(tint: tint)
-            GeometryReader { size in
-                F1RacingPhoto(article: driver?.infoURL ?? F1PhotoCatalog.carArticle(teamID: team?.id, year: model.year),
-                              isDriver: driver != nil, teamID: team?.id ?? (allowed ? entry?.teams.last?.id : nil), tint: tint)
-                    .frame(width: size.size.width * (driver == nil ? 0.95 : 0.73), height: size.size.height * (driver == nil ? 0.74 : 1.0))
-                    .position(x: size.size.width * (driver == nil ? 0.57 : 0.66), y: size.size.height * (driver == nil ? 0.61 : 0.5))
-            }
-            LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.17), .clear], startPoint: .leading, endPoint: .trailing)
-                .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 12) {
-                if let number = driver?.number { Text("#" + number).font(.system(size: 39, weight: .black, design: .monospaced)).foregroundColor(tint) }
-                Text(name).font(.system(size: 34, weight: .black)).lineLimit(3).minimumScaleFactor(0.66).frame(maxWidth: 200, alignment: .leading)
-                if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).font(.subheadline.weight(.semibold)) }
-                if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption) }
-                Spacer()
-                if allowed {
-                    F1Metric(title: GGStrings.Formula1.position, value: entry?.positionText ?? "—", tint: .white, size: 34)
-                    F1Metric(title: GGStrings.Formula1.points, value: f1Points(entry?.points), tint: tint, size: 46)
+        let constructor = team?.id ?? (allowed ? entry?.teams.last?.id : nil)
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack(alignment: .bottomLeading) {
+                F1HeroBackground(tint: tint)
+                GeometryReader { size in
+                    if driver != nil {
+                        Text(driver?.number ?? "").font(.system(size: 148, weight: .black, design: .monospaced))
+                            .foregroundColor(tint.opacity(0.19)).position(x: size.size.width * 0.62, y: 80)
+                        Group {
+                            if showPortrait {
+                                F1RacingPhoto(article: driver?.infoURL, isDriver: true, teamID: constructor, tint: tint)
+                            } else {
+                                F1RenderedArtwork(isDriver: true, teamID: constructor, tint: tint)
+                            }
+                        }
+                        .frame(width: size.size.width * 0.79, height: size.size.height * 0.86)
+                        .position(x: size.size.width * 0.64, y: size.size.height * 0.56)
+                    } else {
+                        Button { showCar = true } label: {
+                            F1RacingPhoto(article: F1PhotoCatalog.carArticle(teamID: constructor, year: model.year), isDriver: false, teamID: constructor, tint: tint)
+                                .frame(width: size.size.width * 0.94, height: size.size.height * 0.53)
+                        }.buttonStyle(.plain).position(x: size.size.width * 0.5, y: size.size.height * 0.57)
+                            .accessibilityLabel(Text(GGStrings.Formula1.carModel))
+                    }
                 }
-            }.padding(18)
-        }.frame(height: 370).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 26))
+                LinearGradient(colors: [.black.opacity(driver == nil ? 0.3 : 0.76), .black.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
+                    .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let number = driver?.number {
+                        Text("#" + number).font(.system(size: 30, weight: .heavy, design: .monospaced)).foregroundColor(tint)
+                    }
+                    Text(name).font(.system(size: 33, weight: .black)).lineLimit(2).minimumScaleFactor(0.7)
+                        .frame(maxWidth: driver == nil ? .infinity : 222, alignment: .leading)
+                    if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).font(.subheadline.weight(.semibold)) }
+                    Spacer()
+                    if allowed {
+                        if driver != nil {
+                            F1Metric(title: GGStrings.Formula1.position, value: entry?.positionText ?? "—", tint: .white, size: 32)
+                            F1Metric(title: GGStrings.Formula1.points, value: f1Points(entry?.points), tint: tint, size: 43)
+                        } else {
+                            HStack(spacing: 16) {
+                                F1Metric(title: GGStrings.Formula1.position, value: entry?.positionText ?? "—", tint: .white, size: 29)
+                                F1Metric(title: GGStrings.Formula1.points, value: f1Points(entry?.points), tint: tint, size: 34)
+                            }
+                        }
+                    }
+                }.padding(20).allowsHitTesting(false)
+            }.frame(height: driver == nil ? 330 : 390).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 23))
+            if driver != nil {
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.23)) { showPortrait.toggle() }
+                    } label: {
+                        Label(showPortrait ? GGStrings.Formula1.driverRender : GGStrings.Formula1.driverPhoto,
+                              systemImage: showPortrait ? "person.crop.rectangle" : "photo")
+                            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
+                    }.buttonStyle(.plain)
+                    if constructor != nil {
+                        Button { showCar = true } label: {
+                            Label(GGStrings.Formula1.carModel, systemImage: "cube.transparent").font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption).foregroundColor(colors.secondary) }
+            } else {
+                F1Action(title: GGStrings.Formula1.carModel, symbol: "cube.transparent", colors: colors, emphasized: true) { showCar = true }
+            }
+        }
+        .fullScreenCover(isPresented: $showCar) {
+            if let constructor {
+                F1CarViewer(teamID: constructor, name: team?.name ?? entry?.teams.last?.name ?? name, number: driver?.number, colors: colors)
+            }
+        }
         if let media, let data = media.image, let image = UIImage(data: data) {
             F1Card(colors: colors) {
                 HStack(spacing: 12) {
@@ -347,45 +401,78 @@ struct F1NewsView: View {
 struct F1QuizView: View {
     @ObservedObject var model: F1CenterModel
     @State private var day = F1Quiz.dayKey(Date())
+    @State private var questionIndex = 0
     @State private var share: F1ShareImage?
     private var questions: [F1QuizQuestion] { F1Quiz.daily(day) }
+    private var answers: [String: Int] { model.fan.quizAnswers[day] ?? [:] }
+
     var body: some View {
         let colors = model.colors
-        F1Card(colors: colors) {
-            Text(GGStrings.Formula1.quiz).font(.largeTitle.bold())
-            Text("\(model.fan.quizAnswers[day]?.count ?? 0)/5 · " + GGStrings.Formula1.correct + " \(model.fan.quizScore(day: day))").font(.headline.monospacedDigit())
-            ProgressView(value: Double(model.fan.quizAnswers[day]?.count ?? 0), total: 5).tint(colors.accent)
-            Text(GGStrings.Formula1.streak + " \(model.fan.streak(now: Date()))").font(.caption)
-        }
-        ForEach(questions) { question in
-            F1Card(colors: colors) {
-                Text(questionText(question.questionKey)).font(.headline)
-                let chosen = model.fan.quizAnswers[day]?[question.id]
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(GGStrings.Formula1.quiz.uppercased()).font(.caption.weight(.heavy)).tracking(1.4).foregroundColor(colors.accent)
+                    Text(model.date(Date(), time: false)).font(.headline)
+                }
+                Spacer()
+                HStack(spacing: 5) {
+                    ForEach(questions.indices,id: \.self) { index in
+                        Capsule().fill(index == questionIndex ? colors.accent : (answers[questions[index].id] != nil ? colors.primary : colors.subtle))
+                            .frame(width: index == questionIndex ? 22 : 12, height: 5)
+                    }
+                }.accessibilityHidden(true)
+            }
+            if questions.indices.contains(questionIndex) {
+                let question = questions[questionIndex]
+                let chosen = answers[question.id]
+                Text("\(questionIndex + 1) / \(questions.count)").font(.caption.weight(.heavy).monospacedDigit()).foregroundColor(colors.accent)
+                Text(questionText(question.questionKey)).font(.system(size: 28, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
                 ForEach(question.options.indices, id: \.self) { index in
                     Button {
-                        model.edit { _ = $0.answer(day: day, question: question, option: index) }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            model.edit { _ = $0.answer(day: day, question: question, option: index) }
+                        }
+                        UISelectionFeedbackGenerator().selectionChanged()
                     } label: {
-                        HStack {
-                            Text(question.options[index]).multilineTextAlignment(.leading)
-                            Spacer()
+                        HStack(spacing: 14) {
+                            Text(String(UnicodeScalar(65 + index) ?? "A")).font(.headline.monospacedDigit())
+                                .frame(width: 34,height: 34).background(colors.subtle,in: RoundedRectangle(cornerRadius: 9))
+                            Text(question.options[index]).font(.headline).multilineTextAlignment(.leading)
+                            Spacer(minLength: 4)
                             if chosen != nil {
                                 if index == question.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
                                 else if chosen == index { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
                             }
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(colors.subtle))
+                        }.padding(13).frame(minHeight: 57)
+                            .background(colors.panel, in: RoundedRectangle(cornerRadius: 17))
+                            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(chosen != nil && index == question.answer ? .green.opacity(0.65) : colors.subtle))
                     }.buttonStyle(.plain).disabled(chosen != nil)
                 }
-                if chosen != nil { Text((chosen == question.answer ? GGStrings.Formula1.correct : GGStrings.Formula1.incorrect) + " · " + question.options[question.answer]).font(.caption).foregroundColor(colors.secondary) }
+                if let chosen {
+                    Text((chosen == question.answer ? GGStrings.Formula1.correct : GGStrings.Formula1.incorrect) + " · " + question.options[question.answer])
+                        .font(.subheadline.weight(.medium)).foregroundColor(chosen == question.answer ? .green : colors.secondary)
+                    F1Action(title: questionIndex == questions.count - 1 ? GGStrings.Formula1.results : GGStrings.Formula1.nextQuestion, symbol: "arrow.right", colors: colors, emphasized: true) {
+                        withAnimation(.easeInOut(duration: 0.2)) { questionIndex += 1 }
+                    }
+                }
+            } else {
+                F1Card(colors: colors) {
+                    Image(systemName: "medal.fill").font(.system(size: 54)).foregroundColor(colors.accent)
+                    Text("\(model.fan.quizScore(day: day))/\(questions.count)").font(.system(size: 56, weight: .black, design: .monospaced))
+                    Text(GGStrings.Formula1.correct).font(.headline)
+                    Text(GGStrings.Formula1.streak + " \(model.fan.streak(now: Date()))").foregroundColor(colors.secondary)
+                    F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors, emphasized: true) {
+                        share = F1ShareImage(title: GGStrings.Formula1.quiz, subtitle: day, lines: ["\(model.fan.quizScore(day: day))/5", GGStrings.Formula1.streak + " \(model.fan.streak(now: Date()))"], source: "FlashGram", colors: colors)
+                        model.edit({ $0.sharedCount += 1 }, publish: false)
+                    }
+                }
             }
         }
-        if model.fan.quizAnswers[day]?.count == 5 {
-            F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
-                share = F1ShareImage(title: GGStrings.Formula1.quiz, subtitle: day, lines: ["\(model.fan.quizScore(day: day))/5", GGStrings.Formula1.streak + " \(model.fan.streak(now: Date()))"], source: "FlashGram", colors: colors)
-                model.edit({ $0.sharedCount += 1 }, publish: false)
-            }.sheet(item: $share) { F1ShareSheet(image: $0.image) }
-        }
+        .padding(2)
+        .onAppear { questionIndex = questions.firstIndex { answers[$0.id] == nil } ?? questions.count }
+        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
     }
+
     private func questionText(_ key: Int) -> String {
         let titles = [GGStrings.Formula1.quiz0,GGStrings.Formula1.quiz1,GGStrings.Formula1.quiz2,GGStrings.Formula1.quiz3,GGStrings.Formula1.quiz4,GGStrings.Formula1.quiz5,GGStrings.Formula1.quiz6,GGStrings.Formula1.quiz7,GGStrings.Formula1.quiz8,GGStrings.Formula1.quiz9,GGStrings.Formula1.quiz10,GGStrings.Formula1.quiz11,GGStrings.Formula1.quiz12,GGStrings.Formula1.quiz13,GGStrings.Formula1.quiz14]
         return titles.indices.contains(key) ? titles[key] : GGStrings.Formula1.quiz
@@ -403,28 +490,34 @@ struct F1ReactionView: View {
     @State private var share: F1ShareImage?
     var body: some View {
         let colors = model.colors
-        Group {
-        F1Card(colors: colors) {
-            F1StartLights(lights: lights).padding(.vertical, 22)
-            Text(state == 1 ? GGStrings.Formula1.reactionReady : state == 2 ? GGStrings.Formula1.reactionGo : state == 3 ? String(format: "%.0f ms", result * 1000) : state == 4 ? GGStrings.Formula1.falseStart : GGStrings.Formula1.reaction)
-                .font(.title2.bold()).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 20) {
+            Text(GGStrings.Formula1.reaction.uppercased())
+                .font(.system(size: 34, weight: .black)).tracking(-0.9)
             Button(action: tap) {
-                Text(state == 0 || state > 2 ? GGStrings.Formula1.start : state == 2 ? GGStrings.Formula1.reactionGo : GGStrings.Formula1.reactionReady)
-                    .font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 100)
-                    .background(RoundedRectangle(cornerRadius: 18).fill(colors.accent))
-                    .foregroundColor(colors.dark ? .black : .white)
+                VStack(spacing: 22) {
+                    F1StartLights(lights: lights, fullGantry: true)
+                        .frame(maxWidth: 460)
+                    Text(state == 1 ? GGStrings.Formula1.reactionReady : state == 2 ? GGStrings.Formula1.reactionGo : state == 3 ? String(format: "%.0f ms", result * 1000) : state == 4 ? GGStrings.Formula1.falseStart : GGStrings.Formula1.reactionTap)
+                        .font(.system(size: state == 3 ? 49 : 23, weight: .heavy))
+                        .foregroundColor(state == 2 ? .green : state == 4 ? colors.accent : colors.primary)
+                        .multilineTextAlignment(.center).lineLimit(3)
+                    if state >= 3 { Text(GGStrings.Formula1.reactionTap).font(.subheadline.weight(.medium)).foregroundColor(colors.secondary) }
+                    Text(GGStrings.Formula1.best + " · " + (model.fan.bestReaction.map { String(format: "%.0f ms", $0 * 1000) } ?? "—")).font(.subheadline.weight(.semibold)).foregroundColor(colors.secondary)
+                    Spacer(minLength: 0)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Text(GGStrings.Formula1.best + " · " + (model.fan.bestReaction.map { String(format: "%.0f ms", $0 * 1000) } ?? "—")).font(.headline)
+            if state == 3 {
+                F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
+                    share = F1ShareImage(title: GGStrings.Formula1.reaction, subtitle: GGStrings.Formula1.best, lines: [String(format: "%.0f ms", result * 1000)], source: "FlashGram", colors: colors)
+                    model.edit({ $0.sharedCount += 1 }, publish: false)
+                }
+            }
         }
-        if state == 3 {
-            F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
-                share = F1ShareImage(title: GGStrings.Formula1.reaction, subtitle: GGStrings.Formula1.best, lines: [String(format: "%.0f ms", result * 1000)], source: "FlashGram", colors: colors)
-                model.edit({ $0.sharedCount += 1 }, publish: false)
-            }.sheet(item: $share) { F1ShareSheet(image: $0.image) }
-        }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onDisappear { round?.cancel(); round = nil }
         .onChange(of: scenePhase) { phase in if phase != .active { round?.cancel(); round = nil; lights = 0; state = 0 } }
+        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
     }
 
     private func tap() {

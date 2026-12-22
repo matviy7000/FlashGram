@@ -136,7 +136,6 @@
   "signingManager.installingApp": "جارٍ التثبيت…",
   "signingManager.invalidApplicationError": "لم يُعثر على تطبيق Payload/*.app واحد صالح مع Info.plist وملفاته التنفيذية، أو أن حُزمه المتداخلة غير متسقة.",
   "signingManager.invalidArchiveError": "أرشيف ZIP تالف أو لا يتطابق المجموع الاختباري لملف. لم تتم إضافة شيء.",
-  "signingManager.invalidPairingFile": "استورد ملف اقتران صالحًا لهذا الجهاز ثم أعد المحاولة.",
   "signingManager.invalidProfile": "ملف تزويد غير صالح",
   "signingManager.keyPair": "الشهادة والمفتاح الخاص",
   "signingManager.keyPairProven": "تم إثبات المطابقة بالتحدّي",
@@ -235,7 +234,6 @@
   "signingManager.settings": "الإعدادات",
   "signingManager.sideStoreNotice": "SideStore هو المرجع لمراحل المصادقة والتزويد والتثبيت القادمة. لم يتم ربط اعتماديات التوقيع الخاصة به في هذا الإصدار.",
   "signingManager.signAndInstall": "التوقيع والتثبيت",
-  "signingManager.signAndInstallConfirm": "هل تريد توقيع ملف IPA بملفات تعريف التطوير وتثبيته على الـ iPhone المقترن؟",
   "signingManager.signatureExpiry": "انتهاء صلاحية التوقيع",
   "signingManager.signatureStatus": "حالة التوقيع",
   "signingManager.signed": "موقّع",
@@ -264,5 +262,15 @@
   "signingManager.unsupportedArchiveError": "لا يُدعم ZIP64 أو الأرشيف المقسّم أو التشفير أو صيغة الضغط هذه.",
   "signingManager.unverifiedExpiry": "انتهاء ملف التزويد (غير متحقق منه): {date}",
   "signingManager.updatingExpiryReminders": "جارٍ تحديث التذكيرات المحلية…",
-  "signingManager.versionBuild": "الإصدار {version} · البناء {build}"
+  "signingManager.versionBuild": "الإصدار {version} · البناء {build}",
+  "signingManager.pendingInstallation": "التثبيت بانتظار الإعداد أو إعادة المحاولة.",
+  "signingManager.continueInstallation": "متابعة التثبيت",
+  "signingManager.deviceConnection": "اتصال الجهاز",
+  "signingManager.pairingSaved": "تم حفظ الاقتران",
+  "signingManager.pairingSetupHelp": "صل iPhone بجهاز Mac موثوق وأنشئ ملف Remote Pairing (RPPairing) بواسطة idevice_pair. استورده مرة واحدة. فعّل LocalDevVPN وأبقِ Wi-Fi متصلاً أثناء التثبيت. سيعيد FlashGram استخدام الاقتران المحفوظ.",
+  "signingManager.pairingGuide": "دليل إعداد الاقتران",
+  "signingManager.technicalDetails": "التفاصيل التقنية",
+  "signingManager.advancedActions": "إجراءات متقدمة",
+  "signingManager.missingPairingHelp": "لإكمال التثبيت، جهّز اتصال الجهاز مرة واحدة. تم حفظ ملف IPA وسيُستأنف التثبيت بعد الاقتران.",
+  "signingManager.invalidPairingHelp": "هذا الملف ليس سجل Remote Pairing صالحاً. أنشئ ملف RPPairing جديداً لهذا الجهاز واستورده."
 }

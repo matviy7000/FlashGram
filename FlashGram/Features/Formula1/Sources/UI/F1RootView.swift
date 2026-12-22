@@ -75,7 +75,6 @@ struct F1RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentSearch = ""
     @State private var visitedTabs: Set<F1Tab> = [.home]
-    @Namespace private var navigationSelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var colors: F1Colors { model.colors }
 
@@ -155,53 +154,19 @@ struct F1RootView: View {
         } message: { Text(model.notice ?? "") }
     }
 
-    @ViewBuilder private var navigationBar: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 7) { navigationControls }
-                .padding(.horizontal, 12).padding(.bottom, 5)
-        } else {
-            navigationControls.padding(.horizontal, 12).padding(.bottom, 5)
-        }
-    }
-
-    private var navigationControls: some View {
-        HStack(spacing: 7) {
-            Button(action: returnToFlashGram) {
-                F1FlashGramBolt()
-                    .fill(LinearGradient(colors: [.racing(0xffe7bd), .racing(0xff684a), .racing(0xc91d12)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay { F1FlashGramBolt().stroke(.white.opacity(0.36), lineWidth: 0.6) }
-                    .frame(width: 27, height: 29)
-                    .frame(width: 45, height: 50)
-                    .f1Glass(clear: true, interactive: true)
-            }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Menu.title))
-            HStack(spacing: 1) {
-                ForEach(F1Tab.allCases, id: \.self) { tab in
-                    Button {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.8)) { model.choose(tab) }
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: tab.symbol).font(.system(size: 18, weight: .semibold))
-                            Text(tab.title).font(.system(size: 9, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
-                        }.frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundColor(model.tab == tab ? colors.accent : colors.primary)
-                            .background {
-                                if model.tab == tab {
-                                    Capsule().fill(colors.dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
-                                        .matchedGeometryEffect(id: "selection", in: navigationSelection)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
-                }
-            }.padding(3).f1Glass(clear: true, interactive: true)
-        }
+    private var navigationBar: some View {
+        F1NativeNavigationBar(selection: model.tab, colors: colors, reduceMotion: reduceMotion, select: { tab in
+            withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82)) { model.choose(tab) }
+        }, exit: returnToFlashGram)
+        .frame(height: 54)
+        .padding(.horizontal, 13).padding(.bottom, 5)
     }
 
     private func routeTitle(_ route: F1Route) -> String {
         switch route {
         case let .event(id): return model.findEvent(id)?.name ?? GGStrings.Formula1.weekend
         case let .session(id): return model.findSession(id)?.1.title ?? GGStrings.Formula1.results
-        case .timing: return GGStrings.Formula1.live
+        case .timing, .timingSection: return GGStrings.Formula1.live
         case .driver: return GGStrings.Formula1.profile
         case .team: return GGStrings.Formula1.teams
         case .circuit: return GGStrings.Formula1.circuits
@@ -226,6 +191,10 @@ struct F1RootView: View {
     @ViewBuilder private func routeView(_ route: F1Route) -> some View {
         if case let .timing(id) = route, let (event, session) = model.findSession(id) {
             F1LiveScreen(model: model, event: event, session: session).padding(.bottom, 78)
+        } else if case let .timingSection(id, section) = route, let (event, session) = model.findSession(id) {
+            F1LiveScreen(model: model, event: event, session: session, initialSection: section).padding(.bottom, 78)
+        } else if route == .reaction {
+            F1ReactionView(model: model).padding(16).padding(.bottom, 68)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -234,7 +203,7 @@ struct F1RootView: View {
                         if let event = model.findEvent(id) { F1EventView(model: model, event: event) } else { F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors) }
                     case let .session(id):
                         if let (event, session) = model.findSession(id) { F1SessionView(model: model, event: event, session: session) } else { F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors) }
-                    case .timing: F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors)
+                    case .timing, .timingSection: F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors)
                     case let .driver(id):
                         if let driver = model.season?.drivers.first(where: { $0.id == id }) { F1ProfileView(model: model, driver: driver, team: nil) }
                         else { F1Empty(text: GGStrings.Formula1.unavailable, colors: colors) }
@@ -267,7 +236,7 @@ struct F1RootView: View {
 struct F1HomeView: View {
     @ObservedObject var model: F1CenterModel
     private var colors: F1Colors { model.colors }
-    private let columns = [GridItem(.adaptive(minimum: 140), spacing: 10)]
+    private let columns = [GridItem(.adaptive(minimum: 78), spacing: 8)]
     private var completedSeason: Bool {
         guard let season = model.season, !season.partial, !season.events.isEmpty, !season.driverStandings.isEmpty else { return false }
         let races = season.events.compactMap(\.race).filter { !$0.cancelled }
@@ -409,11 +378,13 @@ struct F1HomeView: View {
 
     private func shortcut(_ title: String, _ symbol: String, _ route: F1Route) -> some View {
         Button { model.push(route) } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundColor(colors.accent)
-                Text(title).font(.headline).lineLimit(2)
-            }.padding(15).frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 17).fill(colors.panel))
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 23, weight: .semibold)).foregroundColor(colors.accent)
+                Text(title).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.78)
+                    .frame(minHeight: 26)
+            }.padding(8).frame(maxWidth: .infinity, minHeight: 72)
+                .background(RoundedRectangle(cornerRadius: 15).fill(colors.panel))
+                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(colors.subtle))
         }.buttonStyle(.plain)
     }
 }

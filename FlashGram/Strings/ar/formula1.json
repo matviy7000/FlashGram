@@ -196,5 +196,14 @@
   "formula1.classification": "الترتيب النهائي",
   "formula1.winner": "الفائز",
   "formula1.saveRace": "حفظ السباق في السجل",
-  "formula1.savedRace": "تم الحفظ في السجل"
+  "formula1.savedRace": "تم الحفظ في السجل",
+  "formula1.carModel": "سيارة ثلاثية الأبعاد",
+  "formula1.carModelGesture": "اسحب للتدوير · قرّب أو بعّد بإصبعين",
+  "formula1.driverPhoto": "صورة السائق",
+  "formula1.driverRender": "رسم السائق",
+  "formula1.nextQuestion": "السؤال التالي",
+  "formula1.reactionTap": "اضغط في أي مكان للبدء",
+  "formula1.summary": "ملخص",
+  "formula1.story": "قصة السباق",
+  "formula1.strategy": "الاستراتيجية"
 }

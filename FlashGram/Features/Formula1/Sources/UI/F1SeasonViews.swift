@@ -216,12 +216,41 @@ struct F1SessionView: View {
     @State private var share: F1ShareImage?
     @State private var reminderBusy = false
     @State private var startingGrid = false
+    @State private var showingStory = false
     @State private var isLoading = false
     private var allowed: Bool { model.preferences.permits(session: session, now: Date(), live: false) }
     var body: some View {
         let colors = model.colors
         if allowed, (session.kind == .race || session.kind == .sprint), let rows = model.results[session.id], !rows.isEmpty {
             F1RaceDebriefHeader(event: event, rows: rows, colors: colors)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    debriefPill(GGStrings.Formula1.summary, active: !showingStory) { withAnimation(.easeInOut(duration: 0.2)) { showingStory = false } }
+                    debriefPill(GGStrings.Formula1.story, active: showingStory) { withAnimation(.easeInOut(duration: 0.2)) { showingStory = true } }
+                    debriefPill(GGStrings.Formula1.strategy, active: false) { openArchive(section: 4) }
+                    debriefPill(GGStrings.Formula1.radio, active: false) { openArchive(section: 6) }
+                }
+            }
+            if showingStory {
+                F1Card(colors: colors) {
+                    Text(GGStrings.Formula1.story).font(.title2.weight(.heavy))
+                    if let winner = rows.first {
+                        F1Row(title: winner.driver.name, subtitle: GGStrings.Formula1.winner, detail: winner.time, symbol: "trophy.fill", chevron: false, colors: colors)
+                        if let laps = winner.laps { F1Row(title: GGStrings.Formula1.laps, detail: String(laps), symbol: "flag.checkered", chevron: false, colors: colors) }
+                    }
+                    if let fastest = rows.first(where: { $0.fastestRank == 1 }) {
+                        F1Row(title: fastest.driver.name, subtitle: GGStrings.Formula1.fastest, detail: fastest.fastestLap, symbol: "bolt.fill", chevron: false, colors: colors)
+                    }
+                    ForEach(rows.filter { ($0.grid ?? 0) > 0 }.sorted { ($0.grid ?? 0) - ($0.position ?? 0) > ($1.grid ?? 0) - ($1.position ?? 0) }.prefix(3)) { row in
+                        if let grid = row.grid, let position = row.position, grid > position {
+                            F1Row(title: row.driver.name, subtitle: GGStrings.Formula1.grid + " P\(grid)", detail: "+\(grid - position)", symbol: "arrow.up.right", chevron: false, colors: colors)
+                        }
+                    }
+                    if session.openF1Key != nil {
+                        F1Action(title: GGStrings.Formula1.control, symbol: "flag", colors: colors) { openArchive(section: 3) }
+                    }
+                }
+            }
         }
         F1Card(colors: colors) {
             Text(event.name).font(.title2.bold())
@@ -371,6 +400,22 @@ struct F1SessionView: View {
         .sheet(item: $share) { F1ShareSheet(image: $0.image) }
     }
 
+    private func debriefPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 11)
+                .foregroundColor(active ? (model.colors.dark ? Color.black : Color.white) : model.colors.primary)
+                .background(active ? model.colors.accent : model.colors.panel, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private func openArchive(section: Int) {
+        if session.openF1Key != nil {
+            model.push(.timingSection(session.id, section))
+        } else {
+            model.notice = GGStrings.Formula1.noLive
+        }
+    }
+
     private func load(force: Bool) async {
         isLoading = true
         await model.loadResult(event: event, session: session, force: force)
@@ -499,7 +544,8 @@ struct F1CatalogView: View {
                         HStack {
                             Button { model.push(.driver(driver.id)) } label: {
                                 HStack(spacing: 12) {
-                                    Text(driver.initials).font(.headline.monospaced()).foregroundColor(colors.accent).frame(width: 50, height: 50).background(Circle().fill(colors.subtle))
+                                    F1DriverAvatar(article: driver.infoURL, fallback: driver.initials, tint: colors.team(permits ? season.driverStandings.first(where: { $0.id == driver.id })?.teams.last?.id : nil))
+                                        .frame(width: 46, height: 46)
                                     F1Row(title: driver.name, subtitle: driver.nationality, detail: driver.number, chevron: false, colors: colors)
                                 }
                             }.buttonStyle(.plain)
@@ -566,33 +612,40 @@ struct F1CircuitDetail: View {
     var body: some View {
         let colors = model.colors
         if let circuit = model.currentEvents.map(\.circuit).first(where: { $0.id == id }) ?? model.season?.circuits.first(where: { $0.id == id }) ?? F1CircuitCache.shared.get(id) {
-            F1Card(colors: colors) {
-                Text(circuit.name).font(.largeTitle.bold())
-                Text(circuit.locality + " · " + circuit.country).foregroundColor(colors.circuit(circuit))
+            let tint = colors.circuit(circuit)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(circuit.name).font(.system(size: 30, weight: .heavy)).lineLimit(3)
+                Text(circuit.locality + " · " + circuit.country).font(.subheadline.weight(.semibold)).foregroundColor(tint)
                 if let geometry = F1CircuitGeometry.match(circuit) {
-                    F1CircuitArt(geometry: geometry, tint: colors.circuit(circuit)).frame(height: 220)
-                    F1Metric(title: GGStrings.Formula1.circuitLength, value: String(format: "%.3f km", Double(geometry.lengthMetres) / 1000), tint: colors.primary)
-                    if let altitude = geometry.altitudeMetres {
-                        F1Metric(title: GGStrings.Formula1.altitude, value: "\(altitude) m", tint: colors.primary, size: 23)
+                    F1CircuitArt(geometry: geometry, tint: tint).frame(height: 195)
+                    HStack(spacing: 10) {
+                        F1Metric(title: GGStrings.Formula1.circuitLength, value: String(format: "%.3f km", Double(geometry.lengthMetres) / 1000), tint: .white, size: 27)
+                        if let altitude = geometry.altitudeMetres {
+                            F1Metric(title: GGStrings.Formula1.altitude, value: "\(altitude) m", tint: tint, size: 27)
+                        }
                     }
-                    Link("F1 circuit geometry · MIT", destination: URL(string: "https://github.com/bacinger/f1-circuits")!).font(.caption2)
+                    Link("F1 circuit geometry · MIT", destination: URL(string: "https://github.com/bacinger/f1-circuits")!).font(.caption2).foregroundColor(.white.opacity(0.6))
                 }
-                if let lat = circuit.latitude, let lon = circuit.longitude {
-                    Text(String(format: "%.5f°, %.5f°", lat, lon)).font(.caption.monospacedDigit())
-                    if mapVisible {
-                        F1MapView(latitude: lat, longitude: lon, satellite: satellite, threeD: threeD).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 15))
-                        Toggle(GGStrings.Formula1.satellite, isOn: $satellite)
-                        Toggle("3D", isOn: $threeD)
-                    } else {
-                        F1Action(title: GGStrings.Formula1.map, symbol: "map", colors: colors) { mapVisible = true }
-                    }
+            }.padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(.white)
+                .background { F1HeroBackground(tint: tint).clipShape(RoundedRectangle(cornerRadius: 23)) }
+            HStack(spacing: 8) {
+                if circuit.latitude != nil && circuit.longitude != nil {
+                    F1Action(title: GGStrings.Formula1.map, symbol: "map", colors: colors) { withAnimation(.easeInOut(duration: 0.22)) { mapVisible.toggle() } }
+                }
+                F1Action(title: GGStrings.Formula1.favorites, symbol: model.preferences.favoriteCircuitIDs.contains(id) ? "star.fill" : "star", colors: colors) { model.toggleCircuit(id) }
+            }
+            if mapVisible, let lat = circuit.latitude, let lon = circuit.longitude {
+                F1Card(colors: colors) {
+                    F1MapView(latitude: lat, longitude: lon, satellite: satellite, threeD: threeD).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 15))
+                    Toggle(GGStrings.Formula1.satellite, isOn: $satellite)
+                    Toggle("3D", isOn: $threeD)
                     F1Action(title: GGStrings.Formula1.route, symbol: "location", colors: colors) {
                         var components = URLComponents(string: "https://maps.apple.com/")!
                         components.queryItems = [URLQueryItem(name: "ll", value: "\(lat),\(lon)"), URLQueryItem(name: "q", value: circuit.name)]
                         if let url = components.url { UIApplication.shared.open(url) }
                     }
+                    Text(String(format: "%.5f°, %.5f°", lat, lon)).font(.caption2.monospacedDigit()).foregroundColor(colors.secondary)
                 }
-                F1Action(title: GGStrings.Formula1.favorites, symbol: model.preferences.favoriteCircuitIDs.contains(id) ? "star.fill" : "star", colors: colors) { model.toggleCircuit(id) }
             }
             ForEach(model.currentEvents.filter { $0.circuit.id == id }) { event in
                 Button { model.push(.event(event.id)) } label: { F1Card(colors: colors) { F1Row(title: event.name, subtitle: model.date(event.firstDate, time: false), colors: colors) } }.buttonStyle(.plain)

@@ -316,8 +316,9 @@ struct F1LiveScreen: View {
     @State private var lastAlertID: String?
     @State private var alertText: String?
 
-    init(model: F1CenterModel, event: F1Event, session: F1Session) {
+    init(model: F1CenterModel, event: F1Event, session: F1Session, initialSection: Int = 0) {
         self.model = model; self.event = event; self.session = session
+        self._section = State(initialValue: initialSection)
         self._live = StateObject(wrappedValue: F1LiveModel(session: session, repository: model.repository, delay: model.preferences.tvDelay))
     }
 

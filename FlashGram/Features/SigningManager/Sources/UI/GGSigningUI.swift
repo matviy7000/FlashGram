@@ -143,12 +143,13 @@ enum GGSigningUI {
 
     static func deviceErrorText(_ error: Error, pairing: Bool) -> String {
         guard let failure = error as? GGSigningOnDeviceInstaller.Failure else {
-            if pairing { return GGStrings.SigningManager.invalidPairingFile }
+            if pairing { return GGStrings.SigningManager.invalidPairingHelp }
             return self.errorText(error as? GGSigningError ?? .storage)
         }
         switch failure {
         case .unavailable: return GGStrings.SigningManager.installationUnavailable
-        case .invalidPairing, .missingPairing: return GGStrings.SigningManager.invalidPairingFile
+        case .invalidPairing: return GGStrings.SigningManager.invalidPairingHelp
+        case .missingPairing: return GGStrings.SigningManager.missingPairingHelp
         case .connectionUnavailable: return GGStrings.SigningManager.installConnectionError
         case .uploadFailed: return GGStrings.SigningManager.installTransferError
         case .installationFailed: return GGStrings.SigningManager.installRejectedError

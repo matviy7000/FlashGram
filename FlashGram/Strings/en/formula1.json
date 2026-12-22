@@ -196,5 +196,14 @@
   "formula1.classification": "Classification",
   "formula1.winner": "Winner",
   "formula1.saveRace": "Save race to history",
-  "formula1.savedRace": "Saved to history"
+  "formula1.savedRace": "Saved to history",
+  "formula1.carModel": "3D car",
+  "formula1.carModelGesture": "Drag to orbit · Pinch to zoom",
+  "formula1.driverPhoto": "Portrait",
+  "formula1.driverRender": "Driver illustration",
+  "formula1.nextQuestion": "Next question",
+  "formula1.reactionTap": "Tap anywhere to start",
+  "formula1.summary": "Summary",
+  "formula1.story": "Race story",
+  "formula1.strategy": "Strategy"
 }

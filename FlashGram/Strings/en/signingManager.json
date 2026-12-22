@@ -132,7 +132,6 @@
   "signingManager.installingApp": "Installing…",
   "signingManager.invalidApplicationError": "A single valid Payload/*.app with its Info.plist and executables was not found, or its nested bundles are inconsistent.",
   "signingManager.invalidArchiveError": "The ZIP archive is malformed or a file checksum does not match. Nothing was added.",
-  "signingManager.invalidPairingFile": "Import a valid pairing file for this device and try again.",
   "signingManager.invalidProfile": "Invalid Profile",
   "signingManager.keyPair": "Certificate and private key",
   "signingManager.keyPairProven": "Correspondence proven by challenge",
@@ -231,7 +230,6 @@
   "signingManager.settings": "Settings",
   "signingManager.sideStoreNotice": "SideStore is the reference for the next authentication, provisioning and installation stages. Its signing dependencies have not been linked into this build.",
   "signingManager.signAndInstall": "Sign and Install",
-  "signingManager.signAndInstallConfirm": "Sign this IPA using your development profiles and install it on the paired iPhone?",
   "signingManager.signatureExpiry": "Signature expires",
   "signingManager.signatureStatus": "Signature status",
   "signingManager.signed": "Signed",
@@ -260,5 +258,15 @@
   "signingManager.unsupportedArchiveError": "ZIP64, split archives, encryption or this compression format are not supported.",
   "signingManager.unverifiedExpiry": "Profile expiry (unverified): {date}",
   "signingManager.updatingExpiryReminders": "Updating local reminders…",
-  "signingManager.versionBuild": "Version {version} · Build {build}"
+  "signingManager.versionBuild": "Version {version} · Build {build}",
+  "signingManager.pendingInstallation": "Installation is waiting for setup or a retry.",
+  "signingManager.continueInstallation": "Continue installation",
+  "signingManager.deviceConnection": "Device connection",
+  "signingManager.pairingSaved": "Pairing saved",
+  "signingManager.pairingSetupHelp": "Connect the iPhone to a trusted Mac and create a Remote Pairing (RPPairing) file with idevice_pair. Import it once. Enable LocalDevVPN and keep Wi-Fi connected while installing. FlashGram will reuse the saved pairing for future installs.",
+  "signingManager.pairingGuide": "Pairing setup guide",
+  "signingManager.technicalDetails": "Technical details",
+  "signingManager.advancedActions": "Advanced actions",
+  "signingManager.missingPairingHelp": "To install apps, set up the device connection once. Your imported IPA is saved and installation will resume after pairing.",
+  "signingManager.invalidPairingHelp": "This file is not a valid Remote Pairing record. Create a new RPPairing file for this iPhone and import it."
 }

@@ -104,6 +104,13 @@ struct F1RenderedArtwork: View {
         case "red_bull": return "Formula1DriverNavy"
         case "mercedes": return "Formula1DriverTeal"
         case "mclaren": return "Formula1DriverPapaya"
+        case "aston_martin": return "Formula1DriverAston"
+        case "williams": return "Formula1DriverWilliams"
+        case "alpine": return "Formula1DriverAlpine"
+        case "haas", "haas_f1": return "Formula1DriverHaas"
+        case "rb", "racing_bulls", "alphatauri": return "Formula1DriverRB"
+        case "audi", "sauber", "kick_sauber": return "Formula1DriverAudi"
+        case "cadillac": return "Formula1DriverCadillac"
         default: return nil
         }
     }
@@ -371,10 +378,15 @@ struct F1StandingHero: View {
                     .font(.system(size: min(138, size.size.width * 0.40), weight: .black, design: .monospaced))
                     .foregroundColor(tint.opacity(0.22)).lineLimit(1)
                     .position(x: size.size.width * 0.58, y: size.size.height * 0.38)
-                F1RacingPhoto(article: entry.driver?.infoURL ?? F1PhotoCatalog.carArticle(teamID: entry.team?.id, year: year),
-                              isDriver: entry.driver != nil, teamID: entry.team?.id ?? entry.teams.last?.id, tint: tint)
-                    .frame(width: size.size.width * (entry.driver == nil ? 0.95 : 0.68), height: size.size.height * (entry.driver == nil ? 0.70 : 0.98))
-                    .position(x: size.size.width * (entry.driver == nil ? 0.59 : 0.66), y: size.size.height * (entry.driver == nil ? 0.60 : 0.49))
+                Group {
+                    if entry.driver != nil {
+                        F1RenderedArtwork(isDriver: true, teamID: entry.teams.last?.id, tint: tint)
+                    } else {
+                        F1RacingPhoto(article: F1PhotoCatalog.carArticle(teamID: entry.team?.id, year: year), isDriver: false, teamID: entry.team?.id, tint: tint)
+                    }
+                }
+                    .frame(width: size.size.width * (entry.driver == nil ? 0.91 : 0.72), height: size.size.height * (entry.driver == nil ? 0.70 : 0.98))
+                    .position(x: size.size.width * (entry.driver == nil ? 0.52 : 0.64), y: size.size.height * (entry.driver == nil ? 0.60 : 0.49))
             }
             LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing)
                 .allowsHitTesting(false)
@@ -438,20 +450,44 @@ struct F1RaceHero: View {
 
 struct F1StartLights: View {
     let lights: Int
+    var fullGantry = false
     var body: some View {
-        HStack(spacing: 7) {
-            ForEach(0..<5, id: \.self) { position in
-                VStack(spacing: 8) {
-                    ForEach(0..<2, id: \.self) { _ in
-                        Circle().fill(RadialGradient(colors: position < lights ? [.white, .racing(0xff4c30), .racing(0x7d0808)] : [.racing(0x363b44), .racing(0x101217)], center: .topLeading, startRadius: 0, endRadius: 42))
-                            .overlay(Circle().strokeBorder(.black.opacity(0.7), lineWidth: 3))
-                            .shadow(color: position < lights ? .red.opacity(0.75) : .clear, radius: 11)
-                            .aspectRatio(1, contentMode: .fit)
-                    }
-                }.padding(6).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+        VStack(spacing: 0) {
+            if fullGantry {
+                HStack {
+                    support
+                    Spacer().frame(width: 148)
+                    support
+                }.frame(height: 20)
             }
-        }.padding(12).background(LinearGradient(colors: [.racing(0x30333c), .black], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 17))
-        .accessibilityHidden(true)
+            HStack(spacing: 7) {
+                ForEach(0..<5, id: \.self) { position in
+                    VStack(spacing: 6) {
+                        ForEach(0..<(fullGantry ? 4 : 2), id: \.self) { row in
+                            let lit = position < lights && (!fullGantry || row >= 2)
+                            Circle()
+                                .fill(RadialGradient(colors: lit ? [.racing(0xffd1b5), .racing(0xff371e), .racing(0xae0804), .racing(0x550805)] : [.racing(0x34383c), .racing(0x16181a), .racing(0x08090a)], center: UnitPoint(x: 0.29, y: 0.26), startRadius: 0, endRadius: 40))
+                                .overlay(Circle().strokeBorder(.black.opacity(0.8), lineWidth: 2))
+                                .overlay(alignment: .topLeading) {
+                                    Circle().fill(.white.opacity(lit ? 0.3 : 0.09)).frame(width: 9,height: 7).blur(radius: 2).padding(8)
+                                }
+                                .shadow(color: lit ? .red.opacity(0.85) : .clear, radius: 13)
+                                .aspectRatio(1, contentMode: .fit)
+                        }
+                    }.padding(6).background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.065)))
+                }
+            }
+            .padding(12)
+            .background(LinearGradient(colors: [.racing(0x313234), .racing(0x101012)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.17)))
+            .overlay(alignment: .bottom) {
+                Capsule().fill(.racing(0xff3b24)).frame(height: 2).padding(.horizontal, 15).shadow(color: .red.opacity(0.7), radius: 8)
+            }
+        }.accessibilityHidden(true)
+    }
+    private var support: some View {
+        Rectangle().fill(LinearGradient(colors: [.racing(0x111214), .racing(0x424345), .racing(0x161719)], startPoint: .leading, endPoint: .trailing)).frame(width: 13)
     }
 }
 
