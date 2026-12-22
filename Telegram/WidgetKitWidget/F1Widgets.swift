@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import WidgetKit
 import GGFormula1Core
+import GGFormula1Artwork
 import ActivityKit
 
 @available(iOS 15.0, *)
@@ -30,7 +31,7 @@ enum F1WidgetSection: String {
         switch self {
         case .next, .weekend: return "session"
         case .timing: return "live"
-        case .standings: return "season"
+        case .standings: return "standings"
         case .favorites: return "drivers"
         case .news: return "news"
         case .quiz: return "quiz"
@@ -72,12 +73,16 @@ struct F1WidgetProvider: TimelineProvider {
         let state = f1WidgetState()
         let now = Date()
         let refresh = now.addingTimeInterval(15 * 60)
-        let entry = F1WidgetEntry(date: now, state: state)
-        if let start = state?.date, start > now && start < refresh {
-            completion(Timeline(entries: [entry, F1WidgetEntry(date: start, state: state)], policy: .after(refresh)))
-        } else {
-            completion(Timeline(entries: [entry], policy: .after(refresh)))
+        var entries = [F1WidgetEntry(date: now, state: state)]
+        if let start = state?.date, start > now {
+            let days = Int(start.timeIntervalSince(now)) / 86_400
+            if days > 0 {
+                let boundary = start.addingTimeInterval(-Double(days) * 86_400 + 1)
+                if boundary > now && boundary < refresh { entries.append(F1WidgetEntry(date: boundary, state: state)) }
+            }
+            if start < refresh { entries.append(F1WidgetEntry(date: start, state: state)) }
         }
+        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(refresh)))
     }
 }
 
@@ -136,25 +141,8 @@ struct F1QuizWidget: Widget {
     var body: some WidgetConfiguration { F1InfoConfiguration(section: .quiz).body }
 }
 
-@available(iOS 15.0, *)
-private struct F1WidgetTrack: View {
-    let geometry: F1CircuitGeometry
-    var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width, size.height) * 0.91
-            let points = geometry.points.map { CGPoint(x: size.width / 2 + CGFloat($0.x - 0.5) * scale,
-                                                       y: size.height / 2 + CGFloat($0.y - 0.5) * scale) }
-            guard points.count > 2 else { return }
-            var path = Path()
-            path.addLines(points)
-            path.closeSubpath()
-            context.stroke(path, with: .color(.red.opacity(0.2)), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
-            context.stroke(path, with: .color(.orange), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-            if let first = points.first {
-                context.fill(Path(ellipseIn: CGRect(x: first.x - 3, y: first.y - 3, width: 6, height: 6)), with: .color(.white))
-            }
-        }.accessibilityHidden(true)
-    }
+private func f1WidgetColor(_ rgb: UInt32) -> Color {
+    Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
 }
 
 @available(iOS 15.0, *)
@@ -162,12 +150,18 @@ private struct F1WidgetView: View {
     let entry: F1WidgetEntry
     let section: F1WidgetSection
     @Environment(\.widgetFamily) private var family
-    private let background = LinearGradient(colors: [Color(red: 0.28, green: 0.09, blue: 0.08), Color(red: 0.045, green: 0.052, blue: 0.07)], startPoint: .topTrailing, endPoint: .bottomLeading)
+    private var accent: Color { entry.state?.circuitTintRGB.map(f1WidgetColor) ?? .orange }
+    private var background: some View {
+        ZStack {
+            Color(red: 0.045, green: 0.052, blue: 0.07)
+            RadialGradient(colors: [accent.opacity(0.38), .clear], center: .topTrailing, startRadius: 0, endRadius: 210)
+        }
+    }
     var body: some View {
         if #available(iOS 17.0, *) {
-            content.containerBackground(background, for: .widget)
+            content.containerBackground(for: .widget) { background }
         } else {
-            content.padding(10).background(background)
+            content.padding(10).background { background }
         }
     }
     @ViewBuilder private var content: some View {
@@ -184,8 +178,8 @@ private struct F1WidgetView: View {
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Image(systemName: "flag.checkered").foregroundColor(.orange)
-                    Text("FlashGram").font(.caption2.weight(.bold)).foregroundColor(.orange)
+                    Image(systemName: "flag.checkered").foregroundColor(accent)
+                    Text("Formula 1").font(.caption2.weight(.bold)).foregroundColor(accent)
                     Spacer()
                     if let state = entry.state, state.isStale(now: entry.date) {
                         Image(systemName: "clock").font(.caption2).accessibilityLabel(Text(state.staleLabel))
@@ -193,32 +187,56 @@ private struct F1WidgetView: View {
                 }
                 if let state = entry.state {
                     if section == .next || section == .weekend {
-                        HStack(alignment: .center, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 5) {
+                        if family == .systemSmall {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(state.title).font(.headline.bold()).lineLimit(2).minimumScaleFactor(0.7)
                                 Text(state.subtitle).font(.caption2).lineLimit(1).foregroundColor(.white.opacity(0.7))
-                                if let date = state.date, date > entry.date {
-                                    Text(date, style: .timer).font(.system(.title2, design: .monospaced).weight(.heavy)).foregroundColor(.orange).lineLimit(1).minimumScaleFactor(0.6)
-                                } else if let date = state.date {
-                                    Text(date, style: .date).font(.caption)
+                                HStack(alignment: .center, spacing: 3) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if let date = state.date, date > entry.date {
+                                            let days = Int(date.timeIntervalSince(entry.date)) / 86_400
+                                            if days > 0 {
+                                                Text("\(days) " + (state.daysLabel ?? "Days")).font(.system(size: 19, weight: .black, design: .monospaced)).foregroundColor(accent).lineLimit(1).minimumScaleFactor(0.6)
+                                            }
+                                            Text(date.addingTimeInterval(-Double(days) * 86_400), style: .timer).font(.system(size: 14, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.65)
+                                        } else if let date = state.date { Text(date, style: .date).font(.caption) }
+                                    }
+                                    Spacer(minLength: 0)
+                                    if let id = state.circuitGeometryID, let geometry = F1CircuitGeometry.geometry(id: id) {
+                                        F1CircuitArt(geometry: geometry, tint: accent).frame(width: 63, height: 60)
+                                    }
                                 }
                             }
-                            Spacer(minLength: 0)
-                            if family != .systemSmall, let id = state.circuitGeometryID, let geometry = F1CircuitGeometry.geometry(id: id) {
-                                F1WidgetTrack(geometry: geometry).frame(width: 104, height: 88)
+                        } else {
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(state.title).font(.headline.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                                    Text(state.subtitle).font(.caption2).lineLimit(1).foregroundColor(.white.opacity(0.7))
+                                    if let date = state.date, date > entry.date {
+                                        countdown(date: date, state: state)
+                                    } else if let date = state.date {
+                                        Text(date, style: .date).font(.caption)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                if let id = state.circuitGeometryID, let geometry = F1CircuitGeometry.geometry(id: id) {
+                                    F1CircuitArt(geometry: geometry, tint: accent).frame(width: family == .systemLarge ? 140 : 110, height: family == .systemLarge ? 116 : 88)
+                                }
                             }
                         }
-
                     }
                     if state.hidden && ![.next,.weekend,.quiz].contains(section) {
                         Text(state.hiddenLabel).font(.caption)
                     } else {
                         ForEach(Array(rows(state).prefix(family == .systemLarge ? 7 : family == .systemMedium ? (section == .weekend ? 1 : 4) : section == .standings ? 3 : 2).enumerated()), id: \.offset) { index, row in
                             HStack(spacing: 4) {
-                                if section == .standings { Text(String(index + 1)).font(.caption2.bold().monospacedDigit()).foregroundColor(.orange) }
+                                if section == .standings {
+                                    Capsule().fill(row.accentRGB.map(f1WidgetColor) ?? accent).frame(width: 3, height: 19)
+                                    Text(String(index + 1)).font(.caption2.bold().monospacedDigit()).foregroundColor(.white.opacity(0.65))
+                                }
                                 Text(row.title).font(.caption.weight(.semibold)).lineLimit(1)
                                 Spacer(minLength: 2)
-                                Text(row.detail).font(.caption2.monospacedDigit()).lineLimit(1)
+                                Text(row.detail).font(.caption.weight(.bold).monospacedDigit()).lineLimit(1).foregroundColor(row.accentRGB.map(f1WidgetColor) ?? .white)
                             }
                         }
                     }
@@ -231,6 +249,22 @@ private struct F1WidgetView: View {
             }.foregroundColor(.white).widgetURL(link).frame(maxWidth: .infinity,maxHeight: .infinity,alignment: .topLeading)
         }
     }
+    @ViewBuilder private func countdown(date: Date, state: F1WidgetState) -> some View {
+        let days = Int(max(0, date.timeIntervalSince(entry.date))) / 86_400
+        let remaining = date.addingTimeInterval(-Double(days) * 86_400)
+        HStack(alignment: .lastTextBaseline, spacing: 5) {
+            if days > 0 {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(String(days)).font(.system(size: 30, weight: .heavy, design: .monospaced))
+                    Text(state.daysLabel ?? "Days").font(.system(size: 9, weight: .medium))
+                }.foregroundColor(accent)
+            }
+            Text(remaining, style: .timer)
+                .font(.system(size: 23, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.55)
+        }.lineLimit(1).minimumScaleFactor(0.6)
+    }
+
     private var link: URL? {
         let id = [.next,.weekend,.timing].contains(section) ? entry.state?.sessionID : nil
         return F1DeepLink(route: section.route, sessionID: id).url

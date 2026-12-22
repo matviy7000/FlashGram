@@ -30,7 +30,7 @@ public enum GGSigningManagerModule {
             icon: .category(symbol: "diamond.fill", fill: 0x088b84), kind: .action { context in
                 Task { @MainActor in context.presentNative(self.makeController(dark: context.presentationData.theme.overallDarkAppearance)) }
             },
-            searchKeywords: { ["IPA", "SideStore", "Apple Developer", "signing"] }
+            searchKeywords: { ["IPA", "AltStore", "SideStore", "Apple Developer", "signing"] }
         ))
         GGMenuRegistry.register(license: GGMenuLicense(
             id: "signingManager.zipfoundation", name: "ZIPFoundation", license: "MIT",

@@ -1,5 +1,7 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
+exports_files(["CIRCUIT_DATA_LICENSE.md"], visibility = ["//visibility:public"])
+
 # Foundation-only domain and shared widget contract. Safe for host tests and extensions.
 swift_library(
     name = "GGFormula1Core",
@@ -10,12 +12,22 @@ swift_library(
 )
 
 swift_library(
+    name = "GGFormula1Artwork",
+    module_name = "GGFormula1Artwork",
+    srcs = glob(["Sources/Artwork/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    deps = [":GGFormula1Core"],
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
     name = "GGFormula1",
     module_name = "GGFormula1",
     srcs = glob(["Sources/Data/*.swift", "Sources/UI/*.swift", "Sources/System/*.swift"]),
     copts = ["-warnings-as-errors"],
     deps = [
         ":GGFormula1Core",
+        ":GGFormula1Artwork",
         "//FlashGram/GGCore:GGCore",
         "//FlashGram/GGHooks:GGHooks",
         "//submodules/AccountContext:AccountContext",

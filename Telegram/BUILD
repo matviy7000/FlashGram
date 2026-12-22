@@ -398,6 +398,11 @@ filegroup(
 )
 
 filegroup(
+    name = "Formula1ArtworkResources",
+    srcs = glob(["Telegram-iOS/F1Artwork/*.png"]),
+)
+
+filegroup(
     name = "FlashGramStormTextures",
     srcs = [
         "Telegram-iOS/FlashStormClouds.jpg",
@@ -1499,6 +1504,7 @@ swift_library(
     ],
     deps = [
         "//FlashGram/Features/Formula1:GGFormula1Core",
+        "//FlashGram/Features/Formula1:GGFormula1Artwork",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/WidgetItems:WidgetItems_iOS14",
         "//submodules/WidgetItemsUtils:WidgetItemsUtils",
@@ -2287,9 +2293,11 @@ ios_application(
     resources = [
         ":LaunchScreen",
         ":FlashGramEmblems",
+        ":Formula1ArtworkResources",
         ":FlashGramStormTextures",
         ":TelegramIconPreview",
         "//third-party/llama:llama-LICENSE.txt",
+        "//FlashGram/Features/Formula1:CIRCUIT_DATA_LICENSE.md",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [

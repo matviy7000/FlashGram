@@ -124,7 +124,8 @@ final class GGSigningViewModel: ObservableObject {
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
         return self.listedApplications.compactMap { application in
-            guard let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt ?? application.mainBundle?.profile?.expirationDate,
+            let legacyExpiry = self.revisions[application.id]?.events.map(\.expiresAt).min()
+            guard let expiry = self.installedExpiry(id: application.id) ?? legacyExpiry ?? application.mainBundle?.profile?.expirationDate,
                   expiry <= cutoff else { return nil }
             return (application.id, expiry)
         }
@@ -584,15 +585,23 @@ final class GGSigningViewModel: ObservableObject {
         (20...64).contains(value.count) && value.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") })
     }
 
+    func renewApplication(id: UUID, deviceUDID: String) {
+        let expiry = self.installedExpiry(id: id) ?? self.revisions[id]?.events.map(\.expiresAt).min()
+        let preserve = self.installationReceipts[id].map { $0.revisionID == nil } ?? false
+        self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: preserve)], deviceUDID: deviceUDID, batch: true)
+    }
+
     func renewExpiringSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
-        let requests = self.expiringApplications.map { LocalSigningRequest(id: $0.id, expiry: $0.expiry, preserveInstalledIdentity: false) }
+        let requests = self.expiringApplications.map { app in
+            LocalSigningRequest(id: app.id, expiry: app.expiry, preserveInstalledIdentity: self.installationReceipts[app.id].map { $0.revisionID == nil } ?? false)
+        }
         self.signLocally(requests, includeCurrent: self.currentApplicationNeedsRenewal, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
     }
 
     func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.listedApplications.map { application -> LocalSigningRequest in
             let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt
-            return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: false)
+            return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: self.installationReceipts[application.id].map { $0.revisionID == nil } ?? false)
         }
         if requests.isEmpty, self.currentApplication != nil {
             let trimmed = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -730,8 +739,7 @@ final class GGSigningViewModel: ObservableObject {
                 for (index, request) in resolvedRequests.enumerated() {
                     guard (try? cancellation.check()) != nil else { break }
                     do {
-                        if let receipt = installedReceipts[request.id], let expiry = receipt.expiresAt,
-                           let existing = self.revisions[request.id], existing.expiresAt > max(expiry, Date()) {
+                        if let expiry = request.expiry, let existing = self.revisions[request.id], existing.expiresAt > max(expiry, Date()) {
                             completed[request.id] = existing
                             continue
                         }
@@ -755,10 +763,11 @@ final class GGSigningViewModel: ObservableObject {
                 }
                 if batch && paired {
                     for request in resolvedRequests where request.id != importedCurrent?.id {
-                        guard let receipt = installedReceipts[request.id], let revision = completed[request.id], (try? cancellation.check()) != nil else { continue }
+                        guard let revision = completed[request.id], (try? cancellation.check()) != nil,
+                              let bundle = installedReceipts[request.id]?.bundleIdentifier ?? self.revisions[request.id]?.bundleIdentifier else { continue }
                         do {
                             let remainsInstalled = try await self.runOnWorker { _ in
-                                try GGSigningOnDeviceInstaller.isInstalled(bundleIdentifier: receipt.bundleIdentifier, cancellation: cancellation)
+                                try GGSigningOnDeviceInstaller.isInstalled(bundleIdentifier: bundle, cancellation: cancellation)
                             }
                             if remainsInstalled {
                                 let (newRevision, outcome) = await self.installWithRecovery(request, revision: revision, root: prep.root,

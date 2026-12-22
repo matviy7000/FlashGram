@@ -58,6 +58,13 @@ struct GGSigningManagerView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 7, leading: 0, bottom: 7, trailing: 0))
                 }
+                if let failure = renewal.lastFailure {
+                    Section {
+                        Label(failure, systemImage: "exclamationmark.circle").font(.subheadline).foregroundColor(.secondary)
+                        Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }
+                            .disabled(!renewal.enabled || renewal.isRenewing || model.isBusy)
+                    }
+                }
                 if let operation = model.operation {
                     Section {
                         VStack(alignment: .leading, spacing: 10) {
@@ -297,7 +304,7 @@ struct GGSigningManagerView: View {
                 && model.pairingDeviceID?.caseInsensitiveCompare(deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             model.refreshCurrentApplication(install: canInstall, deviceUDID: deviceUDID)
         case .application(let id):
-            model.signLocally(id: id, deviceUDID: deviceUDID)
+            model.renewApplication(id: id, deviceUDID: deviceUDID)
         }
     }
 

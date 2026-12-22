@@ -98,6 +98,35 @@ final class GGSigningCoreTests: XCTestCase {
         XCTAssertEqual(try reopened.load(), [pending.application])
     }
 
+    func testInstallationReceiptRemainsAtActuallyInstalledRevision() throws {
+        let store = try self.store()
+        let source = try self.file(try SigningFixture.ipa(), name: "unsigned.ipa")
+        let cancellation = GGSigningCancellation()
+        let pending = try store.analyze(source: source, cancellation: cancellation, progress: { _ in })
+        try store.commit(pending, cancellation: cancellation)
+        let id = pending.application.id
+        XCTAssertNil(try store.installationReceipt(id: id))
+        let now = Date()
+        let device = "00001234-000123456789ABCD"
+        let original = GGSigningInstallationReceipt(revisionID: UUID(), bundleIdentifier: "org.example.signed", deviceUDID: device,
+            installedAt: now, expiresAt: now.addingTimeInterval(3600))
+        try store.recordInstallation(id: id, receipt: original)
+
+        // Signing a replacement updates the library pointer, but the installed profile still expires at the old time.
+        let replacement = GGSigningLocalRevision(id: UUID(), bytes: 1, sha256: String(repeating: "0", count: 64),
+            signedAt: now, expiresAt: now.addingTimeInterval(7 * 86400), earlierEvents: nil, bundleIdentifier: original.bundleIdentifier)
+        let folder = store.root.appendingPathComponent("Applications").appendingPathComponent(id.uuidString)
+        try Data([0]).write(to: folder.appendingPathComponent(replacement.fileName))
+        try JSONEncoder().encode(replacement).write(to: folder.appendingPathComponent("signed.json"))
+        let reopened = GGSigningStorage(root: store.root)
+        XCTAssertEqual(try reopened.localRevision(id: id), replacement)
+        XCTAssertEqual(try reopened.installationReceipt(id: id), original)
+        let updated = GGSigningInstallationReceipt(revisionID: replacement.id, bundleIdentifier: original.bundleIdentifier,
+            deviceUDID: device, installedAt: now.addingTimeInterval(1), expiresAt: replacement.expiresAt)
+        try reopened.recordInstallation(id: id, receipt: updated)
+        XCTAssertEqual(try GGSigningStorage(root: store.root).installationReceipt(id: id), updated)
+    }
+
     func testRejectsCaseAndUnicodeAliasesAndFileParents() {
         for names in [["Payload/A", "payload/a"], ["a/café", "a/cafe\u{301}"], ["a", "a/b"]] {
             XCTAssertThrowsError(try GGSigningArchivePolicy.validatePaths(names.map { self.index($0) }))

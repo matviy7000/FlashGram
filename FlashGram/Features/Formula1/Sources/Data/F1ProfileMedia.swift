@@ -12,7 +12,7 @@ struct F1ProfileMedia: Sendable {
 extension F1Repository {
     /// The article identity comes from Jolpica. Only freely licensed Wikimedia
     /// thumbnails are used, with the original file page and photographer credit.
-    func profileMedia(article raw: String?) async -> F1ProfileMedia? {
+    func profileMedia(article raw: String?, thumbnailPixels: Int = 640) async -> F1ProfileMedia? {
         guard let raw, let original = URL(string: raw), original.host?.lowercased() == "en.wikipedia.org",
               original.path.hasPrefix("/wiki/"), original.user == nil, original.password == nil else { return nil }
         let title = String(original.path.dropFirst(6)).replacingOccurrences(of: "_", with: " ")
@@ -27,7 +27,7 @@ extension F1Repository {
         guard let url = endpoint(host: "en.wikipedia.org", query: [
             "action": "query", "format": "json", "formatversion": "2", "redirects": "1",
             "prop": "pageimages|extracts", "pilicense": "free", "piprop": "thumbnail|name",
-            "pithumbsize": "640", "exintro": "1", "explaintext": "1", "exsentences": "4", "titles": title
+            "pithumbsize": String(min(640, max(120, thumbnailPixels))), "exintro": "1", "explaintext": "1", "exsentences": "4", "titles": title
         ]), let payload = try? await http.get(url, ttl: 7 * 86_400, maxBytes: 128 * 1024),
               let json = try? JSONDecoder().decode(F1JSON.self, from: payload.data),
               let page = json["query"]["pages"].list.first else { return nil }

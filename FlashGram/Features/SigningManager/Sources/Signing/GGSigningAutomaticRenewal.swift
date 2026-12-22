@@ -21,6 +21,7 @@ final class GGSigningAutomaticRenewal: ObservableObject {
     private var nextForegroundAttempt = Date.distantPast
     private var foregroundObservation: NSObjectProtocol?
     private var unlockedObservation: NSObjectProtocol?
+    private var foregroundTimer: Timer?
 
     func register() {
         guard !self.registered else { return }
@@ -43,6 +44,11 @@ final class GGSigningAutomaticRenewal: ObservableObject {
         }
         self.unlockedObservation = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
+                if UIApplication.shared.applicationState == .active { Self.shared.renew() }
+            }
+        }
+        self.foregroundTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { _ in
+            Task { @MainActor in
                 if UIApplication.shared.applicationState == .active { Self.shared.renew() }
             }
         }

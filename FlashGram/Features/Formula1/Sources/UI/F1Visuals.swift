@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import GGCore
 import GGFormula1Core
+import GGFormula1Artwork
 
 extension Color {
     static func racing(_ rgb: UInt32) -> Color {
@@ -11,27 +12,11 @@ extension Color {
 
 extension F1Colors {
     func team(_ id: String?) -> Color {
-        switch id?.lowercased() {
-        case "ferrari": return .racing(0xef4147)
-        case "red_bull": return .racing(0x4877df)
-        case "mercedes": return .racing(0x4ddac4)
-        case "mclaren": return .racing(0xff8c35)
-        case "aston_martin", "aston_martin_f1_team": return .racing(0x28b685)
-        case "williams": return .racing(0x46a4f5)
-        case "alpine": return .racing(0xf28bb8)
-        case "rb", "racing_bulls", "alphatauri", "toro_rosso": return .racing(0x6e9af9)
-        case "haas": return .racing(0xc6c8cd)
-        case "sauber", "kick_sauber": return .racing(0x63db68)
-        case "audi": return .racing(0xe73d49)
-        case "cadillac": return .racing(0xc5b49b)
-        default: return accent
-        }
+        F1RacingPalette.teamRGB(id).map(Color.racing) ?? accent
     }
 
     func circuit(_ circuit: F1Circuit) -> Color {
-        let values: [UInt32] = [0xf04e40, 0x4480ed, 0x3bb7a8, 0xeab657, 0xd853a0, 0x8768e3]
-        let index = circuit.id.utf8.reduce(0) { ($0 + Int($1)) % values.count }
-        return .racing(values[index])
+        .racing(F1RacingPalette.circuitRGB(circuit.id))
     }
 }
 
@@ -77,88 +62,69 @@ struct F1Metric: View {
     }
 }
 
-struct F1CircuitArt: View {
-    let geometry: F1CircuitGeometry?
-    let tint: Color
-    var dimensional = true
-    var body: some View {
-        if let geometry {
-            Canvas { context, size in
-                let points = geometry.points
-                guard points.count >= 3 else { return }
-                let scale = min(size.width, size.height) * (dimensional ? 0.82 : 0.86)
-                let width = max(2, scale * (dimensional ? 0.038 : 0.028))
-                let projected = points.map { point -> CGPoint in
-                    let x = CGFloat(point.x - 0.5) * scale
-                    let y = CGFloat(point.y - 0.5) * scale
-                    if dimensional {
-                        return CGPoint(x: size.width * 0.5 + x * 0.88 - y * 0.45,
-                                       y: size.height * 0.45 + (x * 0.42 + y * 0.88) * 0.64)
-                    }
-                    return CGPoint(x: size.width * 0.5 + x, y: size.height * 0.5 + y)
-                }
-                func path(offset: CGFloat = 0) -> Path {
-                    var path = Path()
-                    path.addLines(projected.map { CGPoint(x: $0.x, y: $0.y + offset) })
-                    path.closeSubpath()
-                    return path
-                }
-                if dimensional {
-                    let depth = max(2, Int(scale * 0.11))
-                    for layer in stride(from: depth, through: 1, by: -1) {
-                        context.stroke(path(offset: CGFloat(layer)), with: .color(tint.opacity(0.42)), style: StrokeStyle(lineWidth: width * 1.52, lineCap: .round, lineJoin: .round))
-                    }
-                    context.stroke(path(), with: .color(.black.opacity(0.66)), style: StrokeStyle(lineWidth: width * 1.8, lineCap: .round, lineJoin: .round))
-                    context.stroke(path(), with: .color(tint), style: StrokeStyle(lineWidth: width * 1.35, lineCap: .round, lineJoin: .round))
-                    context.stroke(path(offset: -width * 0.12), with: .color(.white.opacity(0.40)), style: StrokeStyle(lineWidth: max(1, width * 0.27), lineCap: .round, lineJoin: .round))
-                } else {
-                    context.stroke(path(), with: .color(tint), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-                }
-                if let first = projected.first {
-                    context.fill(Path(ellipseIn: CGRect(x: first.x - width * 0.65, y: first.y - width * 0.65, width: width * 1.3, height: width * 1.3)), with: .color(.white))
-                }
-            }.accessibilityHidden(true)
-        } else {
-            Image(systemName: "flag.checkered").font(.system(size: 46, weight: .light))
-                .foregroundColor(tint.opacity(0.65)).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
-        }
-    }
-}
-
-struct F1ProfilePhoto: View {
+struct F1DriverAvatar: View {
     let article: String?
     let fallback: String
     let tint: Color
-    var fillsFrame = false
-    var showCredit = false
-    @State private var media: F1ProfileMedia?
     @State private var photo: UIImage?
+
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .bottomTrailing) {
-                if let photo {
-                    Image(uiImage: photo).resizable().aspectRatio(contentMode: fillsFrame ? .fill : .fit)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                        .mask(LinearGradient(colors: [.black, .black, .black.opacity(0.87), .clear], startPoint: .top, endPoint: .bottom))
-                } else {
-                    Text(fallback).font(.system(size: min(geometry.size.width * 0.46, 108), weight: .black, design: .monospaced))
-                        .foregroundColor(tint.opacity(0.7)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
-                }
-                if showCredit, let source = media?.photoSource, photo != nil {
-                    Link(destination: source) {
-                        Image(systemName: "info.circle").font(.caption2.weight(.semibold)).padding(9)
-                            .background(.black.opacity(0.66), in: Circle())
-                    }.accessibilityLabel(Text(media?.credit ?? "Wikimedia Commons"))
-                }
+            if let photo {
+                Image(uiImage: photo).resizable().scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+            } else {
+                Text(fallback).font(.system(size: min(geometry.size.width * 0.36, 20), weight: .black, design: .monospaced))
+                    .foregroundColor(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(tint.opacity(0.15))
             }
-        }.task(id: article) {
-            media = nil; photo = nil
-            guard let article, let value = await F1Repository.shared.profileMedia(article: article), !Task.isCancelled else { return }
-            media = value
-            if let bytes = value.image { photo = UIImage(data: bytes) }
+        }.clipShape(Circle()).task(id: article) {
+            photo = nil
+            guard let article, let value = await F1Repository.shared.profileMedia(article: article, thumbnailPixels: 120),
+                  let bytes = value.image, !Task.isCancelled else { return }
+            photo = UIImage(data: bytes)
+        }.accessibilityHidden(true)
+    }
+}
+
+/// Original racing illustrations: body colors follow the selected constructor.
+/// Actual driver photographs remain available on the corresponding driver profiles.
+struct F1RenderedArtwork: View {
+    let isDriver: Bool
+    let teamID: String?
+    let tint: Color
+
+    private var dedicatedModel: String? {
+        guard isDriver else { return nil }
+        switch teamID?.lowercased() {
+        case "ferrari": return "Formula1DriverScarlet"
+        case "red_bull": return "Formula1DriverNavy"
+        case "mercedes": return "Formula1DriverTeal"
+        case "mclaren": return "Formula1DriverPapaya"
+        default: return nil
         }
+    }
+
+    private func modelImage(_ name: String) -> UIImage? {
+        UIImage(named: name) ?? UIImage(named: "F1Artwork/" + name)
+    }
+
+    var body: some View {
+        Group {
+            if let dedicatedModel, let image = modelImage(dedicatedModel) {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if let image = modelImage(isDriver ? "Formula1DriverModel" : "Formula1CarModel") {
+                ZStack {
+                    Image(uiImage: image).resizable().scaledToFit().colorMultiply(tint)
+                    // Keep specular highlights neutral while recoloring the body panels.
+                    Image(uiImage: image).resizable().scaledToFit().opacity(0.19)
+                }
+            } else {
+                Image(systemName: isDriver ? "person.fill" : "car.side.fill")
+                    .resizable().scaledToFit().foregroundColor(tint.opacity(0.5)).padding(30)
+            }
+        }.mask(LinearGradient(colors: [.black, .black, .black.opacity(0.9), .clear], startPoint: .top, endPoint: .bottom))
+            .accessibilityHidden(true)
     }
 }
 
@@ -224,10 +190,13 @@ struct F1PointsBars: View {
             let spacing = min(5, geometry.size.width / CGFloat(max(1, values.count * 3)))
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(values.indices, id: \.self) { index in
-                    Capsule().fill(tint.opacity(values[index] > 0 ? 1 : 0.25))
-                        .frame(height: max(3, geometry.size.height * CGFloat(max(0, values[index]) / maximum)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .accessibilityLabel(Text("\(index + 1): \(f1Points(values[index]))"))
+                    VStack(spacing: 5) {
+                        Capsule().fill(tint.opacity(values[index] > 0 ? 1 : 0.25))
+                            .frame(height: max(3, (geometry.size.height - 17) * CGFloat(max(0, values[index]) / maximum)))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        Text(index == 0 || index == values.count - 1 || (index + 1).isMultiple(of: 4) ? String(index + 1) : " ")
+                            .font(.system(size: 8, weight: .medium, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6).foregroundColor(.white.opacity(0.55))
+                    }.accessibilityLabel(Text("\(index + 1): \(f1Points(values[index]))"))
                 }
             }
         }.frame(height: 94)
@@ -245,7 +214,7 @@ struct F1BrandMark: View {
 
     static func tabImage() -> UIImage? {
         guard let source = UIImage(named: "Formula1Mark") else { return nil }
-        let size = CGSize(width: 34, height: 26)
+        let size = CGSize(width: 42, height: 26)
         let height = size.width * source.size.height / source.size.width
         return UIGraphicsImageRenderer(size: size).image { _ in
             source.draw(in: CGRect(x: 0, y: (size.height - height) / 2, width: size.width, height: height))
@@ -257,6 +226,7 @@ struct F1SpotlightCarousel: View {
     @ObservedObject var model: F1CenterModel
     let season: F1Season
     @State private var selected = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var entries: [F1Standing] {
         let favorites = season.driverStandings.filter { model.preferences.favoritesDrivers.contains($0.id) }
@@ -284,6 +254,12 @@ struct F1SpotlightCarousel: View {
                 }
             }
         }.onChange(of: entries.map(\.id)) { _ in selected = 0 }
+        .task(id: "\(selected)-\(model.tab == .home && model.route == nil && !reduceMotion)") {
+            guard model.tab == .home, model.route == nil, !reduceMotion, entries.count > 1 else { return }
+            do { try await Task.sleep(nanoseconds: 7_000_000_000) } catch { return }
+            guard !Task.isCancelled, model.tab == .home, model.route == nil, entries.count > 1 else { return }
+            withAnimation(.easeInOut(duration: 0.42)) { selected = (selected + 1) % entries.count }
+        }
     }
 }
 
@@ -291,18 +267,23 @@ struct F1StandingHero: View {
     let entry: F1Standing
     let colors: F1Colors
     let year: Int
+    var openLabel: String? = nil
     let open: () -> Void
     var body: some View {
         let tint = colors.team(entry.team?.id ?? entry.teams.last?.id)
         ZStack(alignment: .bottomLeading) {
             F1HeroBackground(tint: tint)
             GeometryReader { size in
-                F1ProfilePhoto(article: entry.driver?.infoURL ?? entry.team?.infoURL,
-                               fallback: entry.driver?.initials ?? String(entry.name.prefix(3)).uppercased(), tint: tint,
-                               fillsFrame: true, showCredit: true)
-                    .frame(width: size.size.width * 0.56, height: size.size.height * 0.83)
-                    .position(x: size.size.width * 0.75, y: size.size.height * 0.45)
+                Text(entry.driver?.number ?? String(entry.name.prefix(3)).uppercased())
+                    .font(.system(size: min(138, size.size.width * 0.40), weight: .black, design: .monospaced))
+                    .foregroundColor(tint.opacity(0.22)).lineLimit(1)
+                    .position(x: size.size.width * 0.58, y: size.size.height * 0.38)
+                F1RenderedArtwork(isDriver: entry.driver != nil, teamID: entry.team?.id ?? entry.teams.last?.id, tint: tint)
+                    .frame(width: size.size.width * 0.65, height: size.size.height * 0.98)
+                    .position(x: size.size.width * 0.73, y: size.size.height * 0.49)
             }
+            LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing)
+                .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 9) {
                 Text(String(year) + " · " + (entry.driver == nil ? GGStrings.Formula1.teams : GGStrings.Formula1.drivers))
                     .font(.caption.weight(.bold)).foregroundColor(tint)
@@ -320,7 +301,7 @@ struct F1StandingHero: View {
                     Spacer()
                     Button(action: open) {
                         Image(systemName: "arrow.up.right").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).f1Glass()
-                    }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Formula1.profile))
+                    }.buttonStyle(.plain).accessibilityLabel(Text(openLabel ?? GGStrings.Formula1.profile))
                 }
             }.padding(18)
         }.foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 27))

@@ -111,6 +111,29 @@ final class F1CoreTests: XCTestCase {
         XCTAssertNil(F1DeepLink(url:URL(string:"flashgram://formula1/session?session=../../")!))
     }
 
+    func testWidgetArtworkKeepsLegacySnapshotsAndRealCircuitGeometry() throws {
+        let legacy = F1WidgetState(title: "Next", subtitle: "Race", date: nil, sessionID: nil,
+                                   staleLabel: "Cached", hiddenLabel: "Hidden", hidden: false)
+        let decodedLegacy = try JSONDecoder().decode(F1WidgetState.self, from: JSONEncoder().encode(legacy))
+        XCTAssertNil(decodedLegacy.circuitGeometryID)
+        XCTAssertNil(decodedLegacy.circuitTintRGB)
+        let circuit = try XCTUnwrap(F1Circuit(json("""
+        {"circuitId":"bahrain","circuitName":"Bahrain International Circuit","Location":{"country":"Bahrain","locality":"Sakhir","lat":"26.0325","long":"50.5106"}}
+        """)))
+        let geometry = try XCTUnwrap(F1CircuitGeometry.match(circuit))
+        XCTAssertEqual(geometry.id, "bh-2002")
+        XCTAssertGreaterThan(geometry.points.count, 10)
+        XCTAssertTrue(geometry.points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+        let tinted = F1WidgetRow(title: "Driver", detail: "10", accentRGB: F1RacingPalette.teamRGB("ferrari"))
+        let widget = F1WidgetState(title: "Next", subtitle: "Race", date: nil, sessionID: nil,
+                                   standings: [tinted], staleLabel: "Cached", hiddenLabel: "Hidden", hidden: false,
+                                   circuitGeometryID: geometry.id, circuitTintRGB: F1RacingPalette.circuitRGB(circuit.id), daysLabel: "Days")
+        let decoded = try JSONDecoder().decode(F1WidgetState.self, from: JSONEncoder().encode(widget))
+        XCTAssertEqual(decoded.circuitGeometryID, geometry.id)
+        XCTAssertEqual(decoded.standings.first?.accentRGB, F1RacingPalette.teamRGB("ferrari"))
+        XCTAssertEqual(decoded.daysLabel, "Days")
+    }
+
     func testDailyQuizAndReactionIdempotency() throws {
         let day="2025-01-01"
         let questions=F1Quiz.daily(day)
@@ -136,6 +159,7 @@ final class F1CoreTests: XCTestCase {
         ("testLapDoesNotLeakBeforeCompletionAndStintEndIsRemoved",testLapDoesNotLeakBeforeCompletionAndStintEndIsRemoved),
         ("testGapAndScoringRules",testGapAndScoringRules),
         ("testSpoilerAndWidgetRedaction",testSpoilerAndWidgetRedaction),
+        ("testWidgetArtworkKeepsLegacySnapshotsAndRealCircuitGeometry",testWidgetArtworkKeepsLegacySnapshotsAndRealCircuitGeometry),
         ("testDailyQuizAndReactionIdempotency",testDailyQuizAndReactionIdempotency)
     ]
 }

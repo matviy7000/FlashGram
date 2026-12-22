@@ -4,7 +4,10 @@ public struct F1WidgetRow: Codable, Identifiable, Sendable {
     public var id: String { title + detail }
     public let title: String
     public let detail: String
-    public init(title: String, detail: String) { self.title = title; self.detail = detail }
+    public let accentRGB: UInt32?
+    public init(title: String, detail: String, accentRGB: UInt32? = nil) {
+        self.title = title; self.detail = detail; self.accentRGB = accentRGB
+    }
 }
 
 public struct F1WidgetState: Codable, Sendable {
@@ -28,13 +31,15 @@ public struct F1WidgetState: Codable, Sendable {
     public let hiddenLabel: String
     public let hidden: Bool
     public let circuitGeometryID: String?
+    public let circuitTintRGB: UInt32?
+    public let daysLabel: String?
 
-    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil) {
+    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil, circuitTintRGB: UInt32? = nil, daysLabel: String? = nil) {
         self.writtenAt = writtenAt; self.title = title; self.subtitle = subtitle; self.date = date; self.sessionID = sessionID
         self.schedule = schedule; self.standings = hidden ? [] : standings; self.teams = hidden ? [] : teams
         self.favorites = hidden ? [] : favorites; self.timing = hidden ? [] : timing; self.result = hidden ? [] : result
         self.news = hidden ? [] : news; self.quiz = quiz
-        self.staleLabel = staleLabel; self.hiddenLabel = hiddenLabel; self.hidden = hidden; self.circuitGeometryID = circuitGeometryID
+        self.staleLabel = staleLabel; self.hiddenLabel = hiddenLabel; self.hidden = hidden; self.circuitGeometryID = circuitGeometryID; self.circuitTintRGB = circuitTintRGB; self.daysLabel = daysLabel
     }
 
     public func write(container: URL) throws {
@@ -70,7 +75,7 @@ public struct F1DeepLink: Equatable, Sendable {
               url.host?.lowercased() == "formula1",
               url.user == nil, url.password == nil, url.port == nil else { return nil }
         let route = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let allowed = ["", "home", "season", "live", "session", "drivers", "teams", "circuits", "quiz", "news", "preferences"]
+        let allowed = ["", "home", "season", "live", "session", "standings", "drivers", "teams", "circuits", "quiz", "news", "preferences"]
         guard allowed.contains(route) else { return nil }
         let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "session" })?.value
         if let id {

@@ -249,7 +249,8 @@ final class GGSigningStorage: GGSigningLibraryStore {
     func recordInstallation(id: UUID, receipt: GGSigningInstallationReceipt) throws {
         let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
         try Self.regularDirectory(folder)
-        guard !receipt.bundleIdentifier.isEmpty else { throw GGSigningError.invalidApplication }
+        guard !receipt.bundleIdentifier.isEmpty, receipt.bundleIdentifier.utf8.count <= 255,
+              (20...64).contains(receipt.deviceUDID.count), receipt.deviceUDID.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "-") }) else { throw GGSigningError.invalidApplication }
         try JSONEncoder().encode(receipt).write(to: folder.appendingPathComponent("installed.json"), options: [.atomic])
     }
 

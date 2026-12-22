@@ -30,7 +30,7 @@ enum F1Tab: String, CaseIterable {
         case .home: return GGStrings.Formula1.home
         case .live: return GGStrings.Formula1.live
         case .season: return GGStrings.Formula1.season
-        case .catalog: return GGStrings.Formula1.catalog
+        case .catalog: return GGStrings.Formula1.standings
         case .me: return GGStrings.Formula1.me
         }
     }
@@ -59,7 +59,7 @@ struct F1Colors {
     let primary: Color
     let secondary: Color
 
-    init(dark: Bool, palette: GGFlashPalette?) {
+    init(dark: Bool) {
         self.dark = dark
         func color(_ hex: UInt32) -> Color {
             Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
@@ -258,6 +258,7 @@ final class F1CenterModel: ObservableObject {
             switch link.route {
             case "live": choose(.live)
             case "season": choose(.season)
+            case "standings": path = [.standings]
             case "drivers": path = [.drivers]
             case "teams": path = [.teams]
             case "circuits": path = [.circuits]
@@ -336,13 +337,13 @@ final class F1CenterModel: ObservableObject {
         lastWidgetWrite = Date()
         let next = next()
         let permits = season.map { preferences.permitsSeason($0, now: Date()) } ?? false
-        let standings = (season?.driverStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points)) }
-        let teams = (season?.teamStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points)) }
-        let favorites = (season?.driverStandings ?? []).filter { preferences.favoritesDrivers.contains($0.id) }.prefix(3).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points)) }
+        let standings = (season?.driverStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
+        let teams = (season?.teamStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
+        let favorites = (season?.driverStandings ?? []).filter { preferences.favoritesDrivers.contains($0.id) }.prefix(3).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id)) }
         let latestRace = (season?.events ?? []).last { event in
             event.race.map { results[$0.id]?.isEmpty == false } ?? false
         }?.race
-        let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—") } ?? []
+        let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—", accentRGB: F1RacingPalette.teamRGB($0.team?.id)) } ?? []
         let quizDay = F1Quiz.dayKey(Date())
         let snapshot = F1WidgetState(
             title: next?.event.name ?? GGStrings.Formula1.title,
@@ -355,7 +356,8 @@ final class F1CenterModel: ObservableObject {
             news: news.prefix(3).map { F1WidgetRow(title: $0.title, detail: $0.source) },
             quiz: [F1WidgetRow(title: GGStrings.Formula1.quiz, detail: "\(fan.quizScore(day: quizDay))/5")],
             staleLabel: GGStrings.Formula1.cached, hiddenLabel: GGStrings.Formula1.hidden, hidden: !permits,
-            circuitGeometryID: next.flatMap { F1CircuitGeometry.match($0.event.circuit)?.id }
+            circuitGeometryID: next.flatMap { F1CircuitGeometry.match($0.event.circuit)?.id },
+            circuitTintRGB: next.map { F1RacingPalette.circuitRGB($0.event.circuit.id) }, daysLabel: GGStrings.Formula1.days
         )
         let container = Bundle.main.bundleIdentifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + $0) } ?? URL(fileURLWithPath: path)
         try? snapshot.write(container: container)

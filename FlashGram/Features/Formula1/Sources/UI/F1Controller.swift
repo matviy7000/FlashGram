@@ -86,7 +86,7 @@ final class F1Controller: ViewController {
     }
 
     @MainActor init(context: AccountContext, link: F1DeepLink?) {
-        let colors = F1Colors(dark: true, palette: GGFlashState.shared.variant.palette)
+        let colors = F1Colors(dark: true)
         self.model = F1CenterModel(account: context.account.id.int64, colors: colors, link: link)
         super.init(navigationBarPresentationData: nil)
         self.statusBar.statusBarStyle = .White

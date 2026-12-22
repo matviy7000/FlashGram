@@ -26,10 +26,12 @@ struct F1ProfileView: View {
         ZStack(alignment: .bottomLeading) {
             F1HeroBackground(tint: tint)
             GeometryReader { size in
-                F1ProfilePhoto(article: driver?.infoURL ?? team?.infoURL, fallback: driver?.initials ?? String(name.prefix(3)).uppercased(), tint: tint, fillsFrame: true, showCredit: true)
-                    .frame(width: size.size.width * 0.56, height: size.size.height * 0.94)
-                    .position(x: size.size.width * 0.75, y: size.size.height * 0.49)
+                F1RenderedArtwork(isDriver: driver != nil, teamID: team?.id ?? (allowed ? entry?.teams.last?.id : nil), tint: tint)
+                    .frame(width: size.size.width * 0.69, height: size.size.height)
+                    .position(x: size.size.width * 0.72, y: size.size.height * 0.5)
             }
+            LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.17), .clear], startPoint: .leading, endPoint: .trailing)
+                .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 12) {
                 if let number = driver?.number { Text("#" + number).font(.system(size: 39, weight: .black, design: .monospaced)).foregroundColor(tint) }
                 Text(name).font(.system(size: 34, weight: .black)).lineLimit(3).minimumScaleFactor(0.66).frame(maxWidth: 200, alignment: .leading)
@@ -42,8 +44,20 @@ struct F1ProfileView: View {
                 }
             }.padding(18)
         }.frame(height: 320).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 26))
-        if let media, let credit = media.credit, let source = media.photoSource {
-            Link(credit, destination: source).font(.caption2).foregroundColor(colors.secondary)
+        if let media, let data = media.image, let image = UIImage(data: data) {
+            F1Card(colors: colors) {
+                HStack(spacing: 12) {
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: 62, height: 72).clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(name).font(.headline)
+                        if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).font(.caption).foregroundColor(colors.secondary) }
+                        if let credit = media.credit, let source = media.photoSource {
+                            Link(credit, destination: source).font(.caption2).foregroundColor(colors.secondary).lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                }
+            }
         }
         F1Card(colors: colors) {
             F1Action(title: GGStrings.Formula1.favorites, symbol: (driver != nil ? model.preferences.favoritesDrivers.contains(id) : model.preferences.favoritesTeams.contains(id)) ? "star.fill" : "star", colors: colors) {
@@ -55,11 +69,10 @@ struct F1ProfileView: View {
             F1Card(colors: colors) {
                 HStack {
                     F1Metric(title: GGStrings.Formula1.wins, value: entry?.wins.map(String.init) ?? "—", tint: tint)
-                    if !results.isEmpty { F1Metric(title: GGStrings.Formula1.podiums, value: String(results.filter { (1...3).contains($0.position ?? 0) }.count), tint: tint) }
+                    if !results.isEmpty { F1Metric(title: GGStrings.Formula1.starts, value: String(results.count), tint: tint) }
                 }
                 if !results.isEmpty {
                     HStack {
-                        metric(GGStrings.Formula1.starts, String(results.count))
                         metric(GGStrings.Formula1.podiums, String(results.filter { (1...3).contains($0.position ?? 0) }.count))
                         metric(GGStrings.Formula1.grid + " P1", String(results.filter { $0.grid == 1 }.count))
                     }
@@ -98,6 +111,11 @@ struct F1ProfileView: View {
             if loading { ProgressView().frame(maxWidth: .infinity) }
             if failed { Text(GGStrings.Formula1.partial).foregroundColor(colors.secondary) }
             if !races.isEmpty {
+                let points = races.map { $0["Results"].list.compactMap { $0["points"].double }.reduce(0, +) }
+                F1Card(colors: colors) {
+                    Text(GGStrings.Formula1.points).font(.headline)
+                    F1PointsBars(values: points, tint: tint)
+                }
                 F1Card(colors: colors) {
                     Text(GGStrings.Formula1.season).font(.headline)
                     ForEach(Array(races.enumerated()), id: \.offset) { _, race in
@@ -109,11 +127,6 @@ struct F1ProfileView: View {
                             F1Row(title: race["raceName"].text ?? "—", subtitle: rows.map { $0.driver.initials + " P" + ($0.positionText ?? "—") }.joined(separator: " · "), detail: f1Points(rows.compactMap(\.points).reduce(0, +)), colors: colors)
                         }.buttonStyle(.plain)
                     }
-                }
-                let points = races.map { $0["Results"].list.compactMap { $0["points"].double }.reduce(0, +) }
-                F1Card(colors: colors) {
-                    Text(GGStrings.Formula1.points).font(.headline)
-                    F1PointsBars(values: points, tint: tint)
                 }
             }
             if !years.isEmpty {
@@ -172,7 +185,20 @@ struct F1MeView: View {
         F1SectionTitle(GGStrings.Formula1.me)
         F1Card(colors: colors) {
             Button { model.push(.games) } label: {
-                F1Row(title: GGStrings.Formula1.games, symbol: "gamecontroller.fill", colors: colors)
+                let earned = model.fan.achievementProgress(now: Date()).filter { $0.0 >= $0.1 }.count
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(GGStrings.Formula1.games).font(.system(size: 23, weight: .black))
+                        Text("\(earned)/\(model.fan.achievementProgress(now: Date()).count) · " + GGStrings.Formula1.achievements).font(.caption.weight(.medium)).foregroundColor(colors.secondary)
+                    }
+                    Spacer(minLength: 3)
+                    HStack(spacing: -12) {
+                        F1Medal(symbol: "bolt.fill", tint: .racing(0xbfc6cf))
+                        F1Medal(symbol: "flag.checkered", tint: .racing(0xeaca72))
+                        F1Medal(symbol: "book.fill", tint: .racing(0xc38b60))
+                    }.frame(width: 118, height: 57)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundColor(colors.secondary)
+                }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             HStack {
                 VStack(alignment: .leading) {

@@ -304,6 +304,20 @@ struct F1HomeView: View {
                 if model.error { F1Action(title: GGStrings.Formula1.retry, symbol: "arrow.clockwise", colors: colors) { Task { await model.load(force: true) } } }
             }
         }
+        Button { model.choose(.live) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(GGStrings.Formula1.live).font(.system(size: 25, weight: .black))
+                    Text(GGStrings.Formula1.replay + " · " + GGStrings.Formula1.weekend).font(.caption.weight(.medium)).foregroundColor(colors.secondary)
+                    Image(systemName: "arrow.up.right").font(.system(size: 18, weight: .semibold)).foregroundColor(colors.accent)
+                }
+                Spacer(minLength: 0)
+                F1RenderedArtwork(isDriver: false, teamID: nil, tint: colors.accent)
+                    .frame(width: 120, height: 136).rotationEffect(.degrees(20))
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background { F1HeroBackground(tint: colors.accent).clipShape(RoundedRectangle(cornerRadius: 24)) }
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+        }.buttonStyle(.plain)
         if let season = model.season {
             if season.cached || season.partial { Label(season.cached ? GGStrings.Formula1.cached : GGStrings.Formula1.partial, systemImage: "clock").font(.caption).foregroundColor(colors.secondary) }
             Text(GGStrings.Formula1.updated + " · " + model.date(season.fetchedAt)).font(.caption2).foregroundColor(colors.secondary)
