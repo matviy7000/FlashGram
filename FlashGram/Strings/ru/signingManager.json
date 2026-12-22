@@ -69,7 +69,7 @@
   "signingManager.confirmBeforeProcessing": "Здесь показано только имя файла. «Добавить в библиотеку» разрешает при необходимости загрузить IPA, прочитать, скопировать и проанализировать его.",
   "signingManager.corruptLibraryError": "В библиотеке отсутствуют файлы или данные несогласованы. Существующие файлы не сброшены и не перезаписаны.",
   "signingManager.currentApplication": "FlashGram на этом iPhone",
-  "signingManager.currentApplicationCertificateError": "Этот сертификат используется установленным FlashGram. Его отзыв заблокирует запуск приложения. Импортируйте действующий сертификат с закрытым ключом из файла .p12 или переподпишите FlashGram другим действующим сертификатом разработчика.",
+  "signingManager.currentApplicationCertificateError": "Apple уже выпустила сертификат разработчика для этого Apple ID. FlashGram подписан им через другой установщик (например, Sideloadly), а AltStore не имеет закрытого ключа. Лимит трёх приложений отличается от лимита сертификатов. Импортируйте соответствующий сертификат с закрытым ключом (.p12) в разделе сертификатов и повторите попытку. Если ключ недоступен, обновляйте FlashGram через исходный установщик до появления общей идентичности подписи.",
   "signingManager.currentApplicationConfirm": "Обновить подпись и переустановить FlashGram на этом iPhone? Во время обновления iOS может закрыть приложение.",
   "signingManager.currentApplicationExport": "Подписать и сохранить FlashGram IPA",
   "signingManager.currentApplicationNotice": "AltStore использует установленную копию FlashGram. Для обновления поверх неё импортируйте более новые профили для той же команды подписания, Bundle ID и расширений.",

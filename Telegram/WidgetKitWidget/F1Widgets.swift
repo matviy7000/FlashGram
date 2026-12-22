@@ -8,10 +8,64 @@ import ActivityKit
 
 @available(iOS 15.0, *)
 private func f1WidgetState() -> F1WidgetState? {
-    guard let identifier = Bundle.main.bundleIdentifier,
-          let dot = identifier.lastIndex(of: "."),
-          let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + String(identifier[..<dot])) else { return nil }
+    guard let container = F1WidgetState.sharedContainer(isExtension: true) else { return nil }
     return F1WidgetState.read(container: container)
+}
+
+/// App Groups may be unavailable when iOS provisions a free-team sideload. Fetch
+/// public data independently, and cache the last successful response in the extension.
+@available(iOS 15.0, *)
+private actor F1WidgetPublicLoader {
+    static let shared = F1WidgetPublicLoader()
+    private var inFlight: Task<F1WidgetState?, Never>?
+    private let storage = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+
+    func load() async -> F1WidgetState? {
+        let cached = storage.flatMap { F1WidgetState.read(container: $0) }
+        if let cached, !cached.isStale(now: Date()) { return cached }
+        if let inFlight { return await inFlight.value ?? cached }
+        let task = Task { await Self.fetch() }
+        inFlight = task
+        let result = await task.value
+        inFlight = nil
+        if let result, let storage {
+            try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+            try? result.write(container: storage)
+        }
+        return result ?? cached
+    }
+
+    private static func fetch() async -> F1WidgetState? {
+        let now = Date()
+        let year = F1Date.currentYear(now)
+        async let current = records("\(year)/races", path: ["RaceTable", "Races"])
+        async let upcoming = records("\(year + 1)/races", path: ["RaceTable", "Races"])
+        async let driverRows = records("\(year)/driverstandings", path: ["StandingsTable", "StandingsLists", "DriverStandings"])
+        async let teamRows = records("\(year)/constructorstandings", path: ["StandingsTable", "StandingsLists", "ConstructorStandings"])
+        let currentEvents = await current.compactMap(F1Event.init)
+        let upcomingEvents = await upcoming.compactMap(F1Event.init)
+        let events = (currentEvents.isEmpty ? F1PublishedCalendar.events(year: year) : currentEvents)
+            + (upcomingEvents.isEmpty ? F1PublishedCalendar.events(year: year + 1) : upcomingEvents)
+        var drivers = await driverRows.compactMap(F1Standing.init)
+        var teams = await teamRows.compactMap(F1Standing.init)
+        if drivers.isEmpty && teams.isEmpty {
+            async let previousDrivers = records("\(year - 1)/driverstandings", path: ["StandingsTable", "StandingsLists", "DriverStandings"])
+            async let previousTeams = records("\(year - 1)/constructorstandings", path: ["StandingsTable", "StandingsLists", "ConstructorStandings"])
+            drivers = await previousDrivers.compactMap(F1Standing.init)
+            teams = await previousTeams.compactMap(F1Standing.init)
+        }
+        return F1WidgetPublicData.snapshot(events: events, drivers: drivers, teams: teams, now: now)
+    }
+
+    private static func records(_ endpoint: String, path: [String]) async -> [F1JSON] {
+        guard let url = URL(string: "https://api.jolpi.ca/ergast/f1/" + endpoint + ".json?limit=100") else { return [] }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("FlashGram/1.0 (Formula 1 widget)", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 512 * 1024,
+              let page = try? F1Page(data: data, path: path), page.offset == 0, page.records.count >= page.total else { return [] }
+        return page.records
+    }
 }
 
 enum F1WidgetSection: String {
@@ -65,32 +119,53 @@ struct F1WidgetEntry: TimelineEntry {
 }
 @available(iOS 15.0, *)
 struct F1WidgetProvider: TimelineProvider {
+    let section: F1WidgetSection
+
+    private func resolve() async -> F1WidgetState? {
+        let shared = f1WidgetState()
+        guard [.next, .weekend, .standings].contains(section) else { return shared }
+        if let shared {
+            if section == .standings && shared.hidden { return shared }
+            if !shared.isStale(now: Date()) && (section == .standings ? !shared.standings.isEmpty : shared.date != nil) { return shared }
+        }
+        guard let publicState = await F1WidgetPublicLoader.shared.load() else { return shared }
+        if section == .standings { return publicState.standings.isEmpty ? shared ?? publicState : publicState }
+        if let shared, let date = shared.date, date > Date(), publicState.date == nil { return shared }
+        return publicState
+    }
+
     func placeholder(in context: Context) -> F1WidgetEntry { F1WidgetEntry(date: Date(), state: nil) }
     func getSnapshot(in context: Context, completion: @escaping (F1WidgetEntry) -> Void) {
-        completion(F1WidgetEntry(date: Date(), state: f1WidgetState()))
+        Task {
+            let state = await resolve()
+            completion(F1WidgetEntry(date: Date(), state: state))
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<F1WidgetEntry>) -> Void) {
-        let state = f1WidgetState()
-        let now = Date()
-        let refresh = now.addingTimeInterval(15 * 60)
-        var entries = [F1WidgetEntry(date: now, state: state)]
-        if let start = state?.date, start > now {
-            let days = Int(start.timeIntervalSince(now)) / 86_400
-            if days > 0 {
-                let boundary = start.addingTimeInterval(-Double(days) * 86_400 + 1)
-                if boundary > now && boundary < refresh { entries.append(F1WidgetEntry(date: boundary, state: state)) }
+        Task {
+            let state = await resolve()
+            let now = Date()
+            let refresh = now.addingTimeInterval(state == nil ? 5 * 60 : 15 * 60)
+            var entries = [F1WidgetEntry(date: now, state: state)]
+            if let start = state?.date, start > now {
+                let days = Int(start.timeIntervalSince(now)) / 86_400
+                if days > 0 {
+                    let boundary = start.addingTimeInterval(-Double(days) * 86_400 + 1)
+                    if boundary > now && boundary < refresh { entries.append(F1WidgetEntry(date: boundary, state: state)) }
+                }
+                if start < refresh { entries.append(F1WidgetEntry(date: start, state: state)) }
             }
-            if start < refresh { entries.append(F1WidgetEntry(date: start, state: state)) }
+            completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(refresh)))
         }
-        completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(refresh)))
     }
+
 }
 
 @available(iOS 15.0, *)
 private struct F1InfoConfiguration {
     let section: F1WidgetSection
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "FlashGram.Formula1." + section.rawValue, provider: F1WidgetProvider()) { entry in
+        StaticConfiguration(kind: "FlashGram.Formula1." + section.rawValue, provider: F1WidgetProvider(section: section)) { entry in
             F1WidgetView(entry: entry, section: section)
         }
         .configurationDisplayName(section.title)
@@ -246,13 +321,17 @@ private struct F1WidgetView: View {
                             if section == .timing, let title = state.timingTitle ?? state.resultTitle {
                                 Text(title).font(.caption.bold()).lineLimit(1)
                             }
+                            if rows(state).isEmpty && section != .next && section != .weekend {
+                                Text("Open FlashGram").font(.headline)
+                                Text(section.title.replacingOccurrences(of: "Formula 1 · ", with: "")).font(.caption).foregroundColor(.white.opacity(0.7))
+                            }
                             listRows(rows(state), limit: family == .systemLarge ? 7 : family == .systemMedium ? (section == .weekend ? 1 : 4) : section == .standings ? 3 : 2, ranked: section == .standings)
                         }
                     }
                 } else {
-                    Text("Formula 1").font(.headline)
-                    Image(systemName: "flag.checkered").font(.largeTitle)
-                    Text("FlashGram").font(.caption)
+                    Text(section.title.replacingOccurrences(of: "Formula 1 · ", with: "")).font(.headline)
+                    Image(systemName: "arrow.clockwise").font(.title2).foregroundColor(accent)
+                    Text("Open FlashGram to update").font(.caption).foregroundColor(.white.opacity(0.7))
                 }
                 Spacer(minLength: 0)
             }.foregroundColor(.white).widgetURL(link).frame(maxWidth: .infinity,maxHeight: .infinity,alignment: .topLeading)

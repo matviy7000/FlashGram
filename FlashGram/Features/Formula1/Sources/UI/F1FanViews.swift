@@ -26,9 +26,10 @@ struct F1ProfileView: View {
         ZStack(alignment: .bottomLeading) {
             F1HeroBackground(tint: tint)
             GeometryReader { size in
-                F1RenderedArtwork(isDriver: driver != nil, teamID: team?.id ?? (allowed ? entry?.teams.last?.id : nil), tint: tint)
-                    .frame(width: size.size.width * 0.69, height: size.size.height)
-                    .position(x: size.size.width * 0.72, y: size.size.height * 0.5)
+                F1RacingPhoto(article: driver?.infoURL ?? F1PhotoCatalog.carArticle(teamID: team?.id, year: model.year),
+                              isDriver: driver != nil, teamID: team?.id ?? (allowed ? entry?.teams.last?.id : nil), tint: tint)
+                    .frame(width: size.size.width * (driver == nil ? 0.95 : 0.73), height: size.size.height * (driver == nil ? 0.74 : 1.0))
+                    .position(x: size.size.width * (driver == nil ? 0.57 : 0.66), y: size.size.height * (driver == nil ? 0.61 : 0.5))
             }
             LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.17), .clear], startPoint: .leading, endPoint: .trailing)
                 .allowsHitTesting(false)
@@ -43,7 +44,7 @@ struct F1ProfileView: View {
                     F1Metric(title: GGStrings.Formula1.points, value: f1Points(entry?.points), tint: tint, size: 46)
                 }
             }.padding(18)
-        }.frame(height: 320).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 26))
+        }.frame(height: 370).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 26))
         if let media, let data = media.image, let image = UIImage(data: data) {
             F1Card(colors: colors) {
                 HStack(spacing: 12) {
@@ -215,6 +216,16 @@ struct F1MeView: View {
         F1Card(colors: colors) {
             ForEach([(GGStrings.Formula1.quiz, "questionmark.circle", F1Route.quiz), (GGStrings.Formula1.reaction, "bolt.fill", .reaction), (GGStrings.Formula1.predictions, "trophy", .predictions), (GGStrings.Formula1.achievements, "medal", .achievements), (GGStrings.Formula1.recap, "chart.bar", .recap), (GGStrings.Formula1.widgets, "rectangle.split.2x2", .widgets), (GGStrings.Formula1.preferences, "gearshape", .preferences)], id: \.0) { title, icon, route in
                 Button { model.push(route) } label: { F1Row(title: title, symbol: icon, colors: colors) }.buttonStyle(.plain)
+            }
+        }
+        if let saved = model.fan.savedRaces, !saved.isEmpty {
+            F1Card(colors: colors) {
+                Text(GGStrings.Formula1.history).font(.headline)
+                ForEach(saved.values.sorted { $0.date > $1.date }) { race in
+                    Button { model.open(F1DeepLink(route: "session", sessionID: race.id)) } label: {
+                        F1Row(title: race.eventName, subtitle: model.date(race.date, time: false), symbol: "bookmark.fill", colors: colors)
+                    }.buttonStyle(.plain)
+                }
             }
         }
         F1Card(colors: colors) {

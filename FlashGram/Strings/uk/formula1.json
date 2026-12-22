@@ -189,5 +189,12 @@
   "formula1.games": "Вікторини та ігри",
   "formula1.about": "Про",
   "formula1.circuitLength": "Довжина траси",
-  "formula1.altitude": "Висота над рівнем моря"
+  "formula1.altitude": "Висота над рівнем моря",
+  "formula1.seasonComplete": "Сезон завершено",
+  "formula1.driverChampion": "Чемпіон світу серед гонщиків",
+  "formula1.teamChampion": "Кубок конструкторів",
+  "formula1.classification": "Класифікація",
+  "formula1.winner": "Переможець",
+  "formula1.saveRace": "Зберегти гонку в історію",
+  "formula1.savedRace": "Збережено в історії"
 }

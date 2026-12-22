@@ -140,6 +140,57 @@ final class F1CoreTests: XCTestCase {
         XCTAssertEqual(F1DeepLink(url: F1DeepLink(route: "standings").url!)?.route, "standings")
     }
 
+    func testPublicWidgetWorksWithCalendarAndStandingsWithoutSharedContainer() throws {
+        let event = try XCTUnwrap(F1Event(json("""
+        {"season":"2027","round":"1","raceName":"Bahrain Grand Prix","date":"2027-03-14","time":"15:00:00Z","Circuit":{"circuitId":"bahrain","circuitName":"Bahrain International Circuit","Location":{"country":"Bahrain","locality":"Sakhir","lat":"26.0325","long":"50.5106"}},"FirstPractice":{"date":"2027-03-12","time":"11:30:00Z"}}
+        """)))
+        let standing = try XCTUnwrap(F1Standing(json("""
+        {"position":"1","points":"442","wins":"10","Driver":{"driverId":"antonelli","givenName":"Kimi","familyName":"Antonelli","code":"ANT"},"Constructors":[{"constructorId":"mercedes","name":"Mercedes"}]}
+        """)))
+        let now = try XCTUnwrap(F1Date.parse("2026-12-22T00:00:00Z"))
+        let state = try XCTUnwrap(F1WidgetPublicData.snapshot(events: [event], drivers: [standing], teams: [], now: now))
+        XCTAssertEqual(state.title, event.name)
+        XCTAssertEqual(state.sessionID, event.sessions.first?.id)
+        XCTAssertEqual(state.circuitGeometryID, "bh-2002")
+        XCTAssertEqual(state.standings.first?.shortTitle, "ANT")
+        XCTAssertEqual(state.standings.first?.accentRGB, F1RacingPalette.teamRGB("mercedes"))
+        XCTAssertEqual(state.schedule.count, 2)
+        XCTAssertTrue(state.favorites.isEmpty)
+        let breakState = try XCTUnwrap(F1WidgetPublicData.snapshot(events: [], drivers: [standing], teams: [], now: now))
+        XCTAssertNil(breakState.date)
+        XCTAssertEqual(breakState.standings.first?.title, standing.name)
+    }
+
+    func testPublishedCalendarProvidesOfficial2027Schedule() throws {
+        let events = F1PublishedCalendar.events(year: 2027)
+        XCTAssertEqual(events.count, 24)
+        XCTAssertEqual(events.filter(\.isSprint).count, 10)
+        XCTAssertEqual(Set(events.map(\.id)).count, 24)
+        XCTAssertTrue(events.allSatisfy { $0.sessions.count == 5 })
+        let first = try XCTUnwrap(events.first)
+        XCTAssertEqual(first.circuit.id, "bahrain")
+        XCTAssertEqual(first.sessions.first?.start, F1Date.parse("2027-03-12T11:30:00Z"))
+        XCTAssertEqual(first.race?.timezone?.secondsFromGMT(), 10_800)
+        let vegas = try XCTUnwrap(events.first { $0.circuit.id == "vegas" })
+        XCTAssertEqual(vegas.race?.start, F1Date.parse("2027-11-21T04:00:00Z"))
+        XCTAssertTrue(F1PublishedCalendar.events(year: 2026).isEmpty)
+    }
+
+    func testSavedRaceSurvivesStorageAndLegacyStateStillDecodes() throws {
+        let event = try XCTUnwrap(F1Event(json("""
+        {"season":"2025","round":"1","raceName":"Bahrain Grand Prix","date":"2025-04-13","time":"15:00:00Z","Circuit":{"circuitId":"bahrain","circuitName":"Sakhir","Location":{"country":"Bahrain"}}}
+        """)))
+        let race = try XCTUnwrap(event.race)
+        let legacy = try JSONEncoder().encode(F1FanState())
+        var fan = try JSONDecoder().decode(F1FanState.self, from: legacy)
+        XCTAssertNil(fan.savedRaces)
+        fan.toggleSavedRace(event: event, session: race)
+        var restored = try JSONDecoder().decode(F1FanState.self, from: JSONEncoder().encode(fan))
+        XCTAssertEqual(restored.savedRaces?[race.id]?.eventName, event.name)
+        restored.toggleSavedRace(event: event, session: race)
+        XCTAssertTrue(restored.savedRaces?.isEmpty == true)
+    }
+
     func testDailyQuizAndReactionIdempotency() throws {
         let day="2025-01-01"
         let questions=F1Quiz.daily(day)

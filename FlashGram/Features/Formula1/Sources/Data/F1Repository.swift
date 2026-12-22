@@ -52,17 +52,31 @@ actor F1Repository {
     private func ttl(year: Int) -> TimeInterval { year < F1Date.currentYear() ? 86_400 : 900 }
 
     func cachedCalendar(year: Int) async -> F1Season? {
-        guard let payload = await http.cached(jolpicaURL("\(year)/races")),
-              let page = try? F1Page(data: payload.data, path: ["RaceTable", "Races"]),
-              page.offset == 0, page.records.count >= page.total else { return nil }
-        let events = f1Unique(page.records.compactMap(F1Event.init)).sorted { $0.round < $1.round }
-        return F1Season(year: year, events: events, circuits: f1Unique(events.map(\.circuit)), fetchedAt: payload.fetchedAt, cached: true, partial: true)
+        if let payload = await http.cached(jolpicaURL("\(year)/races")),
+           let page = try? F1Page(data: payload.data, path: ["RaceTable", "Races"]),
+           page.offset == 0, page.records.count >= page.total, !page.records.isEmpty {
+            let events = f1Unique(page.records.compactMap(F1Event.init)).sorted { $0.round < $1.round }
+            return F1Season(year: year, events: events, circuits: f1Unique(events.map(\.circuit)), fetchedAt: payload.fetchedAt, cached: true, partial: true)
+        }
+        let events = F1PublishedCalendar.events(year: year)
+        guard !events.isEmpty else { return nil }
+        return F1Season(year: year, events: events, circuits: f1Unique(events.map(\.circuit)), fetchedAt: F1PublishedCalendar.publishedAt, cached: true, partial: true, calendarSourceURL: F1PublishedCalendar.sourceURL)
     }
 
     func calendar(year: Int, force: Bool = false, gateway: String = "") async throws -> F1Season {
         guard (1950...2200).contains(year) else { throw F1ProviderError.missing }
-        let response = try await page("\(year)/races", keys: ["RaceTable", "Races"], ttl: ttl(year: year), force: force)
-        var events = f1Unique(response.rows.compactMap(F1Event.init)).sorted { $0.round < $1.round }
+        let published = F1PublishedCalendar.events(year: year)
+        let response: F1DataPage?
+        do {
+            response = try await page("\(year)/races", keys: ["RaceTable", "Races"], ttl: ttl(year: year), force: force)
+        } catch {
+            try Task.checkCancellation()
+            guard !published.isEmpty else { throw error }
+            response = nil
+        }
+        var events = f1Unique((response?.rows ?? []).compactMap(F1Event.init)).sorted { $0.round < $1.round }
+        let usesPublishedCalendar = events.isEmpty && !published.isEmpty
+        if usesPublishedCalendar { events = published }
         if year >= 2023 {
             let records = try? await openF1("sessions", query: ["year": String(year)], ttl: ttl(year: year), force: force)
             if let records { events = events.map { $0.enriched(with: records) } }
@@ -71,7 +85,10 @@ actor F1Repository {
                 events = events.map { $0.enriched(with: discovery) }
             }
         }
-        return F1Season(year: year, events: events, circuits: f1Unique(events.map(\.circuit)), fetchedAt: response.fetchedAt, cached: response.stale, partial: true)
+        return F1Season(year: year, events: events, circuits: f1Unique(events.map(\.circuit)),
+                        fetchedAt: usesPublishedCalendar ? F1PublishedCalendar.publishedAt : response?.fetchedAt ?? Date(),
+                        cached: usesPublishedCalendar || response?.stale == true, partial: true,
+                        calendarSourceURL: usesPublishedCalendar ? F1PublishedCalendar.sourceURL : nil)
     }
 
     func fillSeason(_ calendar: F1Season, force: Bool = false) async -> F1Season {

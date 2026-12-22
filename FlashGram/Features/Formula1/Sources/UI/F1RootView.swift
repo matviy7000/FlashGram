@@ -25,7 +25,7 @@ struct F1Action: View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 46)
+                .frame(maxWidth: .infinity, minHeight: 42)
                 .padding(.horizontal, 8)
                 .background(RoundedRectangle(cornerRadius: 16).fill(emphasized ? colors.accent : colors.subtle))
                 .foregroundColor(emphasized ? (colors.dark ? Color.black : Color.white) : colors.primary)
@@ -122,7 +122,7 @@ struct F1RootView: View {
                             case .catalog: F1DirectoryIndex(model: model, search: $currentSearch)
                             case .me: F1MeView(model: model)
                             }
-                        }.padding(16).padding(.bottom, 84).frame(maxWidth: 850)
+                        }.padding(16).padding(.bottom, 68).frame(maxWidth: 850)
                         .frame(maxWidth: .infinity)
                     }
                     .refreshable { await model.load(force: true) }
@@ -155,36 +155,46 @@ struct F1RootView: View {
         } message: { Text(model.notice ?? "") }
     }
 
-    private var navigationBar: some View {
-        HStack(spacing: 8) {
+    @ViewBuilder private var navigationBar: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 7) { navigationControls }
+                .padding(.horizontal, 12).padding(.bottom, 5)
+        } else {
+            navigationControls.padding(.horizontal, 12).padding(.bottom, 5)
+        }
+    }
+
+    private var navigationControls: some View {
+        HStack(spacing: 7) {
             Button(action: returnToFlashGram) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 27, weight: .black))
-                    .foregroundStyle(LinearGradient(colors: [.white, .yellow, .orange], startPoint: .top, endPoint: .bottomTrailing))
-                    .frame(width: 54, height: 64)
-                    .f1Glass()
+                F1FlashGramBolt()
+                    .fill(LinearGradient(colors: [.racing(0xffe7bd), .racing(0xff684a), .racing(0xc91d12)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay { F1FlashGramBolt().stroke(.white.opacity(0.36), lineWidth: 0.6) }
+                    .frame(width: 27, height: 29)
+                    .frame(width: 45, height: 50)
+                    .f1Glass(clear: true, interactive: true)
             }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Menu.title))
             HStack(spacing: 1) {
                 ForEach(F1Tab.allCases, id: \.self) { tab in
                     Button {
                         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.8)) { model.choose(tab) }
                     } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: tab.symbol).font(.system(size: 21, weight: .semibold))
-                            Text(tab.title).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
-                        }.frame(maxWidth: .infinity, minHeight: 54)
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.symbol).font(.system(size: 18, weight: .semibold))
+                            Text(tab.title).font(.system(size: 9, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                        }.frame(maxWidth: .infinity, minHeight: 44)
                             .foregroundColor(model.tab == tab ? colors.accent : colors.primary)
                             .background {
                                 if model.tab == tab {
-                                    Capsule().fill(Color.black.opacity(0.55))
+                                    Capsule().fill(colors.dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
                                         .matchedGeometryEffect(id: "selection", in: navigationSelection)
                                 }
                             }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(model.tab == tab ? .isSelected : [])
                 }
-            }.padding(5).f1Glass()
-        }.padding(.horizontal, 12).padding(.bottom, 7)
+            }.padding(3).f1Glass(clear: true, interactive: true)
+        }
     }
 
     private func routeTitle(_ route: F1Route) -> String {
@@ -248,7 +258,7 @@ struct F1RootView: View {
                     case .simulator: F1ChampionshipView(model: model)
                     case .widgets: F1WidgetsView(model: model)
                     }
-                }.padding(16).padding(.bottom, 84).frame(maxWidth: 850).frame(maxWidth: .infinity)
+                }.padding(16).padding(.bottom, 68).frame(maxWidth: 850).frame(maxWidth: .infinity)
             }
         }
     }
@@ -258,10 +268,38 @@ struct F1HomeView: View {
     @ObservedObject var model: F1CenterModel
     private var colors: F1Colors { model.colors }
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 10)]
+    private var completedSeason: Bool {
+        guard let season = model.season, !season.partial, !season.events.isEmpty, !season.driverStandings.isEmpty else { return false }
+        let races = season.events.compactMap(\.race).filter { !$0.cancelled }
+        return !races.isEmpty && races.allSatisfy { ($0.end ?? $0.start.addingTimeInterval(3 * 3600)) <= Date() }
+    }
     var body: some View {
-        F1SectionTitle(GGStrings.Formula1.home, detail: String(model.year) + " · " + GGStrings.Formula1.season)
+        F1SectionTitle(completedSeason ? GGStrings.Formula1.seasonComplete : GGStrings.Formula1.home, detail: String(model.year) + " · " + GGStrings.Formula1.season)
+        F1QuickGames(model: model)
         if let season = model.season, model.preferences.permitsSeason(season, now: Date()), !season.driverStandings.isEmpty {
-            F1SpotlightCarousel(model: model, season: season)
+            if completedSeason, let champion = season.driverStandings.first {
+                F1StandingHero(entry: champion, colors: colors, year: season.year, eyebrow: GGStrings.Formula1.driverChampion) {
+                    model.push(.driver(champion.id))
+                }.frame(height: 298)
+                if let constructor = season.teamStandings.first {
+                    Button { model.push(.team(constructor.id)) } label: {
+                        HStack(spacing: 12) {
+                            Capsule().fill(colors.team(constructor.id)).frame(width: 4, height: 47)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(GGStrings.Formula1.teamChampion).font(.caption.weight(.semibold)).foregroundColor(colors.accent)
+                                Text(constructor.name).font(.title3.bold())
+                            }
+                            Spacer(minLength: 4)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(f1Points(constructor.points)).font(.system(size: 25, weight: .heavy, design: .monospaced)).foregroundColor(colors.team(constructor.id))
+                                Text(GGStrings.Formula1.points).font(.caption2).foregroundColor(colors.secondary)
+                            }
+                        }.padding(14).background(colors.panel, in: RoundedRectangle(cornerRadius: 18))
+                    }.buttonStyle(.plain)
+                }
+            } else {
+                F1SpotlightCarousel(model: model, season: season)
+            }
         }
         if let active = model.currentEvents.flatMap({ event in event.sessions.map { (event, $0) } }).first(where: { entry in
             !entry.1.cancelled && entry.1.start <= Date() && (entry.1.end ?? .distantPast) > Date()
@@ -322,6 +360,9 @@ struct F1HomeView: View {
             if season.cached || season.partial { Label(season.cached ? GGStrings.Formula1.cached : GGStrings.Formula1.partial, systemImage: "clock").font(.caption).foregroundColor(colors.secondary) }
             Text(GGStrings.Formula1.updated + " · " + model.date(season.fetchedAt)).font(.caption2).foregroundColor(colors.secondary)
             if model.preferences.permitsSeason(season, now: Date()) {
+                if completedSeason && (!model.preferences.favoritesDrivers.isEmpty || !model.preferences.favoritesTeams.isEmpty) {
+                    F1SpotlightCarousel(model: model, season: season)
+                }
                 F1Card(colors: colors) {
                     Text(GGStrings.Formula1.standings).font(.headline)
                     ForEach(season.driverStandings.prefix(3)) { entry in
@@ -359,6 +400,9 @@ struct F1HomeView: View {
                     F1Row(title: event.name, subtitle: GGStrings.Formula1.debrief, symbol: "flag.checkered", colors: colors)
                 }.buttonStyle(.plain)
             }
+        }
+        if let source = model.nextYear?.calendarSourceURL ?? model.season?.calendarSourceURL, let link = URL(string: source) {
+            Link(GGStrings.Formula1.calendar + " · FIA / Formula 1", destination: link).font(.caption2)
         }
         Text(GGStrings.Formula1.sourceInfo).font(.caption2).foregroundColor(colors.secondary)
     }

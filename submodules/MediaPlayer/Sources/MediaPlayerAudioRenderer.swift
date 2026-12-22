@@ -487,6 +487,14 @@ final class AudioPlayerRendererContext {
             self.paused = true
             self.setRate(0.0)
             self.closeAudioUnit()
+            // Paused playback releases its session. A later headset Play acquires a fresh
+            // session instead of depending on a control the system may have invalidated.
+            self.sessionGeneration = UUID()
+            self.audioSessionControl = nil
+            if let holder = self.audioSessionHolder {
+                self.audioSessionHolder = nil
+                self.retireAudioSessionHolder(holder)
+            }
         }
     }
     

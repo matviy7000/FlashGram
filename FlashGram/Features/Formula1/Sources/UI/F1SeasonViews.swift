@@ -80,6 +80,9 @@ struct F1CalendarView: View {
     var body: some View {
         let colors = model.colors
         F1SectionTitle(GGStrings.Formula1.calendar)
+        if let source = model.season?.calendarSourceURL, let url = URL(string: source) {
+            Link("FIA / Formula 1 · " + GGStrings.Formula1.calendar, destination: url).font(.caption)
+        }
         TextField(GGStrings.Formula1.search, text: $search).padding(12).background(RoundedRectangle(cornerRadius: 12).fill(colors.panel))
         Picker(GGStrings.Formula1.calendar, selection: $filter) {
             Text(GGStrings.Formula1.all).tag(0); Text(GGStrings.Formula1.upcoming).tag(1); Text(GGStrings.Formula1.past).tag(2); Text(GGStrings.Formula1.sprint).tag(3)
@@ -171,6 +174,41 @@ struct F1EventView: View {
     }
 }
 
+private struct F1RaceDebriefHeader: View {
+    let event: F1Event
+    let rows: [F1Result]
+    let colors: F1Colors
+
+    var body: some View {
+        if let winner = rows.first(where: { $0.position == 1 }) {
+            let tint = colors.team(winner.team?.id)
+            ZStack(alignment: .bottomTrailing) {
+                F1HeroBackground(tint: tint)
+                F1RacingPhoto(article: winner.driver.infoURL, isDriver: true, teamID: winner.team?.id, tint: tint)
+                    .frame(width: 166, height: 235)
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text(GGStrings.Formula1.debrief).font(.caption.weight(.heavy)).foregroundColor(tint)
+                        Spacer()
+                        Label(GGStrings.Formula1.finished, systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.bold)).foregroundColor(.white)
+                    }
+                    Text(event.name).font(.system(size: 28, weight: .black)).lineLimit(2)
+                    Text(GGStrings.Formula1.winner).font(.caption.weight(.semibold)).foregroundColor(.white.opacity(0.7))
+                    Text(winner.driver.name).font(.system(size: 25, weight: .heavy)).lineLimit(2).frame(maxWidth: 195, alignment: .leading)
+                    Text(winner.team?.name ?? "").font(.subheadline.weight(.semibold)).foregroundColor(tint)
+                    HStack(spacing: 10) {
+                        if let laps = winner.laps { F1Metric(title: GGStrings.Formula1.laps, value: String(laps), tint: .white, size: 22) }
+                        if let fastest = rows.first(where: { $0.fastestRank == 1 }), let time = fastest.fastestLap {
+                            F1Metric(title: GGStrings.Formula1.fastest, value: time, tint: .white, size: 20)
+                        }
+                    }.frame(maxWidth: 195)
+                }.padding(16)
+            }.foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 22))
+        }
+    }
+}
+
 struct F1SessionView: View {
     @ObservedObject var model: F1CenterModel
     let event: F1Event
@@ -182,6 +220,9 @@ struct F1SessionView: View {
     private var allowed: Bool { model.preferences.permits(session: session, now: Date(), live: false) }
     var body: some View {
         let colors = model.colors
+        if allowed, (session.kind == .race || session.kind == .sprint), let rows = model.results[session.id], !rows.isEmpty {
+            F1RaceDebriefHeader(event: event, rows: rows, colors: colors)
+        }
         F1Card(colors: colors) {
             Text(event.name).font(.title2.bold())
             Text(session.title).font(.headline).foregroundColor(colors.accent)
@@ -247,7 +288,8 @@ struct F1SessionView: View {
                             if rows.indices.contains(index) {
                                 let item = rows[index]
                                 VStack(spacing: 5) {
-                                    Text(String(index+1)).font(.title.bold().monospacedDigit()).foregroundColor(colors.accent)
+                                    Text(String(index+1)).font(.title.bold().monospacedDigit()).foregroundColor(colors.team(item.team?.id))
+                                    F1DriverAvatar(article: item.driver.infoURL, fallback: item.driver.initials, tint: colors.team(item.team?.id)).frame(width: 42, height: 42)
                                     Text(item.driver.initials).font(.headline)
                                     Text(item.driver.name).font(.caption2).lineLimit(2)
                                 }.frame(maxWidth: .infinity, minHeight: index == 0 ? 104 : 82)
@@ -268,6 +310,8 @@ struct F1SessionView: View {
                 }.pickerStyle(.segmented)
             }
             F1Card(colors: colors) {
+                Text(startingGrid ? GGStrings.Formula1.grid : GGStrings.Formula1.classification)
+                    .font(.system(size: 21, weight: .heavy)).accessibilityAddTraits(.isHeader)
                 ForEach(startingGrid ? rows.sorted { ($0.grid ?? 0) == 0 ? false : ($1.grid ?? 0) == 0 || ($0.grid ?? 0) < ($1.grid ?? 0) } : rows) { row in
                     Button { model.push(.driver(row.driver.id)) } label: {
                         let tint = colors.team(row.team?.id)
@@ -278,18 +322,21 @@ struct F1SessionView: View {
                             F1DriverAvatar(article: row.driver.infoURL, fallback: row.driver.initials, tint: tint)
                                 .frame(width: 42, height: 42)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(row.driver.name).font(.headline).lineLimit(2)
-                                Text(row.team?.name ?? "").font(.caption).foregroundColor(tint)
+                                Text(row.driver.initials).font(.system(size: 18, weight: .heavy)).foregroundColor(colors.primary)
+                                Text(row.driver.name).font(.subheadline.weight(.medium)).lineLimit(2)
+                                Text(row.team?.name ?? "").font(.caption).foregroundColor(tint).lineLimit(2)
                                 if session.kind == .qualifying {
                                     Text(row.qualifying.map { $0 ?? "—" }.joined(separator: " / ")).font(.caption2.monospacedDigit()).foregroundColor(colors.secondary)
-                                } else {
-                                    Text([row.status, row.laps.map { "\($0) " + GGStrings.Formula1.laps }].compactMap { $0 }.joined(separator: " · ")).font(.caption2).foregroundColor(colors.secondary)
                                 }
                             }
                             Spacer(minLength: 3)
                             if !startingGrid {
                                 VStack(alignment: .trailing, spacing: 4) {
-                                    if let time = row.time { Text(time).font(.caption.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65) }
+                                    if row.position == 1 && (session.kind == .race || session.kind == .sprint) {
+                                        Text(GGStrings.Formula1.winner).font(.subheadline.weight(.heavy)).foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.65)
+                                    } else if let value = row.time ?? row.status {
+                                        Text(value).font(.system(size: 15, weight: .bold, design: .monospaced)).lineLimit(2).minimumScaleFactor(0.65)
+                                    }
                                     if let points = row.points { Text(f1Points(points) + " " + GGStrings.Formula1.points).font(.caption2.weight(.semibold)).foregroundColor(colors.secondary) }
                                 }
                             }
@@ -301,6 +348,12 @@ struct F1SessionView: View {
             F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
                 share = F1ShareImage(title: event.name, subtitle: session.title, lines: rows.prefix(10).map { "\($0.positionText ?? "—")   \($0.driver.name)   \(f1Points($0.points))" }, source: GGStrings.Formula1.seasonSource, colors: colors)
                 model.edit({ $0.sharedCount += 1 }, publish: false)
+            }
+            if session.kind == .race || session.kind == .sprint {
+                let saved = model.fan.savedRaces?[session.id] != nil
+                F1Action(title: saved ? GGStrings.Formula1.savedRace : GGStrings.Formula1.saveRace, symbol: saved ? "bookmark.fill" : "bookmark", colors: colors) {
+                    model.edit({ $0.toggleSavedRace(event: event, session: session) }, publish: false)
+                }
             }
         } else if let rows = model.rawResults[session.id], !rows.isEmpty {
             F1Card(colors: colors) {

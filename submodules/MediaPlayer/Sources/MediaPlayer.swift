@@ -1163,6 +1163,8 @@ final class MediaPlayerContext {
         if loadedState.controlTimebase.isAudio {
             if !rate.isZero {
                 self.audioRenderer?.renderer.start()
+            } else if case .paused = self.state, self.fadeTimer == nil, !self.keepAudioSessionWhilePaused {
+                self.audioRenderer?.renderer.stop()
             }
             self.audioRenderer?.renderer.setRate(rate)
             if !rate.isZero, let audioRenderer = self.audioRenderer {

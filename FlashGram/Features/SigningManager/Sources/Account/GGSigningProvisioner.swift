@@ -254,29 +254,27 @@ enum GGSigningProvisioner {
                 account: account,
                 cancellation: cancellation
             )
-            if let revokeID = revokeCertificateID, portalCerts.contains(where: { $0.id == revokeID }) {
+            // Always prefer an existing usable identity, even on a certificate-limit retry.
+            let matchedLocalCertID = try await self.findMatchingLocalCertificate(
+                portalCertificates: portalCerts, teamID: team.id, cancellation: cancellation
+            )
+            let recovered = matchedLocalCertID == nil ? try await self.recoverPendingCertificate(
+                portalCertificates: portalCerts, teamID: team.id, cancellation: cancellation
+            ) : nil
+            if let recovered { onMaterialChange?(.upsert(recovered.expirySource)) }
+            if matchedLocalCertID == nil, recovered == nil,
+               let revokeID = revokeCertificateID, portalCerts.contains(where: { $0.id == revokeID }) {
                 guard !self.currentApplicationCertificateIDs(in: portalCerts).contains(revokeID) else {
                     throw GGSigningProvisioningError.currentApplicationCertificate
                 }
-                try await portal.revokeCertificate(
-                    id: revokeID,
-                    teamID: team.id,
-                    account: account,
-                    cancellation: cancellation
-                )
+                try await portal.revokeCertificate(id: revokeID, teamID: team.id, account: account, cancellation: cancellation)
                 portalCerts.removeAll { $0.id == revokeID }
             }
 
-            let matchedLocalCertID = try await self.findMatchingLocalCertificate(
-                portalCertificates: portalCerts,
-                teamID: team.id,
-                cancellation: cancellation
-            )
-
             let activeCertID: String
             let createdNewCertificate: Bool
-            if let matchedLocalCertID {
-                activeCertID = matchedLocalCertID
+            if let reusable = matchedLocalCertID ?? recovered?.id {
+                activeCertID = reusable
                 createdNewCertificate = false
             } else {
                 let issued = try await self.issueAndStoreDevelopmentCertificate(
@@ -454,14 +452,22 @@ enum GGSigningProvisioner {
     /// Keep the development certificate used by the running application valid.
     /// A provisioning profile may name more than one signing certificate.
     private static func currentApplicationCertificateIDs(in certificates: [GGSigningApplePortalCertificate]) -> Set<String> {
-        guard Bundle.main.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true else { return [] }
         let profile = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard Bundle.main.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true || FileManager.default.fileExists(atPath: profile.path) else { return [] }
         guard let size = try? GGSigningStorage.regularFile(profile), size <= 4 * 1_024 * 1_024,
               let data = try? Data(contentsOf: profile),
               let properties = try? GGSigningProfileParser.parseContents(data).properties,
-              let developers = properties["DeveloperCertificates"] as? [Data] else { return [] }
-        let hashes = Set(developers.map(GGSigningIdentity.hash))
-        let serials = Set(developers.compactMap { data -> String? in
+              let developers = properties["DeveloperCertificates"] as? [Data], !developers.isEmpty else { return Set(certificates.map(\.id)) }
+        // A profile can list several certificates. Only narrow protection to the
+        // running executable's signer when its CMS binding is cryptographically verified.
+        let protectedDevelopers: [Data]
+        if developers.count > 1, let signer = self.runningApplicationSigner(), developers.contains(signer) {
+            protectedDevelopers = [signer]
+        } else {
+            protectedDevelopers = developers
+        }
+        let hashes = Set(protectedDevelopers.map(GGSigningIdentity.hash))
+        let serials = Set(protectedDevelopers.compactMap { data -> String? in
             guard let certificate = SecCertificateCreateWithData(nil, data as CFData),
                   let serial = SecCertificateCopySerialNumberData(certificate, nil) as Data? else { return nil }
             let value = self.normalizeHex(serial.map { String(format: "%02X", $0) }.joined())
@@ -471,6 +477,23 @@ enum GGSigningProvisioner {
             if let data = certificate.derData, hashes.contains(GGSigningIdentity.hash(data)) { return true }
             return serials.contains(self.normalizeHex(certificate.serialNumber))
         }.map(\.id))
+    }
+
+    private static func runningApplicationSigner() -> Data? {
+        guard let executable = Bundle.main.executableURL else { return nil }
+        let root = Bundle.main.bundleURL
+        var externalSlots: [GGSigningCodeDirectorySpecialSlot: Data] = [:]
+        for (slot, path) in [(GGSigningCodeDirectorySpecialSlot.infoPlist, "Info.plist"), (.resources, "_CodeSignature/CodeResources")] {
+            let url = root.appendingPathComponent(path)
+            guard let size = try? GGSigningStorage.regularFile(url), size <= UInt64(GGSigningCodeDirectoryIntegrity.maximumSpecialSlotBytes),
+                  let data = try? Data(contentsOf: url) else { return nil }
+            externalSlots[slot] = data
+        }
+        let cancellation = GGSigningCancellation()
+        let budget = GGSigningCodeDirectoryBudget()
+        guard let hashes = try? GGSigningMachOHashIntegrity.verify(url: executable, externalSlots: externalSlots, cancellation: cancellation, budget: budget),
+              let binding = try? GGSigningCMSBinding.verify(hashes, cancellation: cancellation, budget: budget) else { return nil }
+        return binding.slices.first?.signerCertificateDER
     }
 
     private static func findMatchingLocalCertificate(portalCertificates: [GGSigningApplePortalCertificate],
@@ -521,10 +544,9 @@ enum GGSigningProvisioner {
                                                             teamID: String,
                                                             account: GGSigningAppleAccount,
                                                             cancellation: GGSigningCancellation) async throws -> GGSigningCertificateInfo {
-        let generated = try await self.onWorker { () -> (pem: String, privateKeyData: Data) in
+        let generated = try await self.onWorker {
             try cancellation.check()
-            let csr = try GGSigningCSR.generate(commonName: "FlashGram", organizationName: "FlashGram")
-            return (csr.pemString, csr.privateKeyData)
+            return try GGSigningPendingCSR.loadOrCreate(teamID: teamID)
         }
 
         let submitted: GGSigningApplePortalCertificate?
@@ -561,29 +583,40 @@ enum GGSigningProvisioner {
                 derCandidates = try await portal.fetchDevelopmentCertificates(teamID: teamID, account: account,
                     cancellation: cancellation).compactMap(\.derData)
             }
-            let matched = try await self.onWorker { () -> GGSigningCertificateInfo? in
-                try cancellation.check()
-                let privateKey = try GGSigningCSR.reconstructPrivateKey(from: generated.privateKeyData)
-                let now = Date()
-                for leafDER in derCandidates {
-                    guard let certificate = SecCertificateCreateWithData(nil, leafDER as CFData),
-                          (try? GGSigningIdentity.verifyKeyPair(certificate: certificate, privateKey: privateKey)) != nil else { continue }
-                    _ = try GGSigningDeveloperCertificatePolicy.evaluate(leafDER, expectedTeam: teamID, now: now,
-                        cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())
-                    let info = try GGSigningIdentity.info(certificate: certificate, privateKey: privateKey, now: now)
-                    let prepared = GGSigningPreparedIdentity(certificate: certificate, privateKey: privateKey, chain: [leafDER], info: info)
-                    do {
-                        try GGSigningKeychain().insert(prepared)
-                    } catch GGSigningMaterialError.duplicate {
-                        // Already stored under the same SHA-256 leaf fingerprint.
-                    }
-                    return info
-                }
-                return nil
+            if let matched = try await self.storePendingCertificate(generated, candidates: derCandidates, teamID: teamID, cancellation: cancellation) {
+                return matched
             }
-            if let matched { return matched }
         }
+
         throw GGSigningProvisioningError.certificateIssuancePending
+    }
+
+    private static func recoverPendingCertificate(portalCertificates: [GGSigningApplePortalCertificate],
+                                                  teamID: String, cancellation: GGSigningCancellation) async throws -> GGSigningCertificateInfo? {
+        guard let pending = try await self.onWorker({ try GGSigningPendingCSR.load(teamID: teamID) }) else { return nil }
+        return try await self.storePendingCertificate(pending, candidates: portalCertificates.compactMap(\.derData), teamID: teamID, cancellation: cancellation)
+    }
+
+    private static func storePendingCertificate(_ pending: GGSigningPendingCSR, candidates: [Data],
+                                                teamID: String, cancellation: GGSigningCancellation) async throws -> GGSigningCertificateInfo? {
+        try await self.onWorker {
+            try cancellation.check()
+            let privateKey = try GGSigningCSR.reconstructPrivateKey(from: pending.privateKeyData)
+            let now = Date()
+            for leafDER in candidates {
+                guard let certificate = SecCertificateCreateWithData(nil, leafDER as CFData),
+                      (try? GGSigningIdentity.verifyKeyPair(certificate: certificate, privateKey: privateKey)) != nil else { continue }
+                _ = try GGSigningDeveloperCertificatePolicy.evaluate(leafDER, expectedTeam: teamID, now: now,
+                    cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())
+                let info = try GGSigningIdentity.info(certificate: certificate, privateKey: privateKey, now: now)
+                let prepared = GGSigningPreparedIdentity(certificate: certificate, privateKey: privateKey, chain: [leafDER], info: info)
+                do { try GGSigningKeychain().insert(prepared) }
+                catch GGSigningMaterialError.duplicate { }
+                GGSigningPendingCSR.remove(teamID: teamID)
+                return info
+            }
+            return nil
+        }
     }
 
     private static func storeProfiles(_ rawProfiles: [Data],

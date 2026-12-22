@@ -69,7 +69,7 @@
   "signingManager.confirmBeforeProcessing": "يُعرض اسم الملف فقط هنا. تسمح «إضافة إلى المكتبة» بتنزيل IPA عند الحاجة وقراءته ونسخه وتحليله.",
   "signingManager.corruptLibraryError": "تحتوي المكتبة على ملفات مفقودة أو غير متسقة. لم تتم إعادة تعيين الملفات الموجودة أو الكتابة فوقها.",
   "signingManager.currentApplication": "FlashGram على هذا الـ iPhone",
-  "signingManager.currentApplicationCertificateError": "تستخدم نسخة FlashGram المثبّتة هذه الشهادة. سيؤدي إلغاؤها إلى منع تشغيل التطبيق. استورد الشهادة الحالية ومفتاحها الخاص من ملف ‎.p12 أو أعد توقيع FlashGram بشهادة تطوير صالحة أخرى.",
+  "signingManager.currentApplicationCertificateError": "أصدرت Apple بالفعل شهادة تطوير لحساب Apple ID هذا. تم توقيع FlashGram بها عبر مُثبّت آخر (مثل Sideloadly)، ولا يملك AltStore مفتاحها الخاص. حد التطبيقات الثلاثة منفصل عن حد الشهادات. استورد الشهادة والمفتاح الخاص المطابق لها (.p12) في قسم الشهادات ثم أعد المحاولة. إذا لم يتوفر المفتاح، فحدّث FlashGram من المثبّت الأصلي حتى تتوفر هوية توقيع مشتركة.",
   "signingManager.currentApplicationConfirm": "هل تريد تجديد توقيع FlashGram وإعادة تثبيته على هذا الـ iPhone؟ قد يغلق iOS التطبيق أثناء التحديث.",
   "signingManager.currentApplicationExport": "توقيع IPA الخاص بـ FlashGram وحفظه",
   "signingManager.currentApplicationNotice": "يستخدم مدير التوقيع النسخة المثبتة من FlashGram. لتحديثها، استورد ملفات تعريف أحدث لفريق التوقيع نفسه ومعرّف الحزمة والملحقات نفسها.",

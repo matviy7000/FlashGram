@@ -108,6 +108,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private var releasesImmediately: Bool = false
     private var deactivateTimer: SwiftSignalKit.Timer?
     private var callKitAudioSessionIsActive: Bool = false
+    private var systemInterrupted = false
 
     private let isHeadsetPluggedInSync = Atomic<Bool>(value: false)
     private var isHeadsetPluggedInValue: Bool = false {
@@ -169,22 +170,39 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                 self?.updateCurrentAudioRouteInfo()
             }
         }))
-        self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil, using: { [weak self] notification in
-            guard let info = notification.userInfo, let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
-                return
-            }
-            managedAudioSessionLog("ConcurrentManagedAudioSession interruption \(type == .began ? "began" : "ended")")
-            if type == .began {
-                queue.async {
-                    guard let self else {
-                        return
+        if #available(iOS 27.0, *) {
+            self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session, queue: nil, using: { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext else { return }
+                if case .system = context.source {
+                    self?.handleSystemInterruption(began: true, shouldResume: false)
+                    // A deactivation without another app's interruption has no matching end.
+                    if context.interruptionContext == nil {
+                        self?.handleSystemInterruption(began: false, shouldResume: false)
                     }
-                    // The system deactivated the session.
-                    self.isSessionActive = false
-                    self.deactivateAllExceptCalls()
                 }
-            }
-        }))
+            }))
+            self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.resumptionRecommendationNotification, object: session, queue: nil, using: { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext else { return }
+                switch context.recommendation {
+                case .shouldResume: self?.handleSystemInterruption(began: false, shouldResume: true)
+                case .shouldNotResume: self?.handleSystemInterruption(began: false, shouldResume: false)
+                @unknown default: break
+                }
+            }))
+        } else {
+            self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil, using: { [weak self] notification in
+                guard let info = notification.userInfo, let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
+                let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                let wasSuspended: Bool
+                if #available(iOS 14.5, *) {
+                    // The legacy reason value 1 describes a delayed app-suspension notice.
+                    wasSuspended = (info[AVAudioSessionInterruptionReasonKey] as? UInt) == 1
+                } else {
+                    wasSuspended = info[AVAudioSessionInterruptionWasSuspendedKey] as? Bool ?? false
+                }
+                self?.handleSystemInterruption(began: type == .began, shouldResume: options.contains(.shouldResume), wasSuspended: wasSuspended)
+            }))
+        }
         self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereLostNotification, object: session, queue: nil, using: { [weak self] _ in
             managedAudioSessionLog("ConcurrentManagedAudioSession media services were lost")
             queue.after(1.0, {
@@ -193,10 +211,41 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }))
     }
 
+    /// Phone calls and Siri interrupt the system session independently of our CallKit calls.
+    /// Preserve playback intent and rebuild the audio renderer when the session is returned.
+    func handleSystemInterruption(began: Bool, shouldResume: Bool, wasSuspended: Bool = false) {
+        self.queue.async {
+            if began {
+                self.systemInterrupted = !wasSuspended
+                self.isSessionActive = false
+                self.isConfigurationStale = true
+                for holder in self.holders where holder.isActive && holder.hasRequestedSession && holder.holderClass != .call {
+                    if holder.restartsAudioOnActivation {
+                        holder.needsRestart = true
+                    } else {
+                        holder.removesAfterDeactivation = true
+                        self.deactivateHolder(holder)
+                    }
+                }
+            } else {
+                guard self.systemInterrupted else { return }
+                self.systemInterrupted = false
+                if !shouldResume {
+                    for holder in self.holders where holder.needsRestart {
+                        holder.removesAfterDeactivation = true
+                        self.deactivateHolder(holder)
+                    }
+                }
+            }
+            self.update()
+            self.notifyIsActive()
+        }
+    }
+
     /// Re-applies the configuration last written: a media-services reset loses the session's state.
     func recoverFromMediaServicesLoss() {
         self.queue.async {
-            if self.callKitAudioSessionIsActive {
+            if self.callKitAudioSessionIsActive || self.systemInterrupted {
                 // Only CallKit and the call write the session during a CallKit call, and the configuration
                 // last written is a pre-call one. Rewrite it after the call instead.
                 self.isConfigurationStale = true
@@ -339,6 +388,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                 }
                 holder.hasRequestedSession = true
                 let hasSession = self.applySession(requester: holder, activateNow: true)
+                if self.systemInterrupted && !self.callKitAudioSessionIsActive { return }
                 if self.failRestartIfNeeded(holder, hasSession: hasSession) {
                     return
                 }
@@ -362,6 +412,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                 }
                 holder.hasRequestedSession = true
                 let hasSession = self.applySession(requester: holder, activateNow: true)
+                if self.systemInterrupted && !self.callKitAudioSessionIsActive { return }
                 if self.failRestartIfNeeded(holder, hasSession: hasSession) {
                     return
                 }
@@ -439,6 +490,10 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     }
 
     private func updatePass() {
+        if self.systemInterrupted && !self.callKitAudioSessionIsActive {
+            self.updateDerivedState()
+            return
+        }
         if self.holders.isEmpty {
             self.updateDerivedState()
             self.applyNoneDelayed()
@@ -472,7 +527,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     /// `setup` / `activate` then writes the configuration and activates the session, or joins the call's.
     /// Admission still rules them: a newer call (or player, or recorder) suspends them as it would anyone.
     private func restartHoldersStoppedByCallKit(holders: [Holder], admission: [AudioSessionHolderAdmission]) {
-        guard self.activeCall == nil || self.callKitAudioSessionIsActive else {
+        guard !self.systemInterrupted, self.activeCall == nil || self.callKitAudioSessionIsActive else {
             return
         }
         for (index, holder) in holders.enumerated() where holder.needsRestart && admission[index] == .admitted && holder.isActive && self.holders.contains(where: { $0 === holder }) {
@@ -482,7 +537,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             }
             holder.hasRequestedSession = false
             holder.isRestarting = true
-            managedAudioSessionLog("ConcurrentManagedAudioSession restart \(holder.id) after CallKit")
+            managedAudioSessionLog("ConcurrentManagedAudioSession restart \(holder.id) after interruption")
             holder.manualActivate(control)
         }
     }
@@ -573,6 +628,10 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         self.deactivateTimer?.invalidate()
         self.deactivateTimer = nil
 
+        if self.systemInterrupted && !self.callKitAudioSessionIsActive {
+            requester.needsRestart = requester.restartsAudioOnActivation
+            return false
+        }
         if let call = self.activeCall, call !== requester {
             managedAudioSessionLog("ConcurrentManagedAudioSession \(requester.id) \(requester.type) joins the call's session unchanged")
             self.updateDerivedState()
@@ -732,7 +791,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private func applyNone() {
         self.deactivateTimer?.invalidate()
         self.deactivateTimer = nil
-        if !self.holders.isEmpty {
+        if !self.holders.isEmpty || self.systemInterrupted || self.callKitAudioSessionIsActive {
             return
         }
 
@@ -810,6 +869,9 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
 
     private func updateCurrentAudioRouteInfo() {
         assert(self.queue.isCurrent())
+        // A phone call can temporarily switch Bluetooth from media to call audio.
+        // Reconcile the actual headset after the interruption, not during that transition.
+        if self.systemInterrupted && !self.callKitAudioSessionIsActive { return }
 
         let value = self.backend.isHeadsetConnected()
         if self.isHeadsetPluggedInValue != value {

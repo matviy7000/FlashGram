@@ -64,9 +64,9 @@ struct F1Colors {
         func color(_ hex: UInt32) -> Color {
             Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
         }
-        self.accent = dark ? color(0xff6247) : color(0xb82722)
-        background = dark ? color(0x090b10) : color(0xf3f4f6)
-        panel = dark ? color(0x171a21) : .white
+        self.accent = dark ? color(0xff523b) : color(0xb82722)
+        background = dark ? color(0x09090b) : color(0xf3f4f6)
+        panel = dark ? color(0x141416) : .white
         subtle = dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
         primary = dark ? .white : color(0x15161b)
         secondary = dark ? color(0xc8c5c8) : color(0x565862)
@@ -145,7 +145,7 @@ final class F1CenterModel: ObservableObject {
         if let path = GGCore.environment?.appGroupPath {
             try? FileManager.default.removeItem(at: URL(fileURLWithPath: path).appendingPathComponent(F1WidgetState.fileName))
         }
-        if let identifier = Bundle.main.bundleIdentifier, let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + identifier) {
+        if let container = F1WidgetState.sharedContainer(isExtension: false) {
             try? FileManager.default.removeItem(at: container.appendingPathComponent(F1WidgetState.fileName))
         }
         WidgetCenter.shared.reloadAllTimelines()
@@ -217,6 +217,7 @@ final class F1CenterModel: ObservableObject {
                 nextYear = future
             }
             loading = false
+            applyLinkIfReady()
             publishWidget(force: true)
             if let next = next() {
                 let value = try? await repository.forecast(next.event.circuit, at: next.session.start)
@@ -250,7 +251,8 @@ final class F1CenterModel: ObservableObject {
         guard let link = pendingLink else { return }
         if let id = link.sessionID {
             guard findSession(id) != nil else {
-                if season != nil && !loading { pendingLink = nil; notice = GGStrings.Formula1.invalidLink }
+                let requestedYear = Int(id.split(separator: "-").first ?? "")
+                if season?.year == requestedYear && !loading { pendingLink = nil; notice = GGStrings.Formula1.invalidLink }
                 return
             }
             path = [link.route == "live" ? .timing(id) : .session(id)]
@@ -332,7 +334,7 @@ final class F1CenterModel: ObservableObject {
     }
 
     func publishWidget(force: Bool = false, timing: [F1WidgetRow] = [], timingSession: F1Session? = nil, timingEvent: F1Event? = nil) {
-        guard let path = GGCore.environment?.appGroupPath,
+        guard let container = F1WidgetState.sharedContainer(isExtension: false) ?? GGCore.environment.map({ URL(fileURLWithPath: $0.appGroupPath) }),
               force || Date().timeIntervalSince(lastWidgetWrite) > 60 else { return }
         lastWidgetWrite = Date()
         let next = next()
@@ -347,8 +349,8 @@ final class F1CenterModel: ObservableObject {
         let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—", accentRGB: F1RacingPalette.teamRGB($0.team?.id), shortTitle: $0.driver.initials) } ?? []
         let quizDay = F1Quiz.dayKey(Date())
         let snapshot = F1WidgetState(
-            title: next?.event.name ?? GGStrings.Formula1.title,
-            subtitle: next?.session.title ?? GGStrings.Formula1.offseason,
+            title: next?.event.name ?? GGStrings.Formula1.offseason,
+            subtitle: next?.session.title ?? GGStrings.Formula1.noEvents,
             date: next?.session.hasTime == true ? next?.session.start : nil,
             sessionID: next?.session.id,
             schedule: next?.event.sessions.prefix(7).map { F1WidgetRow(title: $0.title, detail: date($0.start, session: $0, time: $0.hasTime)) } ?? [],
@@ -362,7 +364,6 @@ final class F1CenterModel: ObservableObject {
             driversLabel: GGStrings.Formula1.drivers, teamsLabel: GGStrings.Formula1.teams,
             timingSessionID: timingSession?.id, timingTitle: timingEvent?.name, resultSessionID: latestRace?.id, resultTitle: latestEvent?.name
         )
-        let container = Bundle.main.bundleIdentifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + $0) } ?? URL(fileURLWithPath: path)
         try? snapshot.write(container: container)
         for section in ["next", "weekend", "timing", "standings", "favorites", "news", "quiz"] {
             WidgetCenter.shared.reloadTimelines(ofKind: "FlashGram.Formula1." + section)

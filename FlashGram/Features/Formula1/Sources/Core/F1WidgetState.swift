@@ -52,6 +52,31 @@ public struct F1WidgetState: Codable, Sendable {
         self.resultSessionID = hidden ? nil : resultSessionID; self.resultTitle = hidden ? nil : resultTitle
     }
 
+    #if os(iOS)
+    public static func sharedContainer(bundle: Bundle = .main, isExtension: Bool) -> URL? {
+        var candidates: [String] = []
+        if let identifier = bundle.bundleIdentifier {
+            let hostID = isExtension ? identifier.split(separator: ".").dropLast().joined(separator: ".") : identifier
+            if !hostID.isEmpty { candidates.append("group." + hostID) }
+        }
+        // Sideloaders can change the bundle identifier or App Group. Check the
+        // groups in the installed profile, then ask iOS for the actual container.
+        let profile = bundle.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        if let size = try? profile.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 4 * 1024 * 1024,
+           let bytes = try? Data(contentsOf: profile),
+           let begin = bytes.range(of: Data("<?xml".utf8)), let end = bytes.range(of: Data("</plist>".utf8), in: begin.lowerBound..<bytes.endIndex),
+           let plist = try? PropertyListSerialization.propertyList(from: bytes.subdata(in: begin.lowerBound..<end.upperBound), options: [], format: nil) as? [String: Any],
+           let entitlements = plist["Entitlements"] as? [String: Any],
+           let groups = entitlements["com.apple.security.application-groups"] as? [String] {
+            candidates.append(contentsOf: groups.filter { $0.hasPrefix("group.") && !$0.contains("*") })
+        }
+        for group in candidates {
+            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) { return container }
+        }
+        return nil
+    }
+    #endif
+
     public func write(container: URL) throws {
         try JSONEncoder().encode(self).write(to: container.appendingPathComponent(Self.fileName), options: .atomic)
     }
@@ -63,6 +88,43 @@ public struct F1WidgetState: Codable, Sendable {
     }
 
     public func isStale(now: Date) -> Bool { now.timeIntervalSince(writtenAt) > 900 }
+}
+
+/// Public schedule and standings are also usable by an installed widget when a
+/// sideloaded build has no shared App Group entitlement.
+public enum F1WidgetPublicData {
+    public static func snapshot(events: [F1Event], drivers: [F1Standing], teams: [F1Standing], now: Date = Date()) -> F1WidgetState? {
+        let future = events.flatMap { event in event.sessions.map { (event, $0) } }
+            .filter { !$0.1.cancelled && $0.1.start > now }
+            .min { $0.1.start < $1.1.start }
+        guard future != nil || !drivers.isEmpty || !teams.isEmpty else { return nil }
+        func title(_ session: F1Session) -> String {
+            if let name = session.name { return name }
+            switch session.kind {
+            case .practice1: return "Practice 1"
+            case .practice2: return "Practice 2"
+            case .practice3: return "Practice 3"
+            case .sprintShootout, .sprintQualifying: return "Sprint qualifying"
+            case .sprint: return "Sprint"
+            case .qualifying: return "Qualifying"
+            case .race: return "Race"
+            case .other: return "Session"
+            }
+        }
+        func row(_ standing: F1Standing) -> F1WidgetRow {
+            F1WidgetRow(title: standing.name, detail: standing.points.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "—",
+                        accentRGB: F1RacingPalette.teamRGB(standing.team?.id ?? standing.teams.last?.id), shortTitle: standing.driver?.initials)
+        }
+        return F1WidgetState(writtenAt: now, title: future?.0.name ?? "Season break", subtitle: future.map { title($0.1) } ?? "Calendar pending",
+            date: future?.1.hasTime == true ? future?.1.start : nil, sessionID: future?.1.id,
+            schedule: future?.0.sessions.filter { !$0.cancelled && $0.start >= now }.map {
+                F1WidgetRow(title: title($0), detail: $0.hasTime ? $0.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()) : $0.start.formatted(.dateTime.month(.abbreviated).day()))
+            } ?? [], standings: Array(drivers.prefix(5).map(row)), teams: Array(teams.prefix(5).map(row)),
+            staleLabel: "Last updated", hiddenLabel: "Open FlashGram", hidden: false,
+            circuitGeometryID: future.flatMap { F1CircuitGeometry.match($0.0.circuit)?.id },
+            circuitTintRGB: future.map { F1RacingPalette.circuitRGB($0.0.circuit.id) },
+            daysLabel: "Days", driversLabel: "Drivers", teamsLabel: "Teams")
+    }
 }
 
 public struct F1DeepLink: Equatable, Sendable {

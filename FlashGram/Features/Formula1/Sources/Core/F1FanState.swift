@@ -117,6 +117,16 @@ public struct F1Prediction: Codable, Equatable, Sendable {
     }
 }
 
+public struct F1SavedRace: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let eventName: String
+    public let date: Date
+
+    public init(event: F1Event, session: F1Session) {
+        self.id = session.id; eventName = event.name; date = session.start
+    }
+}
+
 public struct F1FanState: Codable, Sendable {
     public var preferences = F1Preferences()
     public var quizAnswers: [String: [String: Int]] = [:]
@@ -130,8 +140,14 @@ public struct F1FanState: Codable, Sendable {
     public var replayCount = 0
     public var comparedPairs: Set<String> = []
     public var sharedCount = 0
+    public var savedRaces: [String: F1SavedRace]?
 
     public init() {}
+
+    public mutating func toggleSavedRace(event: F1Event, session: F1Session) {
+        if savedRaces?[session.id] != nil { savedRaces?.removeValue(forKey: session.id) }
+        else { savedRaces = (savedRaces ?? [:]).merging([session.id: F1SavedRace(event: event, session: session)]) { _, new in new } }
+    }
 
     @discardableResult public mutating func answer(day: String, question: F1QuizQuestion, option: Int) -> Bool {
         guard (0..<question.options.count).contains(option), F1Quiz.daily(day).contains(where: { $0.id == question.id }),

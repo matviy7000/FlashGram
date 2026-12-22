@@ -365,11 +365,12 @@ public struct F1Season: Codable, Equatable, Sendable {
     public var fetchedAt: Date
     public var cached: Bool
     public var partial: Bool
+    public var calendarSourceURL: String?
 
-    public init(year: Int, events: [F1Event] = [], drivers: [F1Driver] = [], teams: [F1Team] = [], circuits: [F1Circuit] = [], driverStandings: [F1Standing] = [], teamStandings: [F1Standing] = [], fetchedAt: Date = Date(), cached: Bool = false, partial: Bool = false) {
+    public init(year: Int, events: [F1Event] = [], drivers: [F1Driver] = [], teams: [F1Team] = [], circuits: [F1Circuit] = [], driverStandings: [F1Standing] = [], teamStandings: [F1Standing] = [], fetchedAt: Date = Date(), cached: Bool = false, partial: Bool = false, calendarSourceURL: String? = nil) {
         self.year = year; self.events = events; self.drivers = drivers; self.teams = teams; self.circuits = circuits
         self.driverStandings = driverStandings; self.teamStandings = teamStandings
-        self.fetchedAt = fetchedAt; self.cached = cached; self.partial = partial
+        self.fetchedAt = fetchedAt; self.cached = cached; self.partial = partial; self.calendarSourceURL = calendarSourceURL
     }
 
     public func next(at now: Date) -> (event: F1Event, session: F1Session)? {

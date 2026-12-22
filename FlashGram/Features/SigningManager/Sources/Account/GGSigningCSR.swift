@@ -12,6 +12,50 @@ struct GGSigningGeneratedCSR {
     let privateKeyData: Data
 }
 
+/// Retain the CSR key until Apple's issued certificate is safely stored. The portal may
+/// accept a request even when the client receives a timeout or is terminated.
+struct GGSigningPendingCSR: Codable, Sendable {
+    let pem: String
+    let privateKeyData: Data
+
+    private static func query(teamID: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.local.telegram.signing-manager.pending-csr.v1",
+         kSecAttrAccount as String: teamID,
+         kSecAttrSynchronizable as String: false]
+    }
+
+    static func load(teamID: String) throws -> Self? {
+        var query = self.query(teamID: teamID)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data, data.count <= 64 * 1024 else {
+            throw GGSigningMaterialError.keychain
+        }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func loadOrCreate(teamID: String) throws -> Self {
+        if let pending = try self.load(teamID: teamID) { return pending }
+        let generated = try GGSigningCSR.generate()
+        let pending = Self(pem: generated.pemString, privateKeyData: generated.privateKeyData)
+        var attributes = self.query(teamID: teamID)
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        attributes[kSecValueData as String] = try JSONEncoder().encode(pending)
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecDuplicateItem, let existing = try self.load(teamID: teamID) { return existing }
+        guard status == errSecSuccess else { throw GGSigningMaterialError.keychain }
+        return pending
+    }
+
+    static func remove(teamID: String) {
+        SecItemDelete(self.query(teamID: teamID) as CFDictionary)
+    }
+}
+
 /// Generates an in-memory RSA-2048 key pair and a PKCS#10 Certificate Signing
 /// Request (PEM) accepted by `ios/submitDevelopmentCSR.action`, using only
 /// Security.framework and deterministic DER encoding.

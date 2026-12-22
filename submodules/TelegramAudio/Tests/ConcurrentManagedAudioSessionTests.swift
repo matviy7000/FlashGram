@@ -245,6 +245,48 @@ final class ConcurrentManagedAudioSessionTests: XCTestCase {
         XCTAssertEqual(player.deactivations, 1)
     }
 
+    func testSystemPhoneInterruptionRestartsPlayingMusic() {
+        let (session, backend) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        backend.clearLog()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        self.settle()
+        XCTAssertEqual(player.activations, 1)
+        XCTAssertEqual(player.deactivations, 0)
+        XCTAssertTrue(backend.log.isEmpty)
+        session.handleSystemInterruption(began: false, shouldResume: true)
+        self.settle()
+        XCTAssertEqual(player.activations, 2)
+        XCTAssertEqual(player.deactivations, 0)
+        XCTAssertTrue(backend.log.contains("activate"))
+    }
+
+    func testPausedMusicDoesNotRestartAfterPhoneInterruption() {
+        let (session, _) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        player.disposable?.dispose()
+        session.handleSystemInterruption(began: false, shouldResume: true)
+        self.settle()
+        XCTAssertEqual(player.activations, 1)
+        let resumed = self.push(session, "music resumed", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        XCTAssertEqual(resumed.activations, 1)
+    }
+
+    func testSystemInterruptionWithoutResumeRecommendationPausesMusic() {
+        let (session, _) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        session.handleSystemInterruption(began: false, shouldResume: false)
+        self.settle()
+        XCTAssertEqual(player.activations, 1)
+        XCTAssertEqual(player.deactivations, 1)
+    }
+
     // MARK: - The session underneath
 
     func testRelaxingAfterTheRecorderLeavesHappensInPlaceAndReappliesTheRoute() {

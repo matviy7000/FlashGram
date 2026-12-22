@@ -3,6 +3,8 @@ import UIKit
 import GGCore
 import GGFormula1Core
 import GGFormula1Artwork
+import Vision
+import CoreImage
 
 extension Color {
     static func racing(_ rgb: UInt32) -> Color {
@@ -22,9 +24,10 @@ extension F1Colors {
 
 extension View {
     /// Actual Liquid Glass on supported systems, and a material capsule on older devices.
-    @ViewBuilder func f1Glass() -> some View {
+    @ViewBuilder func f1Glass(clear: Bool = false, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: Capsule())
+            let style: Glass = clear ? .clear : .regular
+            self.glassEffect(interactive ? style.interactive() : style, in: Capsule())
         } else {
             self.background(.ultraThinMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
@@ -41,7 +44,7 @@ struct F1SectionTitle: View {
             Text(title).font(.system(size: 29, weight: .black, design: .default)).tracking(-0.65)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let detail { Text(detail).font(.subheadline).foregroundColor(.white.opacity(0.58)) }
+            if let detail { Text(detail).font(.subheadline).foregroundColor(.secondary) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -72,7 +75,7 @@ struct F1DriverAvatar: View {
         GeometryReader { geometry in
             if let photo {
                 Image(uiImage: photo).resizable().scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top).clipped()
             } else {
                 Text(fallback).font(.system(size: min(geometry.size.width * 0.36, 20), weight: .black, design: .monospaced))
                     .foregroundColor(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,7 +83,7 @@ struct F1DriverAvatar: View {
             }
         }.clipShape(Circle()).task(id: article) {
             photo = nil
-            guard let article, let value = await F1Repository.shared.profileMedia(article: article, thumbnailPixels: 120),
+            guard let article, let value = await F1Repository.shared.profileMedia(article: article, thumbnailPixels: 120, includeBiography: false),
                   let bytes = value.image, !Task.isCancelled else { return }
             photo = UIImage(data: bytes)
         }.accessibilityHidden(true)
@@ -128,6 +131,75 @@ struct F1RenderedArtwork: View {
     }
 }
 
+/// The original photo remains available with its credit. Vision isolates the foreground
+/// on supported devices, and all other devices use the same photograph with a soft edge.
+private actor F1PhotoCutouts {
+    static let shared = F1PhotoCutouts()
+    private let cache = NSCache<NSString, NSData>()
+    private let context = CIContext()
+
+    init() { cache.countLimit = 8; cache.totalCostLimit = 24 * 1024 * 1024 }
+
+    func cutout(data: Data, key: String) -> Data? {
+        if let cached = cache.object(forKey: key as NSString) { return cached as Data }
+        guard #available(iOS 17.0, *) else { return nil }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(data: data)
+        guard (try? handler.perform([request])) != nil,
+              let observation = request.results?.first, !observation.allInstances.isEmpty,
+              let pixels = try? observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true) else { return nil }
+        let image = CIImage(cvPixelBuffer: pixels)
+        guard let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),
+              png.count <= 8 * 1024 * 1024 else { return nil }
+        cache.setObject(png as NSData, forKey: key as NSString, cost: png.count)
+        return png
+    }
+}
+
+struct F1RacingPhoto: View {
+    let article: String?
+    let isDriver: Bool
+    let teamID: String?
+    let tint: Color
+    @State private var media: F1ProfileMedia?
+    @State private var cutout: Data?
+
+    var body: some View {
+        let source = media ?? F1PhotoCatalog.bundled(article: article)
+        ZStack(alignment: .bottomTrailing) {
+            if let data = cutout ?? source?.image, let photo = UIImage(data: data) {
+                GeometryReader { geometry in
+                    Image(uiImage: photo).resizable().aspectRatio(contentMode: isDriver ? .fill : .fit)
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: isDriver ? .top : .center)
+                        .clipped()
+                        .mask(LinearGradient(colors: [.black, .black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom))
+                        .mask(LinearGradient(colors: cutout == nil ? [.clear, .black, .black] : [.black, .black], startPoint: .leading, endPoint: .trailing))
+                }
+                if let credit = source?.credit, let url = source?.photoSource {
+                    Link(destination: url) {
+                        Label(credit, systemImage: "info.circle").font(.system(size: 8, weight: .medium))
+                            .lineLimit(1).minimumScaleFactor(0.7).foregroundColor(.white.opacity(0.85))
+                            .padding(5).background(.black.opacity(0.45), in: Capsule())
+                    }.accessibilityLabel(Text(credit + " · cropped / Wikimedia Commons"))
+                }
+            } else {
+                F1RenderedArtwork(isDriver: isDriver, teamID: teamID, tint: tint)
+            }
+        }.task(id: article) {
+            media = nil; cutout = nil
+            guard let article else { return }
+            let loaded = await F1Repository.shared.profileMedia(article: article, includeBiography: false)
+            guard !Task.isCancelled else { return }
+            media = loaded
+            if let data = loaded?.image {
+                let foreground = await F1PhotoCutouts.shared.cutout(data: data, key: article)
+                guard !Task.isCancelled else { return }
+                cutout = foreground
+            }
+        }
+    }
+}
+
 struct F1HeroBackground: View {
     let tint: Color
     var body: some View {
@@ -148,7 +220,10 @@ struct F1StandingRow: View {
         HStack(spacing: 12) {
             Capsule().fill(tint).frame(width: 4, height: 42)
             Text(entry.positionText ?? entry.position.map(String.init) ?? "—").font(.system(size: 21, weight: .heavy, design: .monospaced))
-                .foregroundColor(colors.secondary).frame(width: 34, alignment: .leading)
+                .foregroundColor(colors.secondary).frame(width: 30, alignment: .leading)
+            if let driver = entry.driver {
+                F1DriverAvatar(article: driver.infoURL, fallback: driver.initials, tint: tint).frame(width: 38, height: 38)
+            }
             VStack(alignment: .leading, spacing: 5) {
                 Text(entry.name).font(.system(size: 18, weight: .bold)).lineLimit(2)
                 if !entry.teams.isEmpty { Text(entry.teams.map(\.name).joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundColor(tint).lineLimit(2) }
@@ -218,7 +293,24 @@ struct F1BrandMark: View {
         let height = size.width * source.size.height / source.size.width
         return UIGraphicsImageRenderer(size: size).image { _ in
             source.draw(in: CGRect(x: 0, y: (size.height - height) / 2, width: size.width, height: height))
-        }.withRenderingMode(.alwaysOriginal)
+        }.withTintColor(.white, renderingMode: .alwaysOriginal)
+    }
+}
+
+/// The app emblem's two angular steps, scaled for the small navigation control.
+struct F1FlashGramBolt: Shape {
+    func path(in rect: CGRect) -> Path {
+        let points: [CGPoint] = [
+            CGPoint(x: 0.97, y: 0.02), CGPoint(x: 0.46, y: 0.43),
+            CGPoint(x: 0.82, y: 0.35), CGPoint(x: 0.39, y: 0.69),
+            CGPoint(x: 0.72, y: 0.61), CGPoint(x: 0.03, y: 0.98),
+            CGPoint(x: 0.26, y: 0.69), CGPoint(x: 0.10, y: 0.71),
+            CGPoint(x: 0.46, y: 0.43), CGPoint(x: 0.20, y: 0.49)
+        ]
+        var path = Path()
+        path.addLines(points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -268,6 +360,7 @@ struct F1StandingHero: View {
     let colors: F1Colors
     let year: Int
     var openLabel: String? = nil
+    var eyebrow: String? = nil
     let open: () -> Void
     var body: some View {
         let tint = colors.team(entry.team?.id ?? entry.teams.last?.id)
@@ -278,14 +371,15 @@ struct F1StandingHero: View {
                     .font(.system(size: min(138, size.size.width * 0.40), weight: .black, design: .monospaced))
                     .foregroundColor(tint.opacity(0.22)).lineLimit(1)
                     .position(x: size.size.width * 0.58, y: size.size.height * 0.38)
-                F1RenderedArtwork(isDriver: entry.driver != nil, teamID: entry.team?.id ?? entry.teams.last?.id, tint: tint)
-                    .frame(width: size.size.width * 0.65, height: size.size.height * 0.98)
-                    .position(x: size.size.width * 0.73, y: size.size.height * 0.49)
+                F1RacingPhoto(article: entry.driver?.infoURL ?? F1PhotoCatalog.carArticle(teamID: entry.team?.id, year: year),
+                              isDriver: entry.driver != nil, teamID: entry.team?.id ?? entry.teams.last?.id, tint: tint)
+                    .frame(width: size.size.width * (entry.driver == nil ? 0.95 : 0.68), height: size.size.height * (entry.driver == nil ? 0.70 : 0.98))
+                    .position(x: size.size.width * (entry.driver == nil ? 0.59 : 0.66), y: size.size.height * (entry.driver == nil ? 0.60 : 0.49))
             }
             LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing)
                 .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 9) {
-                Text(String(year) + " · " + (entry.driver == nil ? GGStrings.Formula1.teams : GGStrings.Formula1.drivers))
+                Text(eyebrow ?? (String(year) + " · " + (entry.driver == nil ? GGStrings.Formula1.teams : GGStrings.Formula1.drivers)))
                     .font(.caption.weight(.bold)).foregroundColor(tint)
                 Text(entry.name).font(.system(size: 27, weight: .black)).lineLimit(2).minimumScaleFactor(0.7)
                     .frame(maxWidth: 210, alignment: .leading)
@@ -371,6 +465,65 @@ struct F1Medal: View {
             Circle().strokeBorder(tint.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [2, 4])).padding(10)
             Image(systemName: symbol).font(.system(size: 27, weight: .heavy)).foregroundColor(tint)
         }.shadow(color: .black.opacity(0.5), radius: 6, y: 3).accessibilityHidden(true)
+    }
+}
+
+struct F1QuickGames: View {
+    @ObservedObject var model: F1CenterModel
+    var body: some View {
+        let colors = model.colors
+        let answered = model.fan.quizAnswers[F1Quiz.dayKey(Date())]?.count ?? 0
+        let achievements = model.fan.achievementProgress(now: Date())
+        HStack {
+            Text(GGStrings.Formula1.games).font(.subheadline.weight(.bold)).foregroundColor(colors.accent)
+            Spacer()
+            Button { model.push(.games) } label: { Image(systemName: "arrow.up.right").font(.subheadline.weight(.semibold)).foregroundColor(colors.secondary).frame(width: 36, height: 32) }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Formula1.games))
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 9) {
+                tile(title: GGStrings.Formula1.quiz, detail: "\(answered)/5", route: .quiz) {
+                    HStack(spacing: 4) {
+                        ForEach(0..<5, id: \.self) { index in
+                            RoundedRectangle(cornerRadius: 5).fill(index < answered ? colors.accent : colors.subtle)
+                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(colors.secondary.opacity(0.18)))
+                                .frame(width: 20, height: 20)
+                        }
+                        Image(systemName: "flame.fill").font(.subheadline).foregroundColor(colors.accent)
+                    }
+                }
+                tile(title: GGStrings.Formula1.reaction, detail: model.fan.bestReaction.map { String(format: "%.0f ms", $0 * 1000) } ?? GGStrings.Formula1.start, route: .reaction) {
+                    HStack(spacing: 5) {
+                        ForEach(0..<5, id: \.self) { _ in
+                            Circle().fill(RadialGradient(colors: [.racing(0xffb9a3), .racing(0xf52b16), .racing(0x640900)], center: .topLeading, startRadius: 0, endRadius: 15))
+                                .frame(width: 17, height: 17).shadow(color: .red.opacity(0.6), radius: 5)
+                        }
+                    }.padding(.vertical, 5).padding(.horizontal, 7).background(.black, in: RoundedRectangle(cornerRadius: 6))
+                }
+                tile(title: GGStrings.Formula1.achievements, detail: "\(achievements.filter { $0.0 >= $0.1 }.count)/\(achievements.count)", route: .achievements) {
+                    HStack(spacing: -5) {
+                        ForEach(Array([Color.racing(0xbfc6cf), .racing(0xeaca72), .racing(0xc38b60)].enumerated()), id: \.offset) { _, tint in
+                            Circle().fill(LinearGradient(colors: [.white, tint, .black, tint], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .overlay(Circle().fill(Color.black.opacity(0.8)).padding(3))
+                                .overlay(Image(systemName: "star.fill").font(.system(size: 10, weight: .bold)).foregroundColor(tint))
+                                .frame(width: 32, height: 32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tile<Artwork: View>(title: String, detail: String, route: F1Route, @ViewBuilder artwork: () -> Artwork) -> some View {
+        Button { model.push(route) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                artwork().frame(height: 36, alignment: .leading)
+                Spacer(minLength: 2)
+                Text(title).font(.subheadline.bold()).lineLimit(2)
+                Text(detail).font(.caption.weight(.semibold)).foregroundColor(model.colors.secondary)
+            }.padding(12).frame(width: 150, height: 112, alignment: .leading)
+                .background(model.colors.panel, in: RoundedRectangle(cornerRadius: 17))
+                .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(model.colors.subtle))
+        }.buttonStyle(.plain)
     }
 }
 

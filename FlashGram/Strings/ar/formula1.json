@@ -189,5 +189,12 @@
   "formula1.games": "مسابقات وألعاب",
   "formula1.about": "نبذة",
   "formula1.circuitLength": "طول الحلبة",
-  "formula1.altitude": "الارتفاع"
+  "formula1.altitude": "الارتفاع",
+  "formula1.seasonComplete": "اكتمل الموسم",
+  "formula1.driverChampion": "بطل السائقين",
+  "formula1.teamChampion": "بطل الصانعين",
+  "formula1.classification": "الترتيب النهائي",
+  "formula1.winner": "الفائز",
+  "formula1.saveRace": "حفظ السباق في السجل",
+  "formula1.savedRace": "تم الحفظ في السجل"
 }

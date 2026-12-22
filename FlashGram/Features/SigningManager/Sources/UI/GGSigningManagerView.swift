@@ -16,6 +16,7 @@ struct GGSigningManagerView: View {
     @State private var fileImport: GGSigningImportPresentation?
     @State private var signingRequest: GGSigningManagerRequest?
     @State private var confirmCurrentInstallation = false
+    @State private var showMaterials = false
 
     private enum GGSigningManagerRequest: Identifiable {
         case expiring
@@ -131,6 +132,11 @@ struct GGSigningManagerView: View {
                                 .lineLimit(1)
                         }
                     }
+                    NavigationLink {
+                        GGSigningMaterialsView(model: materials, showAccountLink: false)
+                    } label: {
+                        Label(GGStrings.SigningManager.certificateManager, systemImage: "key.viewfinder")
+                    }
                     if GGSigningOnDeviceInstaller.isAvailable {
                         Button(action: self.addPairing) {
                             Label(model.hasDevicePairing ? GGStrings.SigningManager.replacePairing : GGStrings.SigningManager.importPairing,
@@ -191,6 +197,12 @@ struct GGSigningManagerView: View {
                 self.performSigning(request, deviceUDID: device)
             }
         }
+        .sheet(isPresented: $showMaterials) {
+            NavigationView {
+                GGSigningMaterialsView(model: materials, showAccountLink: false)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(GGStrings.SigningManager.done) { showMaterials = false } } }
+            }.navigationViewStyle(.stack)
+        }
         .sheet(item: $model.certificateRevocationPrompt) { prompt in
             GGSigningCertificateRevocationSheet(prompt: prompt) {
                 model.certificateRevocationPrompt = nil
@@ -210,6 +222,13 @@ struct GGSigningManagerView: View {
         .alert(model.errorMessage == nil ? GGStrings.SigningManager.title : GGStrings.SigningManager.errorTitle,
                isPresented: Binding(get: { (model.errorMessage != nil || model.successMessage != nil) && model.selectedIPA == nil && model.export == nil && model.certificateRevocationPrompt == nil },
                                     set: { if !$0 { model.errorMessage = nil; model.successMessage = nil } })) {
+            if model.errorMessage == GGStrings.SigningManager.currentApplicationCertificateError {
+                Button(GGStrings.SigningManager.certificateManager) {
+                    model.errorMessage = nil
+                    model.successMessage = nil
+                    showMaterials = true
+                }
+            }
             Button(GGStrings.SigningManager.ok, role: .cancel) { model.errorMessage = nil; model.successMessage = nil }
         } message: {
             Text(model.errorMessage ?? model.successMessage ?? "")

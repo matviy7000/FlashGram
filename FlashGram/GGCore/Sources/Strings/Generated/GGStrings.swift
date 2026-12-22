@@ -6499,6 +6499,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.circuits")
         }
 
+        /// Classification
+        public static var classification: Swift.String {
+            return GGLocalization.shared.string("formula1.classification")
+        }
+
         /// Compact timing table
         public static var compact: Swift.String {
             return GGLocalization.shared.string("formula1.compact")
@@ -6557,6 +6562,11 @@ public enum GGStrings {
         /// Done
         public static var done: Swift.String {
             return GGLocalization.shared.string("formula1.done")
+        }
+
+        /// Drivers’ champion
+        public static var driverChampion: Swift.String {
+            return GGLocalization.shared.string("formula1.driverChampion")
         }
 
         /// Drivers
@@ -7094,6 +7104,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.savePushKey")
         }
 
+        /// Save race to history
+        public static var saveRace: Swift.String {
+            return GGLocalization.shared.string("formula1.saveRace")
+        }
+
+        /// Saved to history
+        public static var savedRace: Swift.String {
+            return GGLocalization.shared.string("formula1.savedRace")
+        }
+
         /// Expected finishing position
         public static var scenario: Swift.String {
             return GGLocalization.shared.string("formula1.scenario")
@@ -7112,6 +7132,11 @@ public enum GGStrings {
         /// Season
         public static var season: Swift.String {
             return GGLocalization.shared.string("formula1.season")
+        }
+
+        /// Season complete
+        public static var seasonComplete: Swift.String {
+            return GGLocalization.shared.string("formula1.seasonComplete")
         }
 
         /// Source: Jolpica F1
@@ -7219,6 +7244,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.suspended")
         }
 
+        /// Constructors’ champion
+        public static var teamChampion: Swift.String {
+            return GGLocalization.shared.string("formula1.teamChampion")
+        }
+
         /// Teams
         public static var teams: Swift.String {
             return GGLocalization.shared.string("formula1.teams")
@@ -7307,6 +7337,11 @@ public enum GGStrings {
         /// Wind
         public static var wind: Swift.String {
             return GGLocalization.shared.string("formula1.wind")
+        }
+
+        /// Winner
+        public static var winner: Swift.String {
+            return GGLocalization.shared.string("formula1.winner")
         }
 
         /// Wins
@@ -12758,7 +12793,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.currentApplication")
         }
 
-        /// This certificate is used by the installed FlashGram. Revoking it would prevent FlashGram from launching. Import the existing certificate and private key as a...
+        /// Apple has already issued a development certificate for this Apple ID. FlashGram was signed with it by another installer (such as Sideloadly), and AltStore do...
         public static var currentApplicationCertificateError: Swift.String {
             return GGLocalization.shared.string("signingManager.currentApplicationCertificateError")
         }

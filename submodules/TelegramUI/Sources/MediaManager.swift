@@ -312,17 +312,14 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.globalControlsDisposable.set((combineLatest(self.globalMediaPlayerState, self.presentationData)
         |> deliverOnMainQueue).startStrict(next: { stateAndType, presentationData in
             var updatedGlobalControlOptions = GlobalControlOptions()
-            if let (_, stateOrLoading, type) = stateAndType, case let .state(state) = stateOrLoading {
+            if let (_, stateOrLoading, type) = stateAndType, case .state = stateOrLoading {
                 if type == .music {
                     updatedGlobalControlOptions.insert(.previous)
                     updatedGlobalControlOptions.insert(.next)
                     updatedGlobalControlOptions.insert(.seek)
-                    switch state.status.status {
-                        case .playing, .buffering(_, true, _, _):
-                            updatedGlobalControlOptions.insert(.pause)
-                        default:
-                            updatedGlobalControlOptions.insert(.play)
-                    }
+                    // Bluetooth controls can send either explicit command after a long
+                    // pause. Keep both registered for the lifetime of the music item.
+                    updatedGlobalControlOptions.formUnion([.play, .pause])
                 }
             }
             
@@ -366,7 +363,11 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     }
                     nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = state.status.duration as NSNumber
                     nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = state.status.timestamp as NSNumber
-                    nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = (updatedGlobalControlOptions.contains(.pause) ? 1.0 : 0.0) as NSNumber
+                    if case .playing = state.status.status {
+                        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = 1.0 as NSNumber
+                    } else {
+                        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = 0.0 as NSNumber
+                    }
                     baseNowPlayingInfo = nowPlayingInfo
                     requestedArtwork = nextArtwork
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
@@ -840,37 +841,49 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     }
     
     @objc func playCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.playback(.play), type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.playback(.play), type: .music)
+        }
         
         return .success
     }
     
     @objc func pauseCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.playback(.pause), type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.playback(.pause), type: .music)
+        }
         
         return .success
     }
     
     @objc func previousTrackCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.previous, type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.previous, type: .music)
+        }
         
         return .success
     }
     
     @objc func nextTrackCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.next, type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.next, type: .music)
+        }
         
         return .success
     }
     
     @objc func togglePlayPauseCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.playback(.togglePlayPause), type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.playback(.togglePlayPause), type: .music)
+        }
         
         return .success
     }
     
     @objc func changePlaybackPositionCommandEvent(_ event: MPChangePlaybackPositionCommandEvent) -> MPRemoteCommandHandlerStatus {
-        self.playlistControl(.seek(event.positionTime), type: nil)
+        Queue.mainQueue().async { [weak self] in
+            self?.playlistControl(.seek(event.positionTime), type: .music)
+        }
         
         return .success
     }
