@@ -11793,7 +11793,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.widgetIdle")
         }
 
-        /// The song and large Play and Next buttons. From iOS 26 it is on the CarPlay screen too. Choose a playlist in Edit Widget
+        /// FlashGram's player in the storm of your theme: the song, Previous, Play and Next. From iOS 26 it is on the CarPlay screen too. Choose a playlist in Edit Widget
         public static var widgetInfo: Swift.String {
             return GGLocalization.shared.string("music.widgetInfo")
         }

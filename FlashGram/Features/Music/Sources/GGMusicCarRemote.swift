@@ -182,12 +182,13 @@ final class GGMusicCarRemote {
                 } else {
                     self.startPlaylist(playlistID, id: id, session: session, shuffled: shuffled, finish: finish)
                 }
-            case .next:
+            case .next, .previous:
                 if session.playerState != nil {
                     // The song that is left still plays for a moment, and the widget would show it once more.
+                    // "Previous" may also begin the same song again.
                     let left = session.requestedTrack?.id
-                    session.control(.next)
-                    self.wait(id, seconds: 2.0, until: { session.requestedTrack?.id != left }) { _ in
+                    session.control(command == .next ? .next : .previous)
+                    self.wait(id, seconds: command == .next ? 2.0 : 0.8, until: { session.requestedTrack?.id != left }) { _ in
                         self.awaitPlayback(id, session: session, finish: finish)
                     }
                 } else {

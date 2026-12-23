@@ -19,6 +19,11 @@ public struct GGMusicWidgetState: Codable, Equatable, Sendable {
     public var performer: String?
     /// The revision of the picture in `coverName`; `nil` when it is not this song's.
     public var cover: Int?
+    /// The length of the song, 0 when it is not known, and where it stands: the moment at which it would have begun
+    /// while it plays, the seconds behind it in a pause.
+    public var duration: Double = 0
+    public var startedAt: Date?
+    public var position: Double = 0
     /// A little after the end of the song. The app says when the next one starts, unless iOS has closed it.
     public var playingUntil: Date?
 

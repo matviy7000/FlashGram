@@ -119,26 +119,6 @@ final class Film {
     }
 }
 
-func encode(_ image: CGImage, _ type: String, _ quality: Double) -> Data {
-    let data = NSMutableData(), target = CGImageDestinationCreateWithData(data, type as CFString, 1, nil)!
-    CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-    CGImageDestinationFinalize(target)
-    return data as Data
-}
-
-/// Without the colour profile and the camera's notes: they would repeat in every picture.
-func bare(_ jpeg: Data) -> Data {
-    let bytes = [UInt8](jpeg)
-    var out = Array(bytes[0 ..< 2]), at = 2
-    while at + 4 <= bytes.count, bytes[at] == 0xff {
-        let marker = bytes[at + 1], length = Int(bytes[at + 2]) << 8 | Int(bytes[at + 3])
-        if marker == 0xda { break }
-        if !(0xe1 ... 0xef).contains(marker) { out += bytes[at ..< at + 2 + length] }
-        at += 2 + length
-    }
-    return Data(out + bytes[at...])
-}
-
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard arguments.count >= 2 else { print("usage: carspinner <folder of .f1car> <out> [team ...]"); exit(2) }
 if arguments[0] == "sheet" {
@@ -154,16 +134,7 @@ for team in teams where wanted.isEmpty || wanted.contains(team.id) {
     try autoreleasepool {
         let film = try Film(folder, team)
         let frames = (0 ..< rate * turn).map { index in autoreleasepool { bare(encode(film.frame(Double(index) / Double(rate * turn)), "public.jpeg", quality)) } }
-        var total = 0
-        for phase in 0 ..< rate {
-            // Two fonts for a phase: one has the even seconds, the other the odd ones.
-            for half in 0 ..< 2 {
-                let name = "F1Spin-\(team.id)-\(phase)\(half == 0 ? "a" : "b")"
-                let font = PictureFont(name: name, width: width, height: height, pictures: (0 ..< turn).map { $0 % 2 == half ? frames[$0 * rate + phase] : nil }).data()
-                total += font.count
-                try font.write(to: out.appendingPathComponent(name + ".ttf"))
-            }
-        }
+        let total = try PictureFont.write(film: team.id, frames: frames, rate: rate, width: width, height: height, to: out)
         try encode(film.frame(0, clear: true, scale: 2), "public.heic", 0.8).write(to: out.appendingPathComponent("F1Spin-\(team.id).heic"))
         try encode(film.frame(0), "public.jpeg", 0.85).write(to: out.appendingPathComponent("F1Spin-\(team.id).jpg"))
         print(team.id, total / 1024, "KB")

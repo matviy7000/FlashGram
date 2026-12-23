@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// Writes a TrueType font whose last digit is a picture. The digits themselves are empty: only the
 /// substitution of the last one brings a picture, so whatever fails, nothing wrong is drawn.
@@ -24,6 +25,21 @@ struct PictureFont {
 
     // Glyphs: 0 nothing, 1 colon and other signs, 2–11 digits, 12–21 the last digit.
     private static let sign = 1, digit = 2, last = 12, count = 22
+
+    /// Ten seconds of pictures as the fonts that `F1SpinningCar` plays. Returns their size.
+    static func write(film: String, frames: [Data], rate: Int, width: Int, height: Int, to out: URL) throws -> Int {
+        var total = 0
+        for phase in 0 ..< rate {
+            // Two fonts for a phase: one has the even seconds, the other the odd ones.
+            for half in 0 ..< 2 {
+                let name = "F1Spin-\(film)-\(phase)\(half == 0 ? "a" : "b")"
+                let font = PictureFont(name: name, width: width, height: height, pictures: (0 ..< 10).map { $0 % 2 == half ? frames[$0 * rate + phase] : nil }).data()
+                total += font.count
+                try font.write(to: out.appendingPathComponent(name + ".ttf"))
+            }
+        }
+        return total
+    }
 
     func data() -> Data {
         let advance = self.width * Self.em / self.height
@@ -193,4 +209,24 @@ struct PictureFont {
         out.data.replaceSubrange(headAt + 8 ..< headAt + 12, with: adjust.data)
         return out.data
     }
+}
+
+func encode(_ image: CGImage, _ type: String, _ quality: Double) -> Data {
+    let data = NSMutableData(), target = CGImageDestinationCreateWithData(data, type as CFString, 1, nil)!
+    CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    CGImageDestinationFinalize(target)
+    return data as Data
+}
+
+/// Without the colour profile and the camera's notes: they would repeat in every picture.
+func bare(_ jpeg: Data) -> Data {
+    let bytes = [UInt8](jpeg)
+    var out = Array(bytes[0 ..< 2]), at = 2
+    while at + 4 <= bytes.count, bytes[at] == 0xff {
+        let marker = bytes[at + 1], length = Int(bytes[at + 2]) << 8 | Int(bytes[at + 3])
+        if marker == 0xda { break }
+        if !(0xe1 ... 0xef).contains(marker) { out += bytes[at ..< at + 2 + length] }
+        at += 2 + length
+    }
+    return Data(out + bytes[at...])
 }

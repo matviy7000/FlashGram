@@ -19,6 +19,9 @@ public struct F1SpinningCar: View {
         self.start = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60 - 120)
     }
 
+    /// Another film made in the same way: the storm of the music widget (FlashGram/Features/Music/Tools/StormFilm).
+    public init(film: String, height: CGFloat, now: Date = Date()) { self.init(team: film, height: height, now: now) }
+
     /// The size of a picture for a height.
     public static func size(_ height: CGFloat) -> CGSize { return CGSize(width: height * 2, height: height) }
 

@@ -45,7 +45,7 @@ final class GGMusicWidgetPublisher {
         guard self.directory != nil else { return }
         var state = GGMusicWidgetState(language: GGLocalization.shared.languageCode, look: GGFlashState.shared.variant.rawValue)
         state.playlists = playlists
-        state.playingUntil = session.flatMap { self.playingUntil($0) }
+        self.place(session, in: &state)
         if let session, let track = session.requestedTrack {
             self.song = (session.playlistId, track.id, track.title.isEmpty ? GGStrings.Music.untitled : track.title, track.performer)
             self.loadCover(track, session: session)
@@ -61,23 +61,44 @@ final class GGMusicWidgetPublisher {
         self.publish(state)
     }
 
-    private func playingUntil(_ session: GGMusicSession) -> Date? {
-        guard session.isPlaying, let status = session.playerState?.status else {
+    /// Whether it plays, and where the song stands.
+    private func place(_ session: GGMusicSession?, in state: inout GGMusicWidgetState) {
+        guard let session else { return }
+        guard let status = session.playerState?.status, session.isPlaying || session.queueState?.loading != true else {
             // The next song is on its way: neither a pause nor the end.
-            guard session.queueState?.loading == true, session.queueState?.playedToEnd != true, let until = self.published?.playingUntil else { return nil }
-            return max(until, Date().addingTimeInterval(30))
+            guard session.queueState?.loading == true, session.queueState?.playedToEnd != true, let until = self.published?.playingUntil else { return }
+            state.playingUntil = max(until, Date().addingTimeInterval(30))
+            return
         }
-        guard status.duration > 1 else { return Date().addingTimeInterval(600) }
-        let rate = max(0.25, status.baseRate)
+        state.duration = status.duration > 1 ? status.duration : 0
+        guard session.isPlaying else {
+            state.position = min(max(0, status.timestamp), state.duration)
+            return
+        }
+        let rate = max(0.25, status.baseRate), now = Date()
         let elapsed = status.generationTimestamp > 0 ? max(0, CACurrentMediaTime() - status.generationTimestamp) * rate : 0
-        return Date().addingTimeInterval(max(0, status.duration - status.timestamp - elapsed) / rate + 15)
+        let position = max(0, status.timestamp + elapsed)
+        guard state.duration > 0 else {
+            state.playingUntil = now.addingTimeInterval(600)
+            return
+        }
+        // At another speed the song is as long as it takes to hear it.
+        state.duration /= rate
+        state.startedAt = now.addingTimeInterval(-min(position / rate, state.duration))
+        state.playingUntil = now.addingTimeInterval(max(0, state.duration - position / rate) + 15)
     }
 
     private func publish(_ state: GGMusicWidgetState) {
         guard let directory = self.directory else { return }
         var same = self.published
-        // The end moves a little with every report of the player. It matters after a seek or another round of the song.
-        if let old = same?.playingUntil, let new = state.playingUntil, abs(old.timeIntervalSince(new)) < 5 { same?.playingUntil = new }
+        // The place moves a little with every report of the player. It matters after a seek or another round of the song.
+        if let old = same?.startedAt, let new = state.startedAt, abs(old.timeIntervalSince(new)) < 2 {
+            same?.startedAt = new
+            same?.playingUntil = state.playingUntil
+        }
+        if let old = same?.position, abs(old - state.position) < 1 { same?.position = state.position }
+        if let old = same?.duration, abs(old - state.duration) < 1 { same?.duration = state.duration }
+        if state.startedAt == nil, let old = same?.playingUntil, let new = state.playingUntil, old.timeIntervalSinceNow > 60 { same?.playingUntil = new }
         guard same != state else { return }
         self.published = state
         try? state.write(directory: directory)

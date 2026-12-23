@@ -38,7 +38,7 @@ final class GGMusicCarCoreTests: XCTestCase {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
         let commands: [GGMusicCarCommand] = [
-            .play(playlistID: nil, shuffled: false), .play(playlistID: "a", shuffled: true), .next, .pause, .toggle(playlistID: nil), .toggle(playlistID: "a")
+            .play(playlistID: nil, shuffled: false), .play(playlistID: "a", shuffled: true), .next, .previous, .pause, .toggle(playlistID: nil), .toggle(playlistID: "a")
         ]
         for command in commands {
             let done = await GGMusicCarBus.send(command, timeout: 5.0)
@@ -58,6 +58,8 @@ final class GGMusicCarCoreTests: XCTestCase {
         state.playlists = [GGMusicCarPlaylist(id: "1", title: "Дорога", detail: "12")]
         state.title = "Пісня"
         state.cover = 7
+        state.duration = 200
+        state.startedAt = Date(timeIntervalSinceReferenceDate: -100)
         state.playingUntil = Date(timeIntervalSinceReferenceDate: 100)
         try state.write(directory: directory)
         XCTAssertEqual(GGMusicWidgetState.read(directory: directory), state)

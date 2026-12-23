@@ -192,7 +192,8 @@ final class GGLivingStormArt {
         return context
     }
 
-    private static func draw(_ variant: GGFlashThemeVariant, size: CGSize, clouds: CGImage, scale: CGFloat) -> GGLivingStormArt? {
+    /// Also draws the storm of the music widget (FlashGram/Features/Music/Tools/StormFilm).
+    static func draw(_ variant: GGFlashThemeVariant, size: CGSize, clouds: CGImage, scale: CGFloat) -> GGLivingStormArt? {
         let palette = self.palette(variant)
         guard let bank = self.bankTile(size, clouds: clouds), let smoke = self.hazeTile(CGSize(width: size.width * 1.5, height: size.height), palette),
               let embers = self.emberTile(size, palette, scale: 1.0),

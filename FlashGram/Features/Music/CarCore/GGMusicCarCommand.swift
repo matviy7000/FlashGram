@@ -4,6 +4,7 @@ public enum GGMusicCarCommand: Equatable, Sendable {
     /// `nil` continues the last playlist.
     case play(playlistID: String?, shuffled: Bool)
     case next
+    case previous
     case pause
     /// For a widget that does not know whether music plays. `nil` is the last playlist.
     case toggle(playlistID: String?)
@@ -15,6 +16,7 @@ public enum GGMusicCarCommand: Equatable, Sendable {
             result["playlist"] = playlistID
             return result
         case .next: return ["action": "next"]
+        case .previous: return ["action": "previous"]
         case .pause: return ["action": "pause"]
         case let .toggle(playlistID):
             var result = ["action": "toggle"]
@@ -27,6 +29,7 @@ public enum GGMusicCarCommand: Equatable, Sendable {
         switch payload["action"] {
         case "play": self = .play(playlistID: payload["playlist"], shuffled: payload["shuffled"] == "1")
         case "next": self = .next
+        case "previous": self = .previous
         case "pause": self = .pause
         case "toggle": self = .toggle(playlistID: payload["playlist"])
         default: return nil

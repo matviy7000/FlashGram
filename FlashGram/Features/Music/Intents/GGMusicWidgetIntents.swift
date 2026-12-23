@@ -39,6 +39,7 @@ public struct GGMusicControlIntent: AudioPlaybackIntent {
             self.playlistID = playlistID
         case .pause: self.action = "pause"
         case .next: self.action = "next"
+        case .previous: self.action = "previous"
         }
     }
 
@@ -48,6 +49,7 @@ public struct GGMusicControlIntent: AudioPlaybackIntent {
         case "play": command = .play(playlistID: self.playlistID, shuffled: false)
         case "pause": command = .pause
         case "next": command = .next
+        case "previous": command = .previous
         default: command = .toggle(playlistID: self.playlistID)
         }
         guard await GGMusicCarBus.send(command) else { throw GGMusicIntentError.unavailable }
