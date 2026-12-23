@@ -6489,11 +6489,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.career")
         }
 
-        /// Directory
-        public static var catalog: Swift.String {
-            return GGLocalization.shared.string("formula1.catalog")
-        }
-
         /// Choose
         public static var choose: Swift.String {
             return GGLocalization.shared.string("formula1.choose")
