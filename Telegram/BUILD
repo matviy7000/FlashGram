@@ -1246,6 +1246,8 @@ framework_exported_symbols(
     clients = [
         ":Main",
         ":Lib",
+        # The app binary links it directly, and it uses GGFormula1Core and GGMusicCarCore from this framework.
+        "//FlashGram/Features/Formula1:GGFormula1Intents",
         ":ShareExtensionLib",
         ":NotificationContentExtensionLib",
         ":BroadcastUploadExtensionLib",

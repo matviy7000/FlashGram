@@ -1553,7 +1553,7 @@ private final class NotificationServiceHandler {
 
                                 let pollCompletion: (NotificationContent, Message?) -> Void = { content, storedMessage in
                                     var content = content
-                                    ggMarkNotificationContent(&content.userInfo, media: customMedia) // GHOST: a «pinned» service message (GGNotificationServiceHooks.content)
+                                    ggMarkNotificationContent(&content.userInfo, media: storedMessage?.media.first(where: { $0 is TelegramMediaAction })) // GHOST: a «pinned» service message (GGNotificationServiceHooks.content)
 
                                     queue.async {
                                         guard let strongSelf = self, let stateManager = strongSelf.stateManager else {

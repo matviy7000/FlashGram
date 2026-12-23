@@ -6,8 +6,8 @@ The app target, its extensions and the frameworks they link are declared in `Tel
 
 `TelegramUIFramework`, `TelegramCoreFramework` and `WidgetRuntimeFramework` export only the symbols their clients use,
 which drops their unused public code along with the symbol tables (~5 MB of the `.ipa`).
-- **`TelegramUIFramework`:** clients are the app binary and the Share, Notification Content, Broadcast Upload and
-  Notification Service extensions.
+- **`TelegramUIFramework`:** clients are the app binary (with `GGFormula1Intents`, which it links directly) and the
+  Share, Notification Content, Broadcast Upload and Notification Service extensions.
 - **`TelegramCoreFramework`:** clients are TelegramUI, the app binary and all six extensions.
 - **`WidgetRuntimeFramework`** (the message widget runtime, under `TelegramUIFramework`): the client is TelegramUI. The
   runtime extension links it too, but its entry point targets iOS 26 and cannot be a client (clients compile for the
