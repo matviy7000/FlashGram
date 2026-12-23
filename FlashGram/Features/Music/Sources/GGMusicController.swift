@@ -316,6 +316,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private var appliedStyle: GGMusicThemeStyle?
     private var appliedLanguageCode: String?
     private var appliedRowsRevision = -1
+    private var offlinePlaylists: [String: Bool] = [:]
     private var appliedBarIconColor: UIColor?
     private var layout: ContainerViewLayout?
     private let subscriptions = DisposableSet()
@@ -561,9 +562,18 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         return self.query.isEmpty || text.localizedCaseInsensitiveContains(self.query)
     }
 
+    /// Read once per refresh: a card must not look up its songs' files again whenever it scrolls into view.
+    private func hasOfflineTracks(_ playlist: GGMusicPlaylist) -> Bool {
+        if let known = self.offlinePlaylists[playlist.id] { return known }
+        let result = playlist.tracks.contains { GGMusicLibrary.isOffline($0, context: self.session.context) }
+        self.offlinePlaylists[playlist.id] = result
+        return result
+    }
+
     func refresh() {
         self.title = self.screenTitle
         guard self.isNodeLoaded else { return }
+        self.offlinePlaylists.removeAll()
         self.needsAppearanceRefresh = false
         let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
         self.appliedRowsRevision = self.session.rowsRevision
@@ -1160,7 +1170,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                 card.open = nil
                 card.makeMenu = nil
                 guard let playlist else { continue }
-                let offline = playlist.tracks.contains { GGMusicLibrary.isOffline($0, context: self.session.context) }
+                let offline = self.hasOfflineTracks(playlist)
                 card.display(playlist, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor,
                              foreground: colors.itemPrimaryTextColor, secondary: colors.itemSecondaryTextColor, offline: offline)
                 card.open = { [weak self] in
