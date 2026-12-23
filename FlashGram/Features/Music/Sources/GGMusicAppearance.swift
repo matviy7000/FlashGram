@@ -138,6 +138,8 @@ enum GGMusicAppearance {
     static let style = GGSetting<GGMusicThemeStyle>("music.themeStyle", default: .appleMusic)
     static let followsFlash = GGSetting<Bool>("music.themeFollowsFlash", default: true)
     static let layoutMode = GGSetting<GGMusicPlaylistLayout>("music.playlistLayoutMode", default: .grid)
+    /// Continues the last playlist when the phone connects to CarPlay.
+    static let playsInCar = GGSetting<Bool>("music.playsInCar", default: true)
 
     static func selectStyle(_ style: GGMusicThemeStyle) {
         GGSettingsStore.shared.performBatchChanges {

@@ -87,5 +87,16 @@
   "music.trackCount#other": "{count} трека",
   "music.unavailable": "Больше недоступно",
   "music.untitled": "Трек без названия",
-  "music.upNext": "Далее в очереди"
+  "music.upNext": "Далее в очереди",
+  "music.carPlayDownloads": "Загрузки",
+  "music.carPlayThemes": "Темы",
+  "music.carPlayAccountUnavailable": "Войди во FlashGram, чтобы открыть плейлисты.",
+  "music.carPlayLocked": "Разблокируй FlashGram, чтобы открыть музыкальную библиотеку.",
+  "music.carPlayOfflineEmpty": "В этом плейлисте нет загруженных треков.",
+  "music.carPlayDownloadedCount": "{count} офлайн",
+  "music.carPlayPreviousPage": "Предыдущая страница",
+  "music.carPlayNextPage": "Следующая страница",
+  "music.carPlayAutoplay": "Включать музыку с CarPlay",
+  "music.carPlayOpenShortcuts": "Открыть «Команды»",
+  "music.carPlayInfo": "Пока FlashGram открыт, музыка продолжится сразу после подключения CarPlay. Чтобы она включалась и при закрытом FlashGram, один раз создай автоматизацию: «Команды» → Автоматизация → CarPlay → подключение и запуск без подтверждения → действие «Play FlashGram Music». Загруженные треки играют без интернета. Переключай треки кнопками авто или на экране «Исполняется». Для отдельной иконки FlashGram в CarPlay нужно разрешение, которое выдаёт только Apple."
 }

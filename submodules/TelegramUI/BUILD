@@ -90,6 +90,7 @@ swift_library(
         "//FlashGram/GGHooks:GGHooks",
         "//FlashGram/GGSettingsUI:GGSettingsUI",
         "//FlashGram/Features:GGFeatures",
+        "//FlashGram/Features/Music:GGMusic",
         # GHOST: imported directly by upstream files the features own (W2-3, W2-4)
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//FlashGram/Features/Appearance:GGAppearanceSettings",

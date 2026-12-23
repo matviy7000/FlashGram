@@ -76,6 +76,13 @@ final class GGMusicSession {
     var isDownloading: Bool { return self.offlineSearch != nil || self.downloadState.running }
     private(set) var playerState: SharedMediaPlayerItemPlaybackState?
     private(set) var queueState: SharedMediaPlaylistState?
+    var isPlaying: Bool {
+        switch self.playerState?.status.status {
+        case .playing: return true
+        case let .buffering(_, whilePlaying, _, _): return whilePlaying
+        case .paused, nil: return false
+        }
+    }
     private(set) var requestedTrack: GGMusicTrack?
     private var playback: GGMusicPlaybackPlaylist?
     var upcomingTracks: [GGMusicTrack] { return self.playback?.upcomingTracks ?? [] }
@@ -95,7 +102,8 @@ final class GGMusicSession {
         playlist.updateArtwork(GGMusicArtwork.resolvedPlaybackAlbumArt(data, track: current.track, reference: reference), trackID: current.track.id)
     }
     private var startShuffled = false
-    private var playlistId: String?
+    private(set) var playlistId: String?
+    private var downloadedPlaybackOnly = false
     private var queue: MetaDisposable?
     private var sleepTimer: Foundation.Timer?
     var hasSleepTimer: Bool { return self.sleepTimer != nil }
@@ -103,6 +111,7 @@ final class GGMusicSession {
     private let artworkBackfill = MetaDisposable()
     private var artworkRequested = false
     private var artworkOnline = false
+    var isNetworkAvailable: Bool { return self.artworkOnline }
     private var artworkBackfillRunning = false
     private var artworkBackfillGeneration = UUID()
     private var artworkBackfillSnapshot: LibrarySnapshot?
@@ -136,6 +145,7 @@ final class GGMusicSession {
                 self.artworkBackfill.set(nil)
                 self.artworkBackfillRunning = false
             }
+            self.changed(rows: true)
         }))
         self.disposables.add((GGMusicLibrary.playlists.snapshots(for: context.account.id.gg)
         |> deliverOnMainQueue).start(next: { [weak self] snapshot in
@@ -143,7 +153,8 @@ final class GGMusicSession {
             self.librarySnapshot = snapshot
             let playlists = snapshot.value
             if let id = self.playlistId {
-                self.playback?.updateTracks(playlists.first(where: { $0.id == id })?.tracks ?? [])
+                let tracks = playlists.first(where: { $0.id == id })?.tracks ?? []
+                self.playback?.updateTracks(self.downloadedPlaybackOnly ? tracks.filter { GGMusicLibrary.isOffline($0, context: self.context) } : tracks)
             }
             // A synchronous playback observer may have saved another snapshot already.
             guard self.librarySnapshot == snapshot, snapshot == GGMusicLibrary.playlists.snapshot(for: context.account.id.gg) else { return }
@@ -221,6 +232,31 @@ final class GGMusicSession {
         self.startPlayback(track, tracks: saved.tracks, playlistId: id, shuffled: shuffled)
     }
 
+    /// Both screens use the existing Telegram MediaManager and the same library.
+    /// A downloads-only queue never resolves a removed file through the network.
+    @discardableResult
+    func playCarPlayTrack(id: String, playlistID: String, downloadedOnly: Bool, shuffled: Bool = false) -> Bool {
+        guard let playlist = self.playlists.first(where: { $0.id == playlistID }),
+              let requested = playlist.tracks.first(where: { $0.id == id }) else { return false }
+        let localOnly = downloadedOnly || (!self.isNetworkAvailable && GGMusicLibrary.isOffline(requested, context: self.context))
+        let tracks = playlist.tracks.filter { track in
+            track.externalURL == nil && (!localOnly || GGMusicLibrary.isOffline(track, context: self.context))
+        }
+        guard let track = tracks.first(where: { $0.id == id }) else { return false }
+        return self.startPlayback(track, tracks: tracks, playlistId: playlistID, shuffled: shuffled, downloadedOnly: localOnly)
+    }
+
+    /// The song a car, a widget or Siri starts a playlist with. Without a connection the
+    /// downloaded songs are chosen, and saved songs before service links that need a lookup.
+    func firstCarTrack(in playlist: GGMusicPlaylist, preferredID: String? = nil, downloadedOnly: Bool = false, shuffled: Bool = false) -> GGMusicTrack? {
+        let downloads = playlist.tracks.filter { GGMusicLibrary.isOffline($0, context: self.context) }
+        let tracks = downloadedOnly || (!self.isNetworkAvailable && !downloads.isEmpty) ? downloads : playlist.tracks
+        let native = tracks.filter { $0.externalURL == nil }
+        let candidates = native.isEmpty ? tracks : native
+        if let preferredID, let track = candidates.first(where: { $0.id == preferredID }) { return track }
+        return shuffled ? candidates.randomElement() : candidates.first
+    }
+
     /// Shows a row in the player before its recording has been found, so opening
     /// the player on tap has a title and cover instead of the previous song.
     func preview(_ track: GGMusicTrack) {
@@ -245,7 +281,7 @@ final class GGMusicSession {
     @discardableResult
     private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false,
                                initialReference: FileMediaReference? = nil,
-                               temporaryAudio: GGMusicInternetAudio.Prepared? = nil) -> Bool {
+                               temporaryAudio: GGMusicInternetAudio.Prepared? = nil, downloadedOnly: Bool = false) -> Bool {
         let wasFinding = self.isFindingAudio
         self.cancelServiceLookup()
         defer { if wasFinding { self.changed(rows: true) } }
@@ -256,6 +292,7 @@ final class GGMusicSession {
         self.playerState = nil
         self.requestedTrack = track
         self.playlistId = playlistId
+        self.downloadedPlaybackOnly = downloadedOnly
         let context = self.context
         var firstReference = initialReference
         let playlist = GGMusicPlaybackPlaylist(id: "\(context.account.id.gg):\(playlistId ?? "direct"):\(UUID().uuidString)", tracks: tracks, startId: track.id, session: self, albumArt: { selected, reference in
@@ -269,7 +306,7 @@ final class GGMusicSession {
             // The resolver keeps temporary audio alive for as long as the native
             // player can resolve or repeat it.
             let directory = selected.id == track.id ? temporaryAudio?.directory : nil
-            return GGMusicLibrary.playbackReference(selected, context: context, localDirectory: directory)
+            return GGMusicLibrary.playbackReference(selected, context: context, localDirectory: directory, requireOffline: downloadedOnly)
         })
         guard self.generation == token, self.isCurrent(action) else { playlist.invalidate(); return false }
         self.playback = playlist
@@ -429,6 +466,7 @@ final class GGMusicSession {
         self.queueState = nil
         self.requestedTrack = nil
         self.playlistId = nil
+        self.downloadedPlaybackOnly = false
         previous?.invalidate()
         // Dispose only the detached subscription, after stopping owned audio. Either
         // cancellation or disposal can synchronously create a new playback/subscription.

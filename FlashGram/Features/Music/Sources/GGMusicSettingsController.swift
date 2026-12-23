@@ -110,6 +110,36 @@ final class GGMusicSettingsController: ViewController {
             }, for: .touchUpInside)
             self.stack.addArrangedSubview(button)
         }
+
+        let carPlayHeading = UILabel()
+        carPlayHeading.font = .preferredFont(forTextStyle: .headline)
+        carPlayHeading.textColor = text
+        carPlayHeading.text = "CarPlay"
+        carPlayHeading.accessibilityTraits.insert(.header)
+        if let last = self.stack.arrangedSubviews.last { self.stack.setCustomSpacing(24, after: last) }
+        self.stack.addArrangedSubview(carPlayHeading)
+        let playsInCar = GGMusicAppearance.playsInCar.value
+        let autoplay = self.choice(GGStrings.Music.carPlayAutoplay, symbol: "circle", selected: playsInCar,
+                                   accent: accent, fill: surface, text: text)
+        autoplay.addAction(UIAction { [weak self] _ in
+            GGMusicAppearance.playsInCar.set(!playsInCar)
+            self?.refresh()
+        }, for: .touchUpInside)
+        let shortcuts = self.choice(GGStrings.Music.carPlayOpenShortcuts, symbol: "arrow.up.forward.app", selected: false,
+                                    accent: accent, fill: surface, text: text)
+        shortcuts.addAction(UIAction { _ in
+            if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
+        }, for: .touchUpInside)
+        for button in [autoplay, shortcuts] {
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+            self.stack.addArrangedSubview(button)
+        }
+        let carPlayInfo = UILabel()
+        carPlayInfo.numberOfLines = 0
+        carPlayInfo.font = .preferredFont(forTextStyle: .footnote)
+        carPlayInfo.textColor = data.theme.list.itemSecondaryTextColor
+        carPlayInfo.text = GGStrings.Music.carPlayInfo
+        self.stack.addArrangedSubview(carPlayInfo)
     }
 
     private func choice(_ title: String, symbol: String, selected: Bool, accent: UIColor, fill: UIColor, text: UIColor) -> UIButton {

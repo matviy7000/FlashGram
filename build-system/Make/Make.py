@@ -667,6 +667,13 @@ def build(bazel, arguments):
     bazel_command_line.set_configuration(arguments.configuration)
     if arguments.compileOnly:
         bazel_command_line.common_build_args += ['--features=disable_legacy_signing']
+        # Only the .ipa is kept: symbols for crash reports would cost the runner time, memory and disk.
+        bazel_command_line.configuration_args = [
+            argument for argument in bazel_command_line.configuration_args
+            if argument not in ('--apple_generate_dsym', '--output_groups=+dsyms')
+        ]
+    if arguments.carplayAudio:
+        bazel_command_line.common_build_args += ['--//Telegram:carplayAudio']
     if arguments.sideload:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):
             installer_dir = os.path.join('FlashGram', 'Features', 'SigningManager', 'Native')
@@ -1186,6 +1193,11 @@ if __name__ == '__main__':
         '--sideloadWidgets',
         action='store_true',
         help='Include the WidgetKit extension and shared App Group in a sideload package.'
+    )
+    buildParser.add_argument(
+        '--carplayAudio',
+        action='store_true',
+        help='Request CarPlay audio capability. The final signing profile must grant com.apple.developer.carplay-audio.'
     )
     buildParser.add_argument(
         '--compileOnly',

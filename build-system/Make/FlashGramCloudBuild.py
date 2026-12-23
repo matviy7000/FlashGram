@@ -145,7 +145,7 @@ def build(env):
     print('Built {}'.format(destination))
 
 
-def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None, include_widgets=False):
+def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None, include_widgets=False, include_carplay_audio=False):
     if platform.machine() != 'arm64':
         raise ValueError('The FlashGram device build requires an Apple silicon runner.')
     with (ROOT / 'build-system' / 'flashgram-configuration.example.json').open() as source:
@@ -184,6 +184,8 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cach
                         '--buildNumber=' + build_number])
         if include_widgets:
             command.append('--sideloadWidgets')
+        if include_carplay_audio:
+            command.append('--carplayAudio')
         if keep_going:
             command.append('--continueOnError')
         run(*command)
@@ -200,6 +202,8 @@ if __name__ == '__main__':
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
     parser.add_argument('--include-widgets', action='store_true', help='Build or package the optional WidgetKit extension.')
+    parser.add_argument('--include-carplay-audio', action='store_true',
+                        help='Request the CarPlay audio entitlement for an Apple-approved signing profile.')
     parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
     device_build = arguments.verify_only or arguments.ipa_output is not None
@@ -221,7 +225,8 @@ if __name__ == '__main__':
             build(os.environ)
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,
-                                         keep_going=arguments.keep_going, cache_dir=arguments.cache_dir, include_widgets=arguments.include_widgets)
+                                         keep_going=arguments.keep_going, cache_dir=arguments.cache_dir, include_widgets=arguments.include_widgets,
+                                         include_carplay_audio=arguments.include_carplay_audio)
             verify_ipa(ipa, bundle_id)
             destination = arguments.ipa_output
             if destination is not None:

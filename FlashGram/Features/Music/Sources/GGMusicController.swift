@@ -1921,6 +1921,7 @@ final class GGMusicController: GGMusicScreen, GGRootTabIdentifying {
         self.tabBarItem.title = GGStrings.Music.title
         self.tabBarItem.image = Self.tabIcon
         self.tabBarItem.selectedImage = Self.tabIcon
+        GGMusicCarPlayBridge.attach(self.session)
     }
 
     required init(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -1,0 +1,46 @@
+import Foundation
+import XCTest
+import GGMusicCarCore
+
+@MainActor
+final class GGMusicCarCoreTests: XCTestCase {
+    func testStateRoundTrip() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertNil(GGMusicCarState.read(directory: directory))
+        XCTAssertNil(GGMusicCarState.read(directory: nil))
+
+        let state = GGMusicCarState(playlists: [GGMusicCarPlaylist(id: "1", title: "Дорога", detail: "12")], playlistID: "1", trackID: "t")
+        try state.write(directory: directory)
+        XCTAssertEqual(GGMusicCarState.read(directory: directory), state)
+    }
+
+    func testCommandReachesTheHandlerOnceAndReturnsItsResult() async {
+        var received: [GGMusicCarCommand] = []
+        let observer = GGMusicCarBus.observe { command, completion in
+            received.append(command)
+            // Later than the first repeat: a repeated command must not run twice.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { MainActor.assumeIsolated { completion(command != .next) } }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let played = await GGMusicCarBus.send(.play(playlistID: "a", shuffled: true), timeout: 5.0)
+        let skipped = await GGMusicCarBus.send(.next, timeout: 5.0)
+        XCTAssertTrue(played)
+        XCTAssertFalse(skipped)
+        XCTAssertEqual(received, [.play(playlistID: "a", shuffled: true), .next])
+    }
+
+    func testCommandWaitsForAPlayerThatStartsLater() async {
+        var observer: NSObjectProtocol?
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            MainActor.assumeIsolated {
+                observer = GGMusicCarBus.observe { _, completion in completion(true) }
+            }
+        }
+        let started = await GGMusicCarBus.send(.next, timeout: 5.0)
+        XCTAssertTrue(started)
+        observer.map(NotificationCenter.default.removeObserver)
+        let unanswered = await GGMusicCarBus.send(.next, timeout: 0.5)
+        XCTAssertFalse(unanswered)
+    }
+}

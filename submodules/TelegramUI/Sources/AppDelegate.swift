@@ -1,4 +1,6 @@
 import UIKit
+import CarPlay
+import GGMusic
 import GGHooks
 import GGCore
 import SwiftSignalKit
@@ -1913,12 +1915,24 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         // Only the application-role scene owns the app's window and drives app-wide life-cycle
-        // state. Other roles (e.g. an external display) get no delegate at all, so they cannot
-        // take the account offline or dismiss overlays while the app is foreground on the phone.
+        // state. CarPlay owns its independent template interface and shares the music player.
+        // Other display roles do not drive the phone's window or account life cycle.
         if connectingSceneSession.role == .windowApplication {
             configuration.delegateClass = SceneDelegate.self
+        } else if connectingSceneSession.role == .carTemplateApplication {
+            let carPlay = UISceneConfiguration(name: "FlashGram Music", sessionRole: connectingSceneSession.role)
+            carPlay.sceneClass = CPTemplateApplicationScene.self
+            carPlay.delegateClass = GGMusicCarPlaySceneDelegate.self
+            return carPlay
         }
         return configuration
+    }
+
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        if intent is INPlayMediaIntent {
+            return GGMusicPlayMediaIntentHandler()
+        }
+        return nil
     }
 
     func attach(scene: UIWindowScene, connectionOptions: UIScene.ConnectionOptions) {

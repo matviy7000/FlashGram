@@ -89,5 +89,16 @@
   "music.trackCount#zero": "{count} مقطع",
   "music.unavailable": "لم يعد متاحًا",
   "music.untitled": "مقطع بلا عنوان",
-  "music.upNext": "التالي في قائمة الانتظار"
+  "music.upNext": "التالي في قائمة الانتظار",
+  "music.carPlayDownloads": "التنزيلات",
+  "music.carPlayThemes": "السمات",
+  "music.carPlayAccountUnavailable": "سجّل الدخول إلى FlashGram للوصول إلى قوائم التشغيل.",
+  "music.carPlayLocked": "افتح قفل FlashGram للوصول إلى مكتبة الموسيقى.",
+  "music.carPlayOfflineEmpty": "لا توجد مقاطع منزلة في قائمة التشغيل هذه.",
+  "music.carPlayDownloadedCount": "{count} دون اتصال",
+  "music.carPlayPreviousPage": "الصفحة السابقة",
+  "music.carPlayNextPage": "الصفحة التالية",
+  "music.carPlayAutoplay": "تشغيل الموسيقى عند اتصال CarPlay",
+  "music.carPlayOpenShortcuts": "فتح الاختصارات",
+  "music.carPlayInfo": "عندما يكون FlashGram مفتوحًا تستمر الموسيقى فور اتصال CarPlay. ولتشغيلها وFlashGram مغلق، أنشئ أتمتة مرة واحدة: الاختصارات ← الأتمتة ← CarPlay ← عند الاتصال والتشغيل فورًا ← إجراء «Play FlashGram Music». تعمل الأغاني المنزّلة دون اتصال. بدّل الأغاني بأزرار السيارة أو من شاشة «قيد التشغيل الآن». ظهور أيقونة منفصلة لـ FlashGram في CarPlay يتطلب إذنًا تمنحه Apple فقط."
 }

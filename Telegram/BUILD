@@ -99,6 +99,25 @@ config_setting(
     flag_values = {":sideload": "True", ":sideloadWidgets": "True"},
 )
 
+# The CarPlay audio capability requires an Apple-approved provisioning profile.
+# Keep the regular sideload packages compatible with ordinary developer accounts.
+bool_flag(
+    name = "carplayAudio",
+    build_setting_default = False,
+)
+config_setting(
+    name = "carplayAudioSetting",
+    flag_values = {":carplayAudio": "True"},
+)
+config_setting(
+    name = "sideloadCarplayAudioSetting",
+    flag_values = {":sideload": "True", ":carplayAudio": "True"},
+)
+config_setting(
+    name = "sideloadWidgetsCarplayAudioSetting",
+    flag_values = {":sideload": "True", ":sideloadWidgets": "True", ":carplayAudio": "True"},
+)
+
 bool_flag(
     name = "disableProvisioningProfiles",
     build_setting_default = False,
@@ -684,24 +703,49 @@ official_background_gpu_fragment = """
 """
 background_gpu_fragment = official_background_gpu_fragment if telegram_bundle_id == "ph.telegra.Telegraph" else ""
 
+carplay_audio_fragment = """
+<key>com.apple.developer.carplay-audio</key>
+<true/>
+"""
+
+telegram_entitlement_fragments = [
+    aps_fragment,
+    app_groups_fragment,
+    application_id_fragment,
+    siri_fragment,
+    associated_domains_fragment,
+    icloud_fragment,
+    apple_pay_merchants_fragment,
+    unrestricted_voip_fragment,
+    carplay_fragment,
+    communication_notifications_fragment,
+    notification_filtering_fragment,
+    signin_fragment,
+    background_gpu_fragment,
+]
+
 plist_fragment(
     name = "TelegramEntitlements",
     extension = "entitlements",
-    template = "".join([
-        aps_fragment,
-        app_groups_fragment,
-        application_id_fragment,
-        siri_fragment,
-        associated_domains_fragment,
-        icloud_fragment,
-        apple_pay_merchants_fragment,
-        unrestricted_voip_fragment,
-        carplay_fragment,
-        communication_notifications_fragment,
-        notification_filtering_fragment,
-        signin_fragment,
-        background_gpu_fragment,
-    ])
+    template = "".join(telegram_entitlement_fragments),
+)
+
+plist_fragment(
+    name = "TelegramCarplayAudioEntitlements",
+    extension = "entitlements",
+    template = "".join(telegram_entitlement_fragments) + carplay_audio_fragment,
+)
+
+plist_fragment(
+    name = "FlashGramSideloadCarplayAudioEntitlements",
+    extension = "entitlements",
+    template = application_id_fragment + carplay_audio_fragment,
+)
+
+plist_fragment(
+    name = "FlashGramSideloadWidgetsCarplayAudioEntitlements",
+    extension = "entitlements",
+    template = application_id_fragment + app_groups_fragment + carplay_audio_fragment,
 )
 
 plist_fragment(
@@ -2041,8 +2085,13 @@ plist_fragment(
     <string>You can use Siri to send messages.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>We need this to transcribe audio messages on your request.</string>
+    <key>INIntentsSupported</key>
+    <array>
+        <string>INPlayMediaIntent</string>
+    </array>
     <key>NSUserActivityTypes</key>
     <array>
+        <string>INPlayMediaIntent</string>
         <string>INSendMessageIntent</string>
         <string>INStartCallIntent</string>
         <string>RemindAboutChatIntent</string>
@@ -2065,6 +2114,17 @@ plist_fragment(
                     <string>Default Configuration</string>
                     <key>UISceneDelegateClassName</key>
                     <string>SceneDelegate</string>
+                </dict>
+            </array>
+            <key>CPTemplateApplicationSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key>
+                    <string>FlashGram Music</string>
+                    <key>UISceneClassName</key>
+                    <string>CPTemplateApplicationScene</string>
+                    <key>UISceneDelegateClassName</key>
+                    <string>GGMusicCarPlaySceneDelegate</string>
                 </dict>
             </array>
         </dict>
@@ -2245,6 +2305,9 @@ ios_application(
         "//conditions:default": ":Telegram_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = select({
+        ":sideloadWidgetsCarplayAudioSetting": ":FlashGramSideloadWidgetsCarplayAudioEntitlements.entitlements",
+        ":sideloadCarplayAudioSetting": ":FlashGramSideloadCarplayAudioEntitlements.entitlements",
+        ":carplayAudioSetting": ":TelegramCarplayAudioEntitlements.entitlements",
         ":sideloadWidgetsSetting": ":FlashGramSideloadWithWidgetsEntitlements.entitlements",
         ":sideloadSetting": ":FlashGramSideloadEntitlements.entitlements",
         "//conditions:default": ":TelegramEntitlements.entitlements",

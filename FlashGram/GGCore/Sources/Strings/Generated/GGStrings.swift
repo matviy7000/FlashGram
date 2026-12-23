@@ -11013,6 +11013,61 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.cancelDownloads")
         }
 
+        /// Sign in to FlashGram to access your playlists.
+        public static var carPlayAccountUnavailable: Swift.String {
+            return GGLocalization.shared.string("music.carPlayAccountUnavailable")
+        }
+
+        /// Play when CarPlay connects
+        public static var carPlayAutoplay: Swift.String {
+            return GGLocalization.shared.string("music.carPlayAutoplay")
+        }
+
+        /// {count} offline
+        public static func carPlayDownloadedCount(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.format("music.carPlayDownloadedCount", [("count", Swift.String(count))])
+        }
+
+        /// Downloads
+        public static var carPlayDownloads: Swift.String {
+            return GGLocalization.shared.string("music.carPlayDownloads")
+        }
+
+        /// While FlashGram is open, music continues as soon as CarPlay connects. To start it when FlashGram is closed too, set up an automation once: Shortcuts → Automa...
+        public static var carPlayInfo: Swift.String {
+            return GGLocalization.shared.string("music.carPlayInfo")
+        }
+
+        /// Unlock FlashGram to access your music library.
+        public static var carPlayLocked: Swift.String {
+            return GGLocalization.shared.string("music.carPlayLocked")
+        }
+
+        /// Next page
+        public static var carPlayNextPage: Swift.String {
+            return GGLocalization.shared.string("music.carPlayNextPage")
+        }
+
+        /// No downloaded tracks in this playlist.
+        public static var carPlayOfflineEmpty: Swift.String {
+            return GGLocalization.shared.string("music.carPlayOfflineEmpty")
+        }
+
+        /// Open Shortcuts
+        public static var carPlayOpenShortcuts: Swift.String {
+            return GGLocalization.shared.string("music.carPlayOpenShortcuts")
+        }
+
+        /// Previous page
+        public static var carPlayPreviousPage: Swift.String {
+            return GGLocalization.shared.string("music.carPlayPreviousPage")
+        }
+
+        /// Themes
+        public static var carPlayThemes: Swift.String {
+            return GGLocalization.shared.string("music.carPlayThemes")
+        }
+
         /// Clear selection
         public static var clearSelection: Swift.String {
             return GGLocalization.shared.string("music.clearSelection")

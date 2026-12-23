@@ -2,6 +2,7 @@ import Foundation
 import GGCore
 import GGHooks
 import GGSettingsUI
+import TelegramCore
 
 public enum GGMusicModule {
     public static func register() {
@@ -10,7 +11,12 @@ public enum GGMusicModule {
         let _ = GGMusicAppearance.style
         let _ = GGMusicAppearance.followsFlash
         let _ = GGMusicAppearance.layoutMode
+        let _ = GGMusicAppearance.playsInCar
         self.registerAppearanceSettings()
+        MainActor.assumeIsolated { GGMusicCarRemote.shared.start() }
+        GGAccountHooks.accountWillBeRemoved.register { id in
+            DispatchQueue.main.async { GGMusicCarPlayBridge.accountRemoved(id: id.int64) }
+        }
         GGRootHooks.additionalTabs.register { context in
             return [GGMusicController(context: context)]
         }

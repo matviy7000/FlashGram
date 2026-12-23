@@ -351,7 +351,7 @@ enum GGMusicLibrary {
 
     /// Search returns locally-rendered messages, not stored history. Resolve an online item through
     /// the engine instead of assuming transaction.getMessage() can find an imported old post.
-    static func playbackReference(_ track: GGMusicTrack, context: AccountContext, localDirectory: URL? = nil) -> Signal<FileMediaReference?, NoError> {
+    static func playbackReference(_ track: GGMusicTrack, context: AccountContext, localDirectory: URL? = nil, requireOffline: Bool = false) -> Signal<FileMediaReference?, NoError> {
         if let audio = track.localAudio {
             let directory = localDirectory ?? Self.directory(context)
             guard isOffline(track, directory: directory) else { return .single(nil) }
@@ -374,6 +374,7 @@ enum GGMusicLibrary {
                 return .standalone(media: file.withUpdatedResource(resource))
             }
         }
+        if requireOffline { return .single(nil) }
         return onlineReference(track, context: context)
     }
 

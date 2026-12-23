@@ -2,12 +2,30 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
+# Shared by the player and the App Intents that start it from Shortcuts and Siri.
+swift_library(
+    name = "GGMusicCarCore",
+    module_name = "GGMusicCarCore",
+    srcs = glob(["CarCore/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    visibility = ["//visibility:public"],
+)
+
+# Compiled into //FlashGram/Features/Formula1:GGFormula1Intents, the one module the app's
+# App Intents metadata comes from.
+filegroup(
+    name = "MusicIntentSources",
+    srcs = glob(["Intents/*.swift"]),
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "GGMusic",
     module_name = "GGMusic",
     srcs = glob(["Sources/**/*.swift"]),
     copts = ["-warnings-as-errors"],
     deps = [
+        ":GGMusicCarCore",
         "//FlashGram/Features/Appearance:GGAppearanceSettings",
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//FlashGram/GGCore:GGCore",
@@ -50,6 +68,13 @@ swift_test(
     srcs = ["Sources/GGMusicLibraryAction.swift", "Tests/GGMusicLibraryActionTests.swift"],
     copts = ["-warnings-as-errors"],
     deps = ["//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit"],
+)
+
+swift_test(
+    name = "GGMusicCarCoreTests",
+    srcs = ["Tests/GGMusicCarCoreTests.swift"],
+    copts = ["-warnings-as-errors"],
+    deps = [":GGMusicCarCore"],
 )
 
 # Real library, scanner, playlist and download queue; only network/clock/IO effects
