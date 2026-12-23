@@ -73,7 +73,9 @@ private final class F1LauncherController: ViewController, GGRootTabIdentifying, 
 
 final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     private let model: F1CenterModel
-    private lazy var host = UIHostingController(rootView: F1RootView(model: model, returnToFlashGram: { [weak self] in
+    private let motion: F1PageMotion
+    private var isPullingPage = false
+    private lazy var host = UIHostingController(rootView: F1RootView(model: model, motion: motion, returnToFlashGram: { [weak self] in
         guard let self, let navigation = self.navigationController as? NavigationController else { return }
         navigation.filterController(self, animated: true)
     }))
@@ -89,6 +91,7 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     @MainActor init(context: AccountContext, link: F1DeepLink?) {
         let colors = F1Colors(dark: true)
         self.model = F1CenterModel(account: context.account.id.int64, colors: colors, link: link)
+        self.motion = F1PageMotion()
         super.init(navigationBarPresentationData: nil)
         self.statusBar.statusBarStyle = .White
         self.title = GGStrings.Formula1.title
@@ -108,23 +111,42 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         // Formula 1 owns horizontal navigation. The Telegram navigation stack
         // must never interpret these drags as a request to leave racing mode.
         self.displayNode.view.disablesInteractiveTransitionGestureRecognizerNow = { true }
-        let swipe = UIPanGestureRecognizer(target: self, action: #selector(self.swipeTabs(_:)))
+        let swipe = UIPanGestureRecognizer(target: self, action: #selector(self.swipe(_:)))
         swipe.maximumNumberOfTouches = 1
         swipe.delegate = self
         self.host.view.addGestureRecognizer(swipe)
     }
 
-    @objc private func swipeTabs(_ gesture: UIPanGestureRecognizer) {
-        guard gesture.state == .ended, let view = gesture.view else { return }
-        let movement = gesture.translation(in: view)
-        guard abs(movement.x) > 55, abs(movement.x) > abs(movement.y) * 1.35,
-              let index = F1Tab.allCases.firstIndex(of: model.tab) else { return }
-        let rtl = GGLocalization.shared.languageCode == "ar"
-        let next = index + ((movement.x < 0) != rtl ? 1 : -1)
-        guard F1Tab.allCases.indices.contains(next) else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.35, dampingFraction: 0.82)) {
+    /// Across an open page the finger pulls it back; across a tab it turns to the next one.
+    @objc private func swipe(_ gesture: UIPanGestureRecognizer) {
+        guard let view = gesture.view else { return }
+        let side: CGFloat = GGLocalization.shared.languageCode == "ar" ? -1 : 1
+        let movement = gesture.translation(in: view), x = movement.x * side, speed = gesture.velocity(in: view).x * side
+        switch gesture.state {
+        case .began:
+            isPullingPage = model.route != nil && !motion.isSettling
+            motion.width = max(1, view.bounds.width)
+        case .changed:
+            if isPullingPage { motion.offset = max(0, x) }
+        case .ended, .cancelled, .failed:
+            if isPullingPage {
+                isPullingPage = false
+                let depth = model.path.count
+                motion.release(leaving: gesture.state == .ended && x > 12 && (x > view.bounds.width * 0.36 || speed > 480) && speed > -200) { [model] in
+                    guard model.path.count == depth else { return }
+                    model.path.removeLast()
+                    model.objectWillChange.send()
+                }
+                return
+            }
+            guard gesture.state == .ended, model.route == nil, abs(x) > 55, abs(x) > abs(movement.y) * 1.35,
+                  let index = F1Tab.allCases.firstIndex(of: model.tab) else { return }
+            let next = index + (x < 0 ? 1 : -1)
+            guard F1Tab.allCases.indices.contains(next) else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
             model.choose(F1Tab.allCases[next])
+        default:
+            break
         }
     }
 
@@ -153,6 +175,7 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
         let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
+        motion.width = max(1, layout.size.width - layout.safeInsets.left - layout.safeInsets.right)
         host.view.frame = CGRect(x: layout.safeInsets.left, y: top,
                                  width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
                                  height: max(0, layout.size.height - top - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))

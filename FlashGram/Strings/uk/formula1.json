@@ -186,6 +186,7 @@
   "formula1.pushInfo": "Сповіщення потребують авторизованого APNs та налаштованого сервера. Надсилаються нейтральні сповіщення.",
   "formula1.days": "Дні",
   "formula1.countdownMinutes": "Хвилини",
+  "formula1.countdownSeconds": "Секунди",
   "formula1.games": "Вікторини та ігри",
   "formula1.about": "Про",
   "formula1.circuitLength": "Довжина траси",

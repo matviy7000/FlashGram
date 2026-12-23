@@ -128,6 +128,10 @@ final class F1CenterModel: ObservableObject {
     @Published var news: [F1News] = []
     @Published var newsError = false
     @Published var pendingLink: F1DeepLink?
+    /// Changes when the open tab is chosen again: its page returns to the top.
+    @Published private(set) var topRequest = 0
+    private var formatters: [String: DateFormatter] = [:]
+    private static let widgetQueue = DispatchQueue(label: "org.flashgram.formula1.widgets", qos: .utility)
     private var requestGeneration = 0
     private var lastWidgetWrite: Date = .distantPast
 
@@ -154,9 +158,28 @@ final class F1CenterModel: ObservableObject {
     var preferences: F1Preferences { fan.preferences }
     var currentEvents: [F1Event] { (season?.events ?? []) + (nextYear?.events ?? []) }
     var route: F1Route? { path.last }
-    func push(_ route: F1Route) { if path.last != route { path.append(route) } }
-    func pop() { if !path.isEmpty { path.removeLast() } }
-    func choose(_ tab: F1Tab) { self.tab = tab; path = [] }
+    func push(_ route: F1Route) {
+        guard path.last != route else { return }
+        navigate { path.append(route) }
+    }
+    func pop() {
+        guard !path.isEmpty else { return }
+        navigate { path.removeLast() }
+    }
+    func choose(_ tab: F1Tab) {
+        if self.tab == tab && path.isEmpty { topRequest += 1; return }
+        navigate { self.tab = tab; path = [] }
+    }
+
+    /// A published change announces itself before it is made. When something else was published without an
+    /// animation just before, SwiftUI redraws at that announcement, with the old value, and misses the new one:
+    /// so the change is announced again once it is made.
+    private func navigate(_ change: () -> Void) {
+        withAnimation(F1PageMotion.page) {
+            change()
+            objectWillChange.send()
+        }
+    }
 
     func edit(_ change: (inout F1FanState) -> Void, publish: Bool = true) {
         let previous = fan.preferences
@@ -314,12 +337,27 @@ final class F1CenterModel: ObservableObject {
     }
 
     func date(_ date: Date, session: F1Session? = nil, time: Bool = true) -> String {
+        return formatter(session, key: time ? "time" : "day") {
+            $0.dateStyle = .medium
+            $0.timeStyle = time ? .short : .none
+        }.string(from: date)
+    }
+
+    func date(_ date: Date, session: F1Session?, template: String) -> String {
+        return formatter(session, key: template) { $0.setLocalizedDateFormatFromTemplate(template) }.string(from: date)
+    }
+
+    /// Making a formatter is slow, and every row of a list needs one.
+    private func formatter(_ session: F1Session?, key: String, configure: (DateFormatter) -> Void) -> DateFormatter {
+        let language = GGLocalization.shared.languageCode, zone = preferences.formattedZone(session)
+        let key = "\(key)|\(language)|\(zone.identifier)"
+        if let formatter = formatters[key] { return formatter }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: GGLocalization.shared.languageCode)
-        formatter.timeZone = preferences.formattedZone(session)
-        formatter.dateStyle = .medium
-        formatter.timeStyle = time ? .short : .none
-        return formatter.string(from: date)
+        formatter.locale = Locale(identifier: language)
+        formatter.timeZone = zone
+        configure(formatter)
+        formatters[key] = formatter
+        return formatter
     }
 
     func temperature(_ celsius: Double?) -> String {
@@ -364,9 +402,11 @@ final class F1CenterModel: ObservableObject {
             driversLabel: GGStrings.Formula1.drivers, teamsLabel: GGStrings.Formula1.teams,
             timingSessionID: timingSession?.id, timingTitle: timingEvent?.name, resultSessionID: latestRace?.id, resultTitle: latestEvent?.name
         )
-        try? snapshot.write(container: container)
-        for section in ["next", "weekend", "timing", "standings", "favorites", "news", "quiz"] {
-            WidgetCenter.shared.reloadTimelines(ofKind: "FlashGram.Formula1." + section)
+        Self.widgetQueue.async {
+            try? snapshot.write(container: container)
+            for section in ["next", "weekend", "timing", "standings", "favorites", "news", "quiz"] {
+                WidgetCenter.shared.reloadTimelines(ofKind: "FlashGram.Formula1." + section)
+            }
         }
     }
 }

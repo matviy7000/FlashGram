@@ -18,9 +18,10 @@ struct F1GarageStrip: View {
                             .buttonStyle(F1PressStyle())
                             .accessibilityLabel(Text(car.team + ", " + car.chassis + ", " + GGStrings.Formula1.carModel))
                     }
-                }.padding(.horizontal, 16)
-            }.frame(height: 196).padding(.horizontal, -16)
+                }.f1SnapTargets().padding(.horizontal, 16)
+            }.f1Snapping().frame(height: 196).padding(.horizontal, -16)
         }
+        .f1Reveal()
         .fullScreenCover(item: self.$opened) { F1CarViewer(car: $0, colors: self.colors) }
     }
 }
@@ -34,7 +35,7 @@ private struct F1GarageCard: View {
             F1HeroBackground(tint: self.tint)
             Text(self.car.chassis).font(.system(size: 76, weight: .black)).italic().lineLimit(1).minimumScaleFactor(0.4)
                 .foregroundColor(.white.opacity(0.07)).padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
-            F1CarStill(id: self.car.id, side: 900).frame(width: 292).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).offset(y: 6)
+            F1CarStill(id: self.car.id, side: 900).frame(width: 292).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).offset(y: 6).f1Drift(70)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(self.car.team).f1Display(19).lineLimit(1)
@@ -87,35 +88,47 @@ struct F1SpeedLines: Shape {
     }
 }
 
-/// The three on the podium, the winner in the middle and higher.
+/// The three on the podium, the winner in the middle and higher. The steps rise third, second, first.
 struct F1PodiumCard: View {
-    let entries: [F1Standing]
+    struct Place {
+        let id: String, name: String, article: String?, initials: String, detail: String, teamID: String?
+    }
+
+    let places: [Place]
     let colors: F1Colors
-    let open: (F1Standing) -> Void
+    let open: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isRisen = false
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            ForEach([1, 0, 2], id: \.self) { place in
-                if self.entries.indices.contains(place) {
-                    let entry = self.entries[place], tint = self.colors.team(entry.teams.last?.id)
-                    Button { self.open(entry) } label: {
+            ForEach([1, 0, 2], id: \.self) { index in
+                if self.places.indices.contains(index) {
+                    let place = self.places[index], tint = self.colors.team(place.teamID), side: CGFloat = index == 0 ? 66 : 54, height: CGFloat = [104, 80, 66][index]
+                    let visible = self.isRisen || self.reduceMotion
+                    Button { self.open(place.id) } label: {
                         VStack(spacing: 6) {
-                            F1DriverAvatar(article: entry.driver?.infoURL, fallback: entry.driver?.initials ?? "", tint: tint)
-                                .frame(width: place == 0 ? 66 : 54, height: place == 0 ? 66 : 54)
+                            F1DriverAvatar(article: place.article, fallback: place.initials, tint: tint)
+                                .frame(width: side, height: side)
                                 .overlay(Circle().strokeBorder(tint, lineWidth: 2))
-                            Text(entry.name.split(separator: " ").last.map(String.init) ?? entry.name).font(.subheadline.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.65)
+                            Text(place.name.split(separator: " ").last.map(String.init) ?? place.name).font(.subheadline.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.65)
                             VStack(spacing: 2) {
-                                Text(String(place + 1)).f1Display(place == 0 ? 34 : 26)
-                                Text(f1Points(entry.points)).font(.system(size: 15, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(String(index + 1)).f1Display(index == 0 ? 34 : 26)
+                                Text(place.detail).font(.system(size: 15, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.55)
                             }
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity).frame(height: [104, 80, 66][place])
+                            .foregroundColor(.white).padding(.horizontal, 4)
+                            .frame(maxWidth: .infinity).frame(height: height)
                             .background(LinearGradient(colors: [tint.opacity(0.85), tint.opacity(0.18)], startPoint: .top, endPoint: .bottom),
                                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }.contentShape(Rectangle())
-                    }.buttonStyle(F1PressStyle()).accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(F1PressStyle()).accessibilityElement(children: .combine)
+                    .offset(y: visible ? 0 : height).opacity(visible ? 1 : 0)
+                    .animation(.spring(response: 0.55, dampingFraction: 0.8).delay(0.15 + 0.13 * Double(2 - index)), value: self.isRisen)
                 }
             }
-        }.frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity).clipped()
+        .onAppear { self.isRisen = true }
     }
 }

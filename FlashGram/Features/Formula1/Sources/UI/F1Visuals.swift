@@ -77,7 +77,7 @@ struct F1Metric: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(value).font(.system(size: size, weight: .black, design: .monospaced))
-                .foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.5).f1Rolling(value)
             Text(title).font(.caption.weight(.semibold)).foregroundColor(.white.opacity(0.65))
                 .lineLimit(2).minimumScaleFactor(0.8)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -90,10 +90,13 @@ struct F1DriverAvatar: View {
     let fallback: String
     let tint: Color
     @State private var photo: UIImage?
+    private static let side = 300
+
+    private static func key(_ article: String) -> String { return "\(article)@\(side)" }
 
     var body: some View {
         GeometryReader { geometry in
-            if let photo {
+            if let photo = photo ?? article.flatMap({ F1Pictures.cached(Self.key($0)) }) {
                 Image(uiImage: photo).resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top).clipped()
             } else {
@@ -102,10 +105,12 @@ struct F1DriverAvatar: View {
                     .background(tint.opacity(0.15))
             }
         }.clipShape(Circle()).task(id: article) {
-            photo = nil
-            guard let article, let value = await F1Repository.shared.profileMedia(article: article, thumbnailPixels: 120, includeBiography: false),
+            photo = article.flatMap { F1Pictures.cached(Self.key($0)) }
+            guard photo == nil, let article, let value = await F1Repository.shared.profileMedia(article: article, thumbnailPixels: 240, includeBiography: false),
                   let bytes = value.image, !Task.isCancelled else { return }
-            photo = UIImage(data: bytes)
+            let loaded = await F1Pictures.image(bytes, key: article, side: Self.side)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) { photo = loaded }
         }.accessibilityHidden(true)
     }
 }
@@ -135,23 +140,17 @@ struct F1RenderedArtwork: View {
         }
     }
 
-    private func modelImage(_ name: String) -> UIImage? {
-        UIImage(named: name) ?? UIImage(named: "F1Artwork/" + name)
-    }
-
     var body: some View {
         Group {
-            if let dedicatedModel, let image = modelImage(dedicatedModel) {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else if let image = modelImage(isDriver ? "Formula1DriverModel" : "Formula1CarModel") {
-                ZStack {
-                    Image(uiImage: image).resizable().scaledToFit().colorMultiply(tint)
-                    // Keep specular highlights neutral while recoloring the body panels.
-                    Image(uiImage: image).resizable().scaledToFit().opacity(0.19)
-                }
+            if let dedicatedModel {
+                F1BundledPicture(name: dedicatedModel + ".heic", side: 1100)
             } else {
-                Image(systemName: isDriver ? "person.fill" : "car.side.fill")
-                    .resizable().scaledToFit().foregroundColor(tint.opacity(0.5)).padding(30)
+                let name = isDriver ? "Formula1DriverModel.heic" : "Formula1CarModel.heic"
+                ZStack {
+                    F1BundledPicture(name: name, side: 1100).colorMultiply(tint)
+                    // Keep specular highlights neutral while recoloring the body panels.
+                    F1BundledPicture(name: name, side: 1100).opacity(0.19)
+                }
             }
         }.mask(LinearGradient(colors: [.black, .black, .black.opacity(0.9), .clear], startPoint: .top, endPoint: .bottom))
             .accessibilityHidden(true)
@@ -162,13 +161,10 @@ struct F1RenderedArtwork: View {
 /// on supported devices, and all other devices use the same photograph with a soft edge.
 private actor F1PhotoCutouts {
     static let shared = F1PhotoCutouts()
-    private let cache = NSCache<NSString, NSData>()
     private let context = CIContext()
 
-    init() { cache.countLimit = 8; cache.totalCostLimit = 24 * 1024 * 1024 }
-
-    func cutout(data: Data, key: String) -> Data? {
-        if let cached = cache.object(forKey: key as NSString) { return cached as Data }
+    func cutout(data: Data, key: String) -> UIImage? {
+        if let cached = F1Pictures.cached(key) { return cached }
         guard #available(iOS 17.0, *) else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(data: data)
@@ -176,10 +172,7 @@ private actor F1PhotoCutouts {
               let observation = request.results?.first, !observation.allInstances.isEmpty,
               let pixels = try? observation.generateMaskedImage(ofInstances: observation.allInstances, from: handler, croppedToInstancesExtent: true) else { return nil }
         let image = CIImage(cvPixelBuffer: pixels)
-        guard let png = context.pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),
-              png.count <= 8 * 1024 * 1024 else { return nil }
-        cache.setObject(png as NSData, forKey: key as NSString, cost: png.count)
-        return png
+        return context.createCGImage(image, from: image.extent).map { F1Pictures.store($0, for: key) }
     }
 }
 
@@ -189,12 +182,12 @@ struct F1RacingPhoto: View {
     let teamID: String?
     let tint: Color
     @State private var media: F1ProfileMedia?
-    @State private var cutout: Data?
+    @State private var picture: UIImage?
+    @State private var cutout: UIImage?
 
     var body: some View {
-        let source = media ?? F1PhotoCatalog.bundled(article: article)
         ZStack(alignment: .bottomTrailing) {
-            if let data = cutout ?? source?.image, let photo = UIImage(data: data) {
+            if let photo = cutout ?? picture {
                 GeometryReader { geometry in
                     Image(uiImage: photo).resizable().aspectRatio(contentMode: isDriver ? .fill : .fit)
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: isDriver ? .top : .center)
@@ -202,7 +195,7 @@ struct F1RacingPhoto: View {
                         .mask(LinearGradient(colors: [.black, .black, .black.opacity(0.85), .clear], startPoint: .top, endPoint: .bottom))
                         .mask(LinearGradient(colors: cutout == nil ? [.clear, .black, .black] : [.black, .black], startPoint: .leading, endPoint: .trailing))
                 }
-                if let credit = source?.credit, let url = source?.photoSource {
+                if let credit = media?.credit, let url = media?.photoSource {
                     Link(destination: url) {
                         Label(credit, systemImage: "info.circle").font(.system(size: 8, weight: .medium))
                             .lineLimit(1).minimumScaleFactor(0.7).foregroundColor(.white.opacity(0.85))
@@ -213,28 +206,31 @@ struct F1RacingPhoto: View {
                 F1RenderedArtwork(isDriver: isDriver, teamID: teamID, tint: tint)
             }
         }.task(id: article) {
-            media = nil; cutout = nil
+            media = nil; picture = nil; cutout = nil
             guard let article else { return }
             let loaded = await F1Repository.shared.profileMedia(article: article, includeBiography: false)
+            guard !Task.isCancelled, let loaded, let data = loaded.image else { return }
+            let plain = await F1Pictures.image(data, key: article, side: 1000)
             guard !Task.isCancelled else { return }
             media = loaded
-            if let data = loaded?.image {
-                let foreground = await F1PhotoCutouts.shared.cutout(data: data, key: article)
-                guard !Task.isCancelled else { return }
-                cutout = foreground
-            }
+            withAnimation(.easeOut(duration: 0.2)) { picture = plain }
+            let foreground = await F1PhotoCutouts.shared.cutout(data: data, key: article + "#cutout")
+            guard !Task.isCancelled, let foreground else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { cutout = foreground }
         }
     }
 }
 
 struct F1HeroBackground: View {
     let tint: Color
+    var glint = true
     var body: some View {
         ZStack {
             Color.racing(0x0c0e13)
             LinearGradient(colors: [.black, tint.opacity(0.30), tint.opacity(0.64), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
             F1SpeedLines().fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
             RadialGradient(colors: [tint.opacity(0.45), .clear], center: .trailing, startRadius: 5, endRadius: 280)
+            if glint { F1Glint() }
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
         }
     }
@@ -261,12 +257,7 @@ struct F1StandingRow: View {
                 Text(entry.name).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
                 if !entry.teams.isEmpty { Text(entry.teams.map(\.name).joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundColor(tint).lineLimit(2) }
                 if let leader, leader > 0, let points = entry.points {
-                    GeometryReader { size in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(colors.subtle)
-                            Capsule().fill(tint).frame(width: max(3, size.size.width * CGFloat(min(1, max(0, points / leader)))))
-                        }
-                    }.frame(height: 3).accessibilityHidden(true)
+                    F1Meter(share: points / leader, tint: tint, track: colors.subtle).frame(height: 4)
                 }
             }
             Spacer(minLength: 4)
@@ -282,24 +273,32 @@ struct F1StandingRow: View {
 struct F1Countdown: View {
     let date: Date
     let accent: Color
+
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 1)) { timeline in
-            let remaining = max(0, date.timeIntervalSince(timeline.date))
-            let days = Int(remaining) / 86400
-            let hours = Int(remaining) / 3600 % 24
-            let minutes = Int(remaining) / 60 % 60
-            HStack(alignment: .top, spacing: 12) {
-                F1Metric(title: GGStrings.Formula1.days, value: String(format: "%02d", days), tint: accent, size: 35)
-                F1Metric(title: GGStrings.Formula1.hours, value: String(format: "%02d", hours), tint: .white, size: 35)
-                F1Metric(title: GGStrings.Formula1.countdownMinutes, value: String(format: "%02d", minutes), tint: .white, size: 35)
-            }
+            row(Int(max(0, date.timeIntervalSince(timeline.date))))
         }
+    }
+
+    private func row(_ remaining: Int) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            part(GGStrings.Formula1.days, remaining / 86400, accent)
+            part(GGStrings.Formula1.hours, remaining / 3600 % 24, .white)
+            part(GGStrings.Formula1.countdownMinutes, remaining / 60 % 60, .white)
+            part(GGStrings.Formula1.countdownSeconds, remaining % 60, .white.opacity(0.75))
+        }
+    }
+
+    private func part(_ title: String, _ value: Int, _ tint: Color) -> some View {
+        F1Metric(title: title, value: String(format: "%02d", value), tint: tint, size: 33)
     }
 }
 
 struct F1PointsBars: View {
     let values: [Double]
     let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isGrown = false
     var body: some View {
         GeometryReader { geometry in
             let maximum = max(1, values.max() ?? 1)
@@ -307,15 +306,17 @@ struct F1PointsBars: View {
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(values.indices, id: \.self) { index in
                     VStack(spacing: 5) {
-                        Capsule().fill(tint.opacity(values[index] > 0 ? 1 : 0.25))
+                        Capsule().fill(LinearGradient(colors: [tint, tint.opacity(0.45)], startPoint: .top, endPoint: .bottom)).opacity(values[index] > 0 ? 1 : 0.35)
                             .frame(height: max(3, (geometry.size.height - 17) * CGFloat(max(0, values[index]) / maximum)))
+                            .scaleEffect(y: isGrown || reduceMotion ? 1 : 0.02, anchor: .bottom)
+                            .animation(.spring(response: 0.5, dampingFraction: 0.78).delay(Double(index) * 0.018), value: isGrown)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         Text(index == 0 || index == values.count - 1 || (index + 1).isMultiple(of: 4) ? String(index + 1) : " ")
                             .font(.system(size: 8, weight: .medium, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6).foregroundColor(.white.opacity(0.55))
                     }.accessibilityLabel(Text("\(index + 1): \(f1Points(values[index]))"))
                 }
             }
-        }.frame(height: 94)
+        }.frame(height: 94).onAppear { isGrown = true }
     }
 }
 
@@ -422,15 +423,15 @@ struct F1StandingHero: View {
                     }
                 }
                     .frame(width: size.size.width * (entry.driver == nil ? 0.91 : 0.72), height: size.size.height * (entry.driver == nil ? 0.70 : 0.98))
-                    .position(x: size.size.width * (entry.driver == nil ? 0.52 : 0.64), y: size.size.height * (entry.driver == nil ? 0.60 : 0.49))
+                    .position(x: size.size.width * (entry.driver == nil ? 0.52 : 0.69), y: size.size.height * (entry.driver == nil ? 0.60 : 0.49))
             }
             LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing)
                 .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 9) {
                 Text(eyebrow ?? (String(year) + " · " + (entry.driver == nil ? GGStrings.Formula1.teams : GGStrings.Formula1.drivers)))
                     .font(.caption.weight(.bold)).foregroundColor(tint)
-                Text(entry.name).f1Display(24).lineLimit(2).minimumScaleFactor(0.6)
-                    .frame(maxWidth: 220, alignment: .leading)
+                Text(entry.name).f1Display(23).lineLimit(2).minimumScaleFactor(0.6)
+                    .frame(maxWidth: entry.driver == nil ? 260 : 196, alignment: .leading)
                 if let team = entry.teams.last { Text(team.name).font(.subheadline.weight(.semibold)).foregroundColor(tint) }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
@@ -438,7 +439,7 @@ struct F1StandingHero: View {
                     F1Metric(title: GGStrings.Formula1.wins, value: entry.wins.map(String.init) ?? "—", tint: .white, size: 25)
                 }.frame(maxWidth: 155)
                 HStack(alignment: .bottom, spacing: 6) {
-                    Text(f1Points(entry.points)).font(.system(size: 55, weight: .light, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.5)
+                    F1CountUp(value: entry.points).font(.system(size: 55, weight: .light, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.5)
                     Text(GGStrings.Formula1.points).font(.caption.weight(.bold)).padding(.bottom, 9)
                     Spacer()
                     Button(action: open) {
@@ -446,7 +447,10 @@ struct F1StandingHero: View {
                     }.buttonStyle(.plain).accessibilityLabel(Text(openLabel ?? GGStrings.Formula1.profile))
                 }
             }.padding(18)
-        }.foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 27))
+        }.foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 27, style: .continuous).strokeBorder(tint.opacity(0.3)))
+            .contentShape(Rectangle()).onTapGesture(perform: open)
+            .f1Reveal()
     }
 }
 
@@ -472,7 +476,7 @@ struct F1RaceHero: View {
                         F1Metric(title: GGStrings.Formula1.circuitLength, value: String(format: "%.3f km", Double(geometry.lengthMetres) / 1000), tint: .white, size: 23)
                     }
                 }
-                F1CircuitArt(geometry: F1CircuitGeometry.match(event.circuit), tint: tint).frame(width: 146, height: 120)
+                F1LivingCircuit(geometry: F1CircuitGeometry.match(event.circuit), tint: tint).frame(width: 156, height: 128)
             }
             if let session {
                 Divider().overlay(.white.opacity(0.12))

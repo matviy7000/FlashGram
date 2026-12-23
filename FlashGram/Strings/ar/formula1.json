@@ -186,6 +186,7 @@
   "formula1.pushInfo": "تتطلب التنبيهات إعداد APNs وخادما مصرحا به. ترسل إشعارات محايدة فقط.",
   "formula1.days": "أيام",
   "formula1.countdownMinutes": "دقائق",
+  "formula1.countdownSeconds": "ثوانٍ",
   "formula1.games": "مسابقات وألعاب",
   "formula1.about": "نبذة",
   "formula1.circuitLength": "طول الحلبة",

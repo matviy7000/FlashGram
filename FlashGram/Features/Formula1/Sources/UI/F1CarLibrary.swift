@@ -45,33 +45,7 @@ enum F1CarLibrary {
 
     /// Decodes at once, on the calling thread, at no more than `side` pixels.
     static func picture(_ name: String, side: Int) -> CGImage? {
-        guard let url = self.url(name), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let longest = max(size?[kCGImagePropertyPixelWidth] as? Int ?? 0, size?[kCGImagePropertyPixelHeight] as? Int ?? 0)
-        if longest > side {
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary)
-        }
-        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-    }
-
-    private static let stills: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 40 * 1024 * 1024
-        return cache
-    }()
-
-    static func cachedStill(_ id: String, side: Int) -> UIImage? {
-        return self.stills.object(forKey: "\(id)-\(side)" as NSString)
-    }
-
-    static func still(_ id: String, side: Int) -> UIImage? {
-        if let cached = self.cachedStill(id, side: side) { return cached }
-        guard let picture = self.picture("Formula1CarStill-\(id).heic", side: side) else { return nil }
-        let image = UIImage(cgImage: picture)
-        self.stills.setObject(image, forKey: "\(id)-\(side)" as NSString, cost: picture.bytesPerRow * picture.height)
-        return image
+        return self.url(name).flatMap { F1Pictures.decode(CGImageSourceCreateWithURL($0 as CFURL, nil), side: side) }
     }
 
     /// Phones with little memory get half-size textures and no reflection.
@@ -101,27 +75,11 @@ enum F1CarLibrary {
 struct F1CarStill: View {
     let id: String
     var side = 1000
-    @State private var image: UIImage?
 
     /// Width over height of the pictures, and the camera's framing they share with the 3D view.
     static let aspect: CGFloat = 1.92
 
     var body: some View {
-        ZStack {
-            Color.clear
-            if let image = self.image ?? F1CarLibrary.cachedStill(self.id, side: self.side) {
-                Image(uiImage: image).resizable().scaledToFit().transition(.opacity)
-            }
-        }
-        .aspectRatio(Self.aspect, contentMode: .fit)
-        .accessibilityHidden(true)
-        .task(id: self.id) {
-            let id = self.id, side = self.side
-            self.image = F1CarLibrary.cachedStill(id, side: side)
-            guard self.image == nil else { return }
-            let loaded = await Task.detached(priority: .userInitiated) { F1CarLibrary.still(id, side: side) }.value
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { self.image = loaded }
-        }
+        F1BundledPicture(name: "Formula1CarStill-\(self.id).heic", side: self.side).aspectRatio(Self.aspect, contentMode: .fit)
     }
 }

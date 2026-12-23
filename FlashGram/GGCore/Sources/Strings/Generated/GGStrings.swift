@@ -6544,6 +6544,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.countdownMinutes")
         }
 
+        /// Seconds
+        public static var countdownSeconds: Swift.String {
+            return GGLocalization.shared.string("formula1.countdownSeconds")
+        }
+
         /// Days
         public static var days: Swift.String {
             return GGLocalization.shared.string("formula1.days")

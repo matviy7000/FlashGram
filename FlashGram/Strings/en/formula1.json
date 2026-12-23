@@ -186,6 +186,7 @@
   "formula1.pushInfo": "Alerts require authorized APNs and gateway setup. Only neutral notifications are sent.",
   "formula1.days": "Days",
   "formula1.countdownMinutes": "Minutes",
+  "formula1.countdownSeconds": "Seconds",
   "formula1.games": "Quiz & games",
   "formula1.about": "About",
   "formula1.circuitLength": "Circuit length",
