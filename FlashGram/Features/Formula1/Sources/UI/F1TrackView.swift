@@ -72,7 +72,6 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
     private let lock = NSLock()
     private var state = State()
     private var model: F1TrackModel.Model?
-    private var land: ((SIMD2<Double>) -> Double)?
     private var line: F1TrackLine?
     private var nodes: [Int: CarNode] = [:]
     private var ticket = 0
@@ -168,10 +167,9 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
         camera.zFar = 150
         self.cameraNode.camera = camera
         model.scene.rootNode.addChildNode(self.cameraNode)
+        self.lock.lock()
         self.nodes = [:]
         self.model = model
-        self.land = model.height
-        self.lock.lock()
         let cars = self.state.cars
         self.state.cars = []
         self.lock.unlock()
@@ -397,11 +395,14 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
         self.lock.lock()
         defer { self.lock.unlock() }
         guard let model = self.model else { return }
-        body(&self.state.wanted, View(self.state.wanted, size: self.state.size, insets: self.state.insets, fieldOfView: Self.fieldOfView))
+        // A copy: `body` reads the state, and Swift stops the app when that happens while a part of it is being changed.
+        var camera = self.state.wanted
+        body(&camera, View(camera, size: self.state.size, insets: self.state.insets, fieldOfView: Self.fieldOfView))
         let half = SIMD2(Double(model.half.x), Double(model.half.y)) / F1TrackModel.Frame.scale
-        self.state.wanted.target = simd_clamp(self.state.wanted.target, -half, half)
-        self.state.wanted.distance = min(46, max(1.1, self.state.wanted.distance))
-        if self.state.followed == nil { self.state.wanted.height = model.height(self.state.wanted.target) }
+        camera.target = simd_clamp(camera.target, -half, half)
+        camera.distance = min(46, max(1.1, camera.distance))
+        if self.state.followed == nil { camera.height = model.height(camera.target) }
+        self.state.wanted = camera
     }
 
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {

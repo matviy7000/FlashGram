@@ -29,6 +29,12 @@ public struct F1TeamCar: Identifiable, Hashable, Sendable {
         return self.all.first { $0.id == id }
     }
 
+    /// The car that many places further on, round and round.
+    public func next(_ step: Int) -> F1TeamCar {
+        let all = Self.all, place = all.firstIndex(of: self) ?? 0
+        return all[((place + step) % all.count + all.count) % all.count]
+    }
+
     /// Another car every day, for a widget that cannot know the favourite team.
     public static func ofTheDay(_ date: Date, calendar: Calendar = .current) -> F1TeamCar {
         let day = calendar.ordinality(of: .day, in: .era, for: date) ?? 0

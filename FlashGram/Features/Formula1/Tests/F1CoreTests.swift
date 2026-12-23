@@ -206,6 +206,18 @@ final class F1CoreTests: XCTestCase {
         fan.recordReaction(seconds:0.20)
         fan.recordReaction(seconds:0.31)
         XCTAssertEqual(fan.bestReaction,0.20)
+        XCTAssertEqual(fan.starts.map(\.milliseconds),[310,200])
+        fan.recordFalseStart()
+        XCTAssertEqual(fan.starts.map(\.milliseconds),[nil,310,200])
+        XCTAssertEqual(fan.averageReaction ?? 0,0.255,accuracy:0.0001)
+        XCTAssertEqual(fan.falseStarts,1)
+        for _ in 0..<12 { fan.recordReaction(seconds:0.1996) }
+        XCTAssertEqual(fan.starts.count,10)
+        XCTAssertEqual(fan.starts.first?.grade,.frontRow)
+        XCTAssertEqual([138,199,200,249,250,300,301].map(F1ReactionGrade.init(milliseconds:)),[.pole,.pole,.frontRow,.frontRow,.points,.points,.back])
+        // A file from before the jump starts were kept.
+        var old = F1FanState(); old.reactionResults = [0.4,0.3]
+        XCTAssertEqual(try JSONDecoder().decode(F1FanState.self,from:JSONEncoder().encode(old)).starts.map(\.milliseconds),[300,400])
         XCTAssertEqual(fan.achievementProgress(now:Date()).count,20)
     }
 

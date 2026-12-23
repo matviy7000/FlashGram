@@ -6,6 +6,26 @@ struct GGSettingsAssistantMessage: Codable, Equatable {
         let entryIds: [String]
     }
 
+    /// The value of a setting, as it is stored.
+    enum Value: Codable, Equatable {
+        case flag(Bool)
+        case number(Double)
+        case choice(String)
+    }
+
+    struct Change: Codable, Equatable {
+        let rowId: String
+        let before: Value
+        let after: Value
+    }
+
+    /// An answer that is not about a setting: a song, a race, a chat.
+    struct Card: Codable, Equatable {
+        let symbol: String
+        let title: String
+        let detail: String?
+    }
+
     let id: UUID
     let date: Date
     let isUser: Bool
@@ -13,8 +33,18 @@ struct GGSettingsAssistantMessage: Codable, Equatable {
     let settingId: String?
     let clarification: Clarification?
     let showOpenAction: Bool?
+    /// What this message changed, so that it can be taken back.
+    let change: Change?
+    /// The messages whose changes this one took back.
+    let undone: [UUID]?
+    /// A place this message offers to open.
+    let place: GGSettingsAssistantTalk.Place?
+    let card: Card?
+    /// Said above the card; `text` is the whole answer in words.
+    let note: String?
 
-    init(_ text: String, isUser: Bool = false, settingId: String? = nil, clarification: Clarification? = nil, showOpenAction: Bool? = nil, date: Date = Date()) {
+    init(_ text: String, isUser: Bool = false, settingId: String? = nil, clarification: Clarification? = nil, showOpenAction: Bool? = nil, change: Change? = nil, undone: [UUID]? = nil,
+         place: GGSettingsAssistantTalk.Place? = nil, card: Card? = nil, note: String? = nil, date: Date = Date()) {
         self.id = UUID()
         self.date = date
         self.isUser = isUser
@@ -22,6 +52,25 @@ struct GGSettingsAssistantMessage: Codable, Equatable {
         self.settingId = settingId
         self.clarification = clarification
         self.showOpenAction = showOpenAction
+        self.change = change
+        self.undone = undone
+        self.place = place
+        self.card = card
+        self.note = note
+    }
+
+    /// What "поверни як було" is about: everything the last request changed and nobody has taken back yet, the last first.
+    static func latestChanges(in messages: [GGSettingsAssistantMessage]) -> [GGSettingsAssistantMessage] {
+        let undone = Set(messages.flatMap { $0.undone ?? [] })
+        var result: [GGSettingsAssistantMessage] = []
+        for message in messages.reversed() {
+            if message.isUser {
+                if !result.isEmpty { break }
+            } else if message.change != nil, message.undone == nil, !undone.contains(message.id) {
+                result.append(message)
+            }
+        }
+        return result
     }
 }
 

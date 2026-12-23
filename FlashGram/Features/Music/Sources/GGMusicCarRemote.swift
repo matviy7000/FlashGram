@@ -139,7 +139,7 @@ final class GGMusicCarRemote {
 
     /// iOS keeps a woken app running for a command only until the action returns, and for as
     /// long as audio plays after it. Every path below therefore reports once audio has started.
-    private func perform(_ command: GGMusicCarCommand, completion: @escaping @MainActor (Bool) -> Void) {
+    func perform(_ command: GGMusicCarCommand, completion: @escaping @MainActor (Bool) -> Void) {
         let id = UUID()
         self.command = id
         let task = UIApplication.shared.beginBackgroundTask(withName: "FlashGram.Music.Car", expirationHandler: nil)

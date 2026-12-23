@@ -178,7 +178,7 @@ public struct F1DeepLink: Equatable, Sendable {
               url.host?.lowercased() == "formula1",
               url.user == nil, url.password == nil, url.port == nil else { return nil }
         let route = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let allowed = ["", "home", "season", "live", "session", "standings", "drivers", "teams", "circuits", "quiz", "news", "preferences"]
+        let allowed = ["", "home", "season", "live", "session", "standings", "drivers", "teams", "circuits", "quiz", "news", "preferences", "games", "reaction"]
         guard allowed.contains(route) else { return nil }
         let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "session" })?.value
         if let id {

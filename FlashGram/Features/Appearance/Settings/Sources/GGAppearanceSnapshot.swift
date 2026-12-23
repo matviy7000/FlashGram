@@ -29,6 +29,7 @@ public struct GGAppearanceSnapshot: Equatable {
     public var flashAnimations = true
     public var stormIntensity: Double = 100.0
     public var showsStormCity = true
+    public var isLivingStorm = true
     /// Alpha of the chat list and its matching header over the animated storm.
     public var chatListBackgroundAlpha: Double = 0.80
     public var amoled = false
@@ -139,6 +140,7 @@ public struct GGAppearanceSnapshot: Equatable {
         result.stormIntensity = ggClamp(double(GGAppearanceSettings.stormIntensity), 0.0, 100.0)
         result.chatListBackgroundAlpha = 1.0 - ggClamp(double(GGAppearanceSettings.chatListTransparency), 0.0, 100.0) / 100.0
         result.showsStormCity = GGAppearanceSettings.stormCitySilhouette.value
+        result.isLivingStorm = GGAppearanceSettings.livingStorm.value
         result.amoled = GGAppearanceSettings.amoled.value
         result.amoledKeyboard = GGAppearanceSettings.amoledKeyboard.value
         result.hideSeparators = GGAppearanceSettings.hideSeparators.value

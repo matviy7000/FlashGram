@@ -163,5 +163,6 @@
   "appearance.topBar.hidden": "Скрыть в шапке чата",
   "appearance.topBar.keywords": "верхний бар шапка",
   "appearance.topBar.pinned": "Закреплённые сообщения",
-  "appearance.topBar.title": "Имя и статус"
+  "appearance.topBar.title": "Имя и статус",
+  "appearance.theme.livingStorm": "Живая буря"
 }

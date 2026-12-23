@@ -185,7 +185,7 @@ final class GGMusicLyricsController: ViewController {
         self.displayNode.backgroundColor = GGFlashStormView.fallbackColor(for: variant) ?? surface
         self.storm.configure(active: showsStorm, animate: self.isVisible && appearance.flashAnimations,
                              variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
-                             showsCity: appearance.showsStormCity)
+                             showsCity: appearance.showsStormCity, isLiving: appearance.isLivingStorm)
         self.cover.isHidden = !showsCover
         self.coverBlur.isHidden = !showsCover
         self.tint.backgroundColor = surface.withAlphaComponent(reduceTransparency ? 1.0 : (showsStorm ? 0.60 : 0.82))

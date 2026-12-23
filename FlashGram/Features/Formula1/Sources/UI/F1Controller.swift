@@ -42,6 +42,11 @@ public enum GGFormula1Module {
             }
             return true
         }, order: 10)
+        GGAssistantHooks.formula1.register({ question, context, completion in
+            let account = context.account.id.gg.rawValue
+            Task { @MainActor in completion(await F1Assistant.answer(question, account: account)) }
+            return true
+        })
     }
 }
 

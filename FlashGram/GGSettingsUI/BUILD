@@ -104,6 +104,7 @@ swift_test(
         "Sources/Search/GGSettingsAssistantIntentModel.swift",
         "Sources/Search/GGSettingsAssistantIntentWeights.swift",
         "Sources/Search/GGSettingsAssistantModel.swift",
+        "Sources/Search/GGSettingsAssistantTalk.swift",
     ] + glob([
         "Tests/**/*.swift",
     ]),

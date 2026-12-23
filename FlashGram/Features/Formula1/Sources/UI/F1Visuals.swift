@@ -115,35 +115,51 @@ struct F1DriverAvatar: View {
     }
 }
 
+/// The drawn figures: one for each driver of 2026 in the helmet and the suit of that season, one for each team for everybody else.
+enum F1DriverFigure {
+    private static let teams: [String: String] = [
+        "antonelli": "mercedes", "russell": "mercedes", "norris": "mclaren", "piastri": "mclaren", "leclerc": "ferrari", "hamilton": "ferrari",
+        "max_verstappen": "red_bull", "hadjar": "red_bull", "albon": "williams", "sainz": "williams", "alonso": "aston_martin", "stroll": "aston_martin",
+        "gasly": "alpine", "colapinto": "alpine", "ocon": "haas", "bearman": "haas", "lawson": "rb", "arvid_lindblad": "rb",
+        "hulkenberg": "audi", "bortoleto": "audi", "perez": "cadillac", "bottas": "cadillac"
+    ]
+    private static let models: [String: String] = [
+        "ferrari": "Scarlet", "red_bull": "Navy", "mercedes": "Teal", "mclaren": "Papaya", "aston_martin": "Aston", "williams": "Williams",
+        "alpine": "Alpine", "haas": "Haas", "rb": "RB", "audi": "Audi", "cadillac": "Cadillac"
+    ]
+    private static func team(_ id: String?) -> String? {
+        switch id?.lowercased() {
+        case "haas_f1": return "haas"
+        case "racing_bulls", "alphatauri": return "rb"
+        case "sauber", "kick_sauber": return "audi"
+        case let id: return id
+        }
+    }
+
+    /// The picture's name. A driver's own figure wears the team of 2026, so it is not shown with another one.
+    static func name(driverID: String?, teamID: String?) -> String? {
+        guard let team = team(teamID) else { return nil }
+        if let driverID, teams[driverID] == team { return "F1Driver-\(driverID).heic" }
+        return models[team].map { "Formula1Driver\($0).heic" }
+    }
+}
+
 /// Original racing illustrations: body colors follow the selected constructor.
 /// Actual driver photographs remain available on the corresponding driver profiles.
 struct F1RenderedArtwork: View {
     let isDriver: Bool
     let teamID: String?
     let tint: Color
+    var driverID: String? = nil
 
     private var dedicatedModel: String? {
-        guard isDriver else { return nil }
-        switch teamID?.lowercased() {
-        case "ferrari": return "Formula1DriverScarlet"
-        case "red_bull": return "Formula1DriverNavy"
-        case "mercedes": return "Formula1DriverTeal"
-        case "mclaren": return "Formula1DriverPapaya"
-        case "aston_martin": return "Formula1DriverAston"
-        case "williams": return "Formula1DriverWilliams"
-        case "alpine": return "Formula1DriverAlpine"
-        case "haas", "haas_f1": return "Formula1DriverHaas"
-        case "rb", "racing_bulls", "alphatauri": return "Formula1DriverRB"
-        case "audi", "sauber", "kick_sauber": return "Formula1DriverAudi"
-        case "cadillac": return "Formula1DriverCadillac"
-        default: return nil
-        }
+        return isDriver ? F1DriverFigure.name(driverID: driverID, teamID: teamID) : nil
     }
 
     var body: some View {
         Group {
             if let dedicatedModel {
-                F1BundledPicture(name: dedicatedModel + ".heic", side: 1100)
+                F1BundledPicture(name: dedicatedModel, side: 1100)
             } else {
                 let name = isDriver ? "Formula1DriverModel.heic" : "Formula1CarModel.heic"
                 ZStack {
@@ -181,6 +197,7 @@ struct F1RacingPhoto: View {
     let isDriver: Bool
     let teamID: String?
     let tint: Color
+    var driverID: String? = nil
     @State private var media: F1ProfileMedia?
     @State private var picture: UIImage?
     @State private var cutout: UIImage?
@@ -203,7 +220,7 @@ struct F1RacingPhoto: View {
                     }.accessibilityLabel(Text(credit + " · cropped / Wikimedia Commons"))
                 }
             } else {
-                F1RenderedArtwork(isDriver: isDriver, teamID: teamID, tint: tint)
+                F1RenderedArtwork(isDriver: isDriver, teamID: teamID, tint: tint, driverID: driverID)
             }
         }.task(id: article) {
             media = nil; picture = nil; cutout = nil
@@ -415,7 +432,7 @@ struct F1StandingHero: View {
                     .position(x: size.size.width * 0.58, y: size.size.height * 0.38)
                 Group {
                     if entry.driver != nil {
-                        F1RenderedArtwork(isDriver: true, teamID: entry.teams.last?.id, tint: tint)
+                        F1RenderedArtwork(isDriver: true, teamID: entry.teams.last?.id, tint: tint, driverID: entry.driver?.id)
                     } else if let car = F1CarLibrary.car(entry.team?.id, year: year) {
                         F1CarStill(id: car.id, side: 1536).scaleEffect(1.12)
                     } else {
@@ -488,46 +505,100 @@ struct F1RaceHero: View {
     }
 }
 
+/// Five small pairs of lights, for a tile.
 struct F1StartLights: View {
     let lights: Int
-    var fullGantry = false
     var body: some View {
-        VStack(spacing: 0) {
-            if fullGantry {
-                HStack {
-                    support
-                    Spacer().frame(width: 148)
-                    support
-                }.frame(height: 20)
+        HStack(spacing: 7) {
+            ForEach(0..<5, id: \.self) { position in
+                VStack(spacing: 6) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        let lit = position < lights
+                        Circle()
+                            .fill(RadialGradient(colors: lit ? [.racing(0xffd1b5), .racing(0xff371e), .racing(0xae0804), .racing(0x550805)] : [.racing(0x34383c), .racing(0x16181a), .racing(0x08090a)], center: UnitPoint(x: 0.29, y: 0.26), startRadius: 0, endRadius: 40))
+                            .overlay(Circle().strokeBorder(.black.opacity(0.8), lineWidth: 2))
+                            .overlay(alignment: .topLeading) {
+                                Circle().fill(.white.opacity(lit ? 0.3 : 0.09)).frame(width: 9,height: 7).blur(radius: 2).padding(8)
+                            }
+                            .shadow(color: lit ? .red.opacity(0.85) : .clear, radius: 13)
+                            .aspectRatio(1, contentMode: .fit)
+                    }
+                }.padding(6).background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.065)))
             }
-            HStack(spacing: 7) {
-                ForEach(0..<5, id: \.self) { position in
-                    VStack(spacing: 6) {
-                        ForEach(0..<(fullGantry ? 4 : 2), id: \.self) { row in
-                            let lit = position < lights && (!fullGantry || row >= 2)
-                            Circle()
-                                .fill(RadialGradient(colors: lit ? [.racing(0xffd1b5), .racing(0xff371e), .racing(0xae0804), .racing(0x550805)] : [.racing(0x34383c), .racing(0x16181a), .racing(0x08090a)], center: UnitPoint(x: 0.29, y: 0.26), startRadius: 0, endRadius: 40))
-                                .overlay(Circle().strokeBorder(.black.opacity(0.8), lineWidth: 2))
-                                .overlay(alignment: .topLeading) {
-                                    Circle().fill(.white.opacity(lit ? 0.3 : 0.09)).frame(width: 9,height: 7).blur(radius: 2).padding(8)
-                                }
-                                .shadow(color: lit ? .red.opacity(0.85) : .clear, radius: 13)
-                                .aspectRatio(1, contentMode: .fit)
-                        }
-                    }.padding(6).background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 13))
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.065)))
-                }
-            }
-            .padding(12)
-            .background(LinearGradient(colors: [.racing(0x313234), .racing(0x101012)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.17)))
-            .overlay(alignment: .bottom) {
-                Capsule().fill(Color.racing(0xff3b24)).frame(height: 2).padding(.horizontal, 15).shadow(color: .red.opacity(0.7), radius: 8)
-            }
+        }
+        .padding(12)
+        .background(LinearGradient(colors: [.racing(0x313234), .racing(0x101012)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.17)))
+        .overlay(alignment: .bottom) {
+            Capsule().fill(Color.racing(0xff3b24)).frame(height: 2).padding(.horizontal, 15).shadow(color: .red.opacity(0.7), radius: 8)
         }.accessibilityHidden(true)
     }
-    private var support: some View {
-        Rectangle().fill(LinearGradient(colors: [.racing(0x111214), .racing(0x424345), .racing(0x161719)], startPoint: .leading, endPoint: .trailing)).frame(width: 13)
+}
+
+/// The gantry over the start line at its full width: five columns of four lamps, of which the lower two are the red ones.
+struct F1StartGantry: View {
+    let lights: Int
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { size in
+                ForEach([0.272, 0.728], id: \.self) { x in
+                    Rectangle().fill(LinearGradient(colors: [.racing(0x161617), .racing(0x2f2f31), .racing(0x161617)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 13).position(x: size.size.width * x, y: size.size.height / 2)
+                }
+            }.frame(height: 22)
+            GeometryReader { size in
+                let unit = size.size.width / 360
+                HStack(spacing: 11 * unit) {
+                    ForEach(0..<5, id: \.self) { column(lit: $0 < lights, unit: unit) }
+                }
+                .frame(width: size.size.width, height: size.size.height)
+                .background { housing(unit) }
+            }.aspectRatio(360 / 197, contentMode: .fit)
+        }.accessibilityHidden(true)
+    }
+
+    private func housing(_ unit: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14 * unit, style: .continuous)
+        return shape.fill(LinearGradient(colors: [.racing(0x2b2b2c), .racing(0x161617), .racing(0x070707)], startPoint: .top, endPoint: .bottom))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.34), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.racing(0xd63d28)).frame(height: 2).padding(.horizontal, 10 * unit) }
+    }
+
+    private func column(lit: Bool, unit: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
+        return VStack(spacing: 5 * unit) {
+            ForEach(0..<4, id: \.self) { row in lamp(red: row >= 2, lit: lit && row >= 2, unit: unit).frame(width: 36.5 * unit, height: 36.5 * unit) }
+        }
+        .frame(width: 58 * unit, height: 171 * unit)
+        .background {
+            shape.fill(LinearGradient(colors: [.racing(0x1b1b1c), .racing(0x0d0d0d)], startPoint: .top, endPoint: .bottom))
+            if lit {
+                shape.fill(RadialGradient(colors: [.racing(0xff4526).opacity(0.62), .racing(0xff2a12).opacity(0.2), .clear], center: UnitPoint(x: 0.5, y: 0.75), startRadius: 0, endRadius: 82 * unit))
+            }
+        }
+        .overlay(shape.strokeBorder(.white.opacity(0.075)))
+        .background {
+            if lit {
+                // What the pair throws on the housing around it.
+                Ellipse().fill(RadialGradient(colors: [.racing(0xff3a20).opacity(0.75), .racing(0xc81e0c).opacity(0.28), .clear], center: .center, startRadius: 0, endRadius: 72 * unit))
+                    .frame(width: 144 * unit, height: 168 * unit).offset(y: 40 * unit)
+            }
+        }
+    }
+
+    private func lamp(red: Bool, lit: Bool, unit: CGFloat) -> some View {
+        let glass: [Color] = lit ? [.racing(0xffa184), .racing(0xf9452a), .racing(0xd3270f)]
+            : red ? [.racing(0x3a0a07), .racing(0x260504), .racing(0x120202)] : [.racing(0x222223), .racing(0x141415), .racing(0x090909)]
+        return ZStack {
+            Circle().fill(LinearGradient(colors: lit ? [.racing(0x4d110c), .racing(0x7d1d10)] : [.racing(0x080808), .racing(0x323233)], startPoint: .top, endPoint: .bottom))
+                .shadow(color: lit ? .racing(0xff3a1c).opacity(0.95) : .clear, radius: 9 * unit)
+            Circle().fill(RadialGradient(colors: glass, center: UnitPoint(x: 0.5, y: lit ? 0.42 : 0.3), startRadius: 0, endRadius: 18 * unit)).padding(2.4 * unit)
+            // The window of the sky on the glass.
+            Ellipse().fill(.white.opacity(lit ? 0.62 : 0.13)).frame(width: 10 * unit, height: 5.6 * unit)
+                .rotationEffect(.degrees(-24)).offset(x: -5.2 * unit, y: -8 * unit)
+        }
     }
 }
 

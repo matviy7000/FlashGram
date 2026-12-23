@@ -354,7 +354,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.subscriptions.add((GGAppearanceSnapshot.signal
         |> distinctUntilChanged(isEqual: { lhs, rhs in
             lhs.flashVariant == rhs.flashVariant && lhs.flashAnimations == rhs.flashAnimations
-                && lhs.stormIntensity == rhs.stormIntensity && lhs.showsStormCity == rhs.showsStormCity
+                && lhs.stormIntensity == rhs.stormIntensity && lhs.showsStormCity == rhs.showsStormCity && lhs.isLivingStorm == rhs.isLivingStorm
         })
         |> deliverOnMainQueue).start(next: { [weak self] _ in self?.requestAppearanceRefresh() }))
         self.subscriptions.add((combineLatest(GGMusicAppearance.style.signal, GGMusicAppearance.followsFlash.signal, GGMusicAppearance.layoutMode.signal)
@@ -545,7 +545,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.storm.configure(active: dark && !self.isFullPlayer && variant != .off,
                              animate: self.isVisible && appearance.flashAnimations,
                              variant: variant, lightningFraction: appearance.stormIntensity / 100.0,
-                             showsCity: appearance.showsStormCity)
+                             showsCity: appearance.showsStormCity, isLiving: appearance.isLivingStorm)
         return dark ? variant : .off
     }
 

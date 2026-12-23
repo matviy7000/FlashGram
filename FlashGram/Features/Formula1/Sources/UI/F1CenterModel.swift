@@ -144,6 +144,11 @@ final class F1CenterModel: ObservableObject {
         self.applyLinkIfReady()
     }
 
+    /// What the account chose, for code that runs without the screen.
+    static func preferences(account: Int64) -> F1Preferences {
+        return F1FanStore(account: account).read().preferences
+    }
+
     static func removeAccount(_ account: Int64) {
         F1FanStore(account: account).remove()
         if let path = GGCore.environment?.appGroupPath {
@@ -290,6 +295,8 @@ final class F1CenterModel: ObservableObject {
             case "news": path = [.news]
             case "quiz": path = [.quiz]
             case "preferences": path = [.preferences]
+            case "games": path = [.games]
+            case "reaction": path = [.games, .reaction]
             default: choose(.home)
             }
         }

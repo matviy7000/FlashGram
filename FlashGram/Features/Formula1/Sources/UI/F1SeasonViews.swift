@@ -180,7 +180,7 @@ private struct F1RaceDebriefHeader: View {
             let tint = colors.team(winner.team?.id)
             ZStack(alignment: .bottomTrailing) {
                 F1HeroBackground(tint: tint)
-                F1RacingPhoto(article: winner.driver.infoURL, isDriver: true, teamID: winner.team?.id, tint: tint)
+                F1RacingPhoto(article: winner.driver.infoURL, isDriver: true, teamID: winner.team?.id, tint: tint, driverID: winner.driver.id)
                     .frame(width: 176, height: 236)
                 LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing).allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 9) {

@@ -1403,6 +1403,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.theme.hideSeparators")
             }
 
+            /// Living storm
+            public static var livingStorm: Swift.String {
+                return GGLocalization.shared.string("appearance.theme.livingStorm")
+            }
+
             /// Name color saturation
             public static var nameSaturation: Swift.String {
                 return GGLocalization.shared.string("appearance.theme.nameSaturation")
@@ -6659,12 +6664,27 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.garage")
         }
 
+        /// Switch on the widget
+        public static var garageArrows: Swift.String {
+            return GGLocalization.shared.string("formula1.garageArrows")
+        }
+
         /// Every team’s car in 3D
         public static var garageInfo: Swift.String {
             return GGLocalization.shared.string("formula1.garageInfo")
         }
 
-        /// Your favorite team’s car turning in 3D
+        /// Next team
+        public static var garageNext: Swift.String {
+            return GGLocalization.shared.string("formula1.garageNext")
+        }
+
+        /// Previous team
+        public static var garagePrevious: Swift.String {
+            return GGLocalization.shared.string("formula1.garagePrevious")
+        }
+
+        /// The team's car turns in 3D. Switch teams with the arrows or in Edit Widget
         public static var garageWidget: Swift.String {
             return GGLocalization.shared.string("formula1.garageWidget")
         }
@@ -6677,6 +6697,41 @@ public enum GGStrings {
         /// Live timing requires a configured authorized gateway. Historical timing is available from 2023.
         public static var gatewayInfo: Swift.String {
             return GGLocalization.shared.string("formula1.gatewayInfo")
+        }
+
+        /// Back of the grid
+        public static var gradeBack: Swift.String {
+            return GGLocalization.shared.string("formula1.gradeBack")
+        }
+
+        /// Front row
+        public static var gradeFrontRow: Swift.String {
+            return GGLocalization.shared.string("formula1.gradeFrontRow")
+        }
+
+        /// Over {ms} ms
+        public static func gradeOver(ms: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("formula1.gradeOver", [("ms", ms)])
+        }
+
+        /// In the points
+        public static var gradePoints: Swift.String {
+            return GGLocalization.shared.string("formula1.gradePoints")
+        }
+
+        /// Pole
+        public static var gradePole: Swift.String {
+            return GGLocalization.shared.string("formula1.gradePole")
+        }
+
+        /// {from}–{to} ms
+        public static func gradeRange(from: Swift.String, to: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("formula1.gradeRange", [("from", from), ("to", to)])
+        }
+
+        /// Under {ms} ms
+        public static func gradeUnder(ms: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("formula1.gradeUnder", [("ms", ms)])
         }
 
         /// Starting grid
@@ -6782,6 +6837,11 @@ public enum GGStrings {
         /// For me
         public static var me: Swift.String {
             return GGLocalization.shared.string("formula1.me")
+        }
+
+        /// {value} ms
+        public static func milliseconds(value: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("formula1.milliseconds", [("value", value)])
         }
 
         /// Minutes before session
@@ -7084,19 +7144,59 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.reaction")
         }
 
+        /// Start again
+        public static var reactionAgain: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionAgain")
+        }
+
+        /// Average of last 10
+        public static var reactionAverage: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionAverage")
+        }
+
+        /// Reaction game
+        public static var reactionGame: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionGame")
+        }
+
         /// Tap!
         public static var reactionGo: Swift.String {
             return GGLocalization.shared.string("formula1.reactionGo")
         }
 
-        /// Wait for the lights to go out
+        /// The screen was touched before the lights went out.
+        public static var reactionJumped: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionJumped")
+        }
+
+        /// Last 10 starts
+        public static var reactionLast: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionLast")
+        }
+
+        /// No time
+        public static var reactionNoTime: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionNoTime")
+        }
+
+        /// Tap anywhere when the lights go out
         public static var reactionReady: Swift.String {
             return GGLocalization.shared.string("formula1.reactionReady")
         }
 
-        /// Tap anywhere to start
-        public static var reactionTap: Swift.String {
-            return GGLocalization.shared.string("formula1.reactionTap")
+        /// Five red lights come on one by one. Touch the screen the moment they go out.
+        public static var reactionRule: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionRule")
+        }
+
+        /// The scale
+        public static var reactionScale: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionScale")
+        }
+
+        /// This scale is made for the game. It is not real race data.
+        public static var reactionScaleNote: Swift.String {
+            return GGLocalization.shared.string("formula1.reactionScaleNote")
         }
 
         /// Season recap
@@ -9886,9 +9986,29 @@ public enum GGStrings {
         }
 
         public enum Assistant {
+            /// It is already so.
+            public static var already: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.already")
+            }
+
             /// Okay, no changes made.
             public static var cancelled: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.cancelled")
+            }
+
+            /// Which chat should be opened?
+            public static var chatChoose: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.chatChoose")
+            }
+
+            /// The text is in the message field. You send it yourself.
+            public static var chatDraft: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.chatDraft")
+            }
+
+            /// No chat called «{name}» was found.
+            public static func chatNotFound(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.chatNotFound", [("name", name)])
             }
 
             /// Choose a Setting
@@ -9916,6 +10036,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.confirmOn")
             }
 
+            /// Which setting should be reset?
+            public static var confirmReset: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.confirmReset")
+            }
+
             /// Which setting should I increase?
             public static var confirmUp: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.confirmUp")
@@ -9926,9 +10051,14 @@ public enum GGStrings {
                 return GGLocalization.shared.format("menu.assistant.confirmValue", [("value", value)])
             }
 
-            /// Turn off the voice send effect
-            public static var example: Swift.String {
-                return GGLocalization.shared.string("menu.assistant.example")
+            /// Hi! What should I do?
+            public static var greeting: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.greeting")
+            }
+
+            /// I change FlashGram settings, play your music, open chats and sections, and answer about Formula 1. Write as you would to a person, several things at once if ...
+            public static var help: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.help")
             }
 
             /// History stays on this device for up to 3 days.
@@ -10031,14 +10161,44 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.modelVerifying")
             }
 
-            /// I couldn’t find that setting. Try rephrasing your command.
+            /// There are no songs in Music yet. Add a playlist there first.
+            public static var musicEmpty: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.musicEmpty")
+            }
+
+            /// Playback did not start. Check the connection.
+            public static var musicFailed: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.musicFailed")
+            }
+
+            /// There is no such song or playlist in Music.
+            public static var musicNotFound: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.musicNotFound")
+            }
+
+            /// Music is paused
+            public static var musicPaused: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.musicPaused")
+            }
+
+            /// Nothing is playing now.
+            public static var musicSilent: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.musicSilent")
+            }
+
+            /// That is not quite clear. Say it another way, or try one of these.
             public static var noResults: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.noResults")
             }
 
-            /// Open setting
-            public static var openSetting: Swift.String {
-                return GGLocalization.shared.string("menu.assistant.openSetting")
+            /// There is nothing to undo.
+            public static var nothingToUndo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.nothingToUndo")
+            }
+
+            /// Open
+            public static var `open`: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.open")
             }
 
             /// Write a message
@@ -10046,9 +10206,14 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.placeholder")
             }
 
-            /// I can find FlashGram settings, turn them on or off, and adjust their values.
+            /// I change settings, play music, and open chats and Formula 1. Write as you like.
             public static var prompt: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.prompt")
+            }
+
+            /// There is no Formula 1 data now. Check the connection and the spoiler setting in Formula 1.
+            public static var raceUnavailable: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.raceUnavailable")
             }
 
             /// {setting} · {value}
@@ -10061,9 +10226,94 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.run")
             }
 
+            /// No, it is off.
+            public static var stateOff: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.stateOff")
+            }
+
+            /// Yes, it is on.
+            public static var stateOn: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.stateOn")
+            }
+
+            /// Is ghost mode on?
+            public static var suggestGhost: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestGhost")
+            }
+
+            /// What can you do?
+            public static var suggestHelp: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestHelp")
+            }
+
+            /// Who is leading Formula 1?
+            public static var suggestLeader: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestLeader")
+            }
+
+            /// Open start lights
+            public static var suggestLights: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestLights")
+            }
+
+            /// Play music
+            public static var suggestMusic: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestMusic")
+            }
+
+            /// Next song
+            public static var suggestNext: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestNext")
+            }
+
+            /// Pause
+            public static var suggestPause: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestPause")
+            }
+
+            /// When is the next race?
+            public static var suggestRace: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestRace")
+            }
+
+            /// Storm lightning to maximum
+            public static var suggestStorm: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestStorm")
+            }
+
+            /// Undo that
+            public static var suggestUndo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.suggestUndo")
+            }
+
+            /// The «{name}» tab is hidden. Turn it on in the tab bar settings.
+            public static func tabHidden(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.tabHidden", [("name", name)])
+            }
+
+            /// Any time!
+            public static var thanks: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.thanks")
+            }
+
+            /// Thinking…
+            public static var thinking: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.thinking")
+            }
+
             /// FlashGram AI
             public static var title: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.title")
+            }
+
+            /// Undo
+            public static var undo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.undo")
+            }
+
+            /// Changed back.
+            public static var undone: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.undone")
             }
         }
 
@@ -15298,7 +15548,7 @@ public enum GGStrings {
         }
 
         public enum Transcription {
-            /// Telegram transcribes voice and video messages using your account’s transcription allowance. Translation uses the selected service separately.
+            /// Voice and video messages are transcribed on this iPhone, with no weekly limit. With Telegram Premium the server does it by default. Change this and the langu...
             public static var footerTelegram: Swift.String {
                 return GGLocalization.shared.string("voice.transcription.footerTelegram")
             }

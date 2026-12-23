@@ -43,7 +43,7 @@ private final class GGChatStormOverlay: GGChatOverlay {
         |> deliverOnMainQueue).start(next: { [weak storm] data, settings in
             storm?.configure(active: settings.flashVariant != .off, animate: settings.flashAnimations,
                              isDark: data.theme.overallDarkAppearance, variant: settings.flashVariant,
-                             lightningFraction: settings.stormIntensity / 100.0, showsCity: settings.showsStormCity)
+                             lightningFraction: settings.stormIntensity / 100.0, showsCity: settings.showsStormCity, isLiving: settings.isLivingStorm)
         })
     }
 

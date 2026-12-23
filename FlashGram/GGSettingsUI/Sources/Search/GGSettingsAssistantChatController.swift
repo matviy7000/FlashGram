@@ -3,45 +3,56 @@ import UIKit
 import AsyncDisplayKit
 import Display
 import SwiftSignalKit
-import GGCore
+import TelegramCore
 import TelegramPresentationData
+import AccountContext
+import LocalizedPeerData
+import GGCore
+import GGHooks
 
-final class GGSettingsAssistantChatController: ViewController, UITableViewDataSource, UITextViewDelegate {
+/// «FlashGram AI»: what a phrase means is decided by `GGSettingsAssistantPlan` and the menu's own settings; this
+/// controller does it, answers with cards, and keeps the transcript.
+final class GGSettingsAssistantChatController: ViewController, UITableViewDataSource {
+    private typealias Message = GGSettingsAssistantMessage
+    private typealias Talk = GGSettingsAssistantTalk
+    private typealias Command = GGSettingsAssistantCommand
+
+    /// A question of the assistant that a number, a name or "так" answers.
+    private struct Pending {
+        let messageId: UUID
+        let question: String
+        let options: [(title: String, detail: String)]
+        let choose: (Int) -> Void
+    }
+
     private let menu: GGMenuContext
     private let chatHandle: GGMenuScreenHandle
     private let history = GGSettingsAssistantHistory.shared
     private let table = UITableView(frame: .zero, style: .plain)
-    private let composer = UITextView()
-    private let sendButton = UIButton(type: .system)
+    private let chips = GGAssistantChips()
+    private let composer = GGAssistantComposer()
     private let storm = GGFlashStormView(style: .chat)
     private var top: NSLayoutConstraint?
-    private var composerHeight: NSLayoutConstraint?
+    private var chipsHeight: NSLayoutConstraint?
     private var expiryTimer: Foundation.Timer?
     private let model = GGLocalAssistantModel.shared
-    private var modelObservation: Disposable?
-    private var presentationObservation: Disposable?
-    private var inference: Disposable?
-    private var inferenceID: UUID?
     private var modelPath: URL?
-    private var lastModelState: GGLocalAssistantModel.State = .checking
-    private lazy var modelButton = UIBarButtonItem(title: nil, style: .plain, target: self, action: #selector(self.modelButtonPressed))
+    private var inference: Disposable?
+    private let observations = DisposableSet()
+    private let chatSearch = MetaDisposable()
 
-    private var messages: [GGSettingsAssistantMessage] = []
-    private var actions: [UUID: [Action]] = [:]
-    private var pending: (messageId: UUID, operation: GGSettingsAssistantCommand.Operation, entries: [GGMenuSearchEntry])?
-
-    private struct Action {
-        let title: String
-        let run: () -> Void
-    }
+    private var messages: [Message] = []
+    private var buttons: [UUID: [GGAssistantButton]] = [:]
+    private var pending: Pending?
+    /// The answer being waited for; a late one, after "stop", is not shown.
+    private var request: UUID?
 
     private var account: Int64 { self.menu.accountID.rawValue }
-    private var dark: Bool { self.menu.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance } }
-    private var accent: UIColor {
-        if self.dark, let palette = GGFlashStormView.currentVariant.palette {
-            return UIColor(rgb: palette.action)
-        }
-        return self.menu.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor }
+    private var presentationData: PresentationData { self.menu.context.sharedContext.currentPresentationData.with { $0 } }
+    private var style: GGAssistantStyle {
+        let theme = self.presentationData.theme
+        let variant = theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled ? GGFlashStormView.currentVariant : .off
+        return GGAssistantStyle(variant: variant, isDark: theme.overallDarkAppearance, accent: theme.list.itemAccentColor, emblem: ggSettingsHeaderMark(variant: GGFlashStormView.currentVariant, side: 104))
     }
 
     init(menu: GGMenuContext) {
@@ -51,6 +62,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         self.chatHandle.controller = self
         self.title = GGStrings.Menu.Assistant.title
         self.statusBar.statusBarStyle = menu.presentationData.theme.rootController.statusBarStyle.style
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: GGStrings.Menu.Assistant.modelTitle, style: .plain, target: self, action: #selector(self.modelPressed))
     }
 
     required init(coder: NSCoder) {
@@ -59,74 +71,45 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
 
     deinit {
         self.expiryTimer?.invalidate()
-        self.modelObservation?.dispose()
-        self.presentationObservation?.dispose()
+        self.observations.dispose()
+        self.chatSearch.dispose()
         self.inference?.dispose()
     }
+
+    // MARK: - Screen
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
         self.displayNodeDidLoad()
         let view = self.displayNode.view
-        view.overrideUserInterfaceStyle = self.dark ? .dark : .light
-        view.backgroundColor = self.dark ? UIColor(red: 0.068, green: 0.047, blue: 0.055, alpha: 1) : .systemGroupedBackground
-
         self.storm.alpha = 0.72
-        self.storm.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(self.storm)
-
         self.table.backgroundColor = .clear
         self.table.separatorStyle = .none
         self.table.dataSource = self
-        self.table.estimatedRowHeight = 82
+        self.table.estimatedRowHeight = 96
         self.table.rowHeight = UITableView.automaticDimension
         self.table.keyboardDismissMode = .interactive
         self.table.contentInsetAdjustmentBehavior = .never
-        self.table.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
-        self.table.register(ChatCell.self, forCellReuseIdentifier: "bubble")
-        self.table.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(self.table)
-
-        let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-        material.translatesAutoresizingMaskIntoConstraints = false
-        material.layer.cornerRadius = 28
-        material.clipsToBounds = true
-        view.addSubview(material)
-
-        self.composer.translatesAutoresizingMaskIntoConstraints = false
-        self.composer.backgroundColor = self.dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.black.withAlphaComponent(0.045)
-        self.composer.textColor = .label
-        self.composer.font = UIFont.preferredFont(forTextStyle: .body)
-        self.composer.adjustsFontForContentSizeCategory = true
-        self.composer.layer.cornerRadius = 21
-        self.composer.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
-        self.composer.delegate = self
-        self.composer.accessibilityLabel = GGStrings.Menu.Assistant.placeholder
-
-        let placeholder = UILabel()
-        placeholder.text = GGStrings.Menu.Assistant.placeholder
-        placeholder.font = UIFont.preferredFont(forTextStyle: .body)
-        placeholder.adjustsFontForContentSizeCategory = true
-        placeholder.textColor = .secondaryLabel
-        placeholder.isAccessibilityElement = false
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        self.composer.addSubview(placeholder)
-        self.composerPlaceholder = placeholder
-
-        self.sendButton.translatesAutoresizingMaskIntoConstraints = false
-        self.sendButton.backgroundColor = self.accent
-        self.sendButton.layer.cornerRadius = 19
-        self.sendButton.tintColor = .white
-        self.sendButton.setImage(UIImage(systemName: "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)), for: .normal)
-        self.sendButton.accessibilityLabel = GGStrings.Menu.Assistant.run
-        self.sendButton.addTarget(self, action: #selector(self.send), for: .touchUpInside)
-        material.contentView.addSubview(self.composer)
-        material.contentView.addSubview(self.sendButton)
-
+        self.table.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 10, right: 0)
+        self.table.register(GGAssistantMessageCell.self, forCellReuseIdentifier: GGAssistantMessageCell.identifier)
+        self.table.register(GGAssistantThinkingCell.self, forCellReuseIdentifier: GGAssistantThinkingCell.identifier)
+        self.table.register(GGAssistantWelcomeCell.self, forCellReuseIdentifier: GGAssistantWelcomeCell.identifier)
+        self.composer.send = { [weak self] in
+            guard let self else { return }
+            let input = self.composer.input.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !input.isEmpty else { return }
+            self.composer.setText("")
+            self.submit(input)
+        }
+        self.composer.stop = { [weak self] in self?.stopWaiting() }
+        for piece in [self.storm, self.table, self.chips, self.composer] as [UIView] {
+            piece.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(piece)
+        }
         let top = self.table.topAnchor.constraint(equalTo: view.topAnchor)
+        let chipsHeight = self.chips.heightAnchor.constraint(equalToConstant: 0)
         self.top = top
-        let height = self.composer.heightAnchor.constraint(equalToConstant: 42)
-        self.composerHeight = height
+        self.chipsHeight = chipsHeight
         NSLayoutConstraint.activate([
             self.storm.topAnchor.constraint(equalTo: view.topAnchor),
             self.storm.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -135,48 +118,33 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
             top,
             self.table.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             self.table.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            self.table.bottomAnchor.constraint(equalTo: material.topAnchor, constant: -6),
-            material.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            material.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            material.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -6),
-            self.composer.leadingAnchor.constraint(equalTo: material.contentView.leadingAnchor, constant: 7),
-            self.composer.topAnchor.constraint(equalTo: material.contentView.topAnchor, constant: 6),
-            self.composer.bottomAnchor.constraint(equalTo: material.contentView.bottomAnchor, constant: -6),
-            self.composer.trailingAnchor.constraint(equalTo: self.sendButton.leadingAnchor, constant: -7),
-            height,
-            self.sendButton.widthAnchor.constraint(equalToConstant: 38),
-            self.sendButton.heightAnchor.constraint(equalToConstant: 38),
-            self.sendButton.trailingAnchor.constraint(equalTo: material.contentView.trailingAnchor, constant: -7),
-            self.sendButton.bottomAnchor.constraint(equalTo: self.composer.bottomAnchor, constant: -2),
-            placeholder.leadingAnchor.constraint(equalTo: self.composer.frameLayoutGuide.leadingAnchor, constant: 15),
-            placeholder.topAnchor.constraint(equalTo: self.composer.frameLayoutGuide.topAnchor, constant: 10),
-            placeholder.trailingAnchor.constraint(lessThanOrEqualTo: self.composer.frameLayoutGuide.trailingAnchor, constant: -12)
+            self.table.bottomAnchor.constraint(equalTo: self.chips.topAnchor),
+            self.chips.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            self.chips.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            self.chips.bottomAnchor.constraint(equalTo: self.composer.topAnchor, constant: -8),
+            chipsHeight,
+            self.composer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            self.composer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            self.composer.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -6)
         ])
 
-        NotificationCenter.default.addObserver(self, selector: #selector(self.refreshHistory), name: UIApplication.willEnterForegroundNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.keyboardMoved), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         self.messages = self.history.messages(for: self.account)
-        if let last = self.messages.last, let clarification = last.clarification {
-            let visible = ggMenuSearchIndex(menuContext: self.freshMenu)
-            let entries = clarification.entryIds.compactMap { id in visible.first(where: { $0.id == id }) }
-            if !entries.isEmpty {
-                self.actions[last.id] = self.makeClarificationActions(for: last, entries: entries, operation: clarification.operation)
-            }
-        }
+        self.restoreClarification()
 
-        NotificationCenter.default.addObserver(self, selector: #selector(self.stopInference), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        self.updateModel(.checking)
-        self.modelObservation = (self.model.state |> deliverOnMainQueue).start(next: { [weak self] state in
-            self?.updateModel(state)
-        })
-        self.presentationObservation = (self.menu.context.sharedContext.presentationData
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(self.refreshHistory), name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(self.keyboardMoved), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(self.stopInference), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        self.observations.add((self.model.state |> deliverOnMainQueue).start(next: { [weak self] state in
+            if case let .ready(path) = state { self?.modelPath = path } else { self?.modelPath = nil }
+        }))
+        self.observations.add((self.menu.context.sharedContext.presentationData
         |> distinctUntilChanged(isEqual: { $0.theme === $1.theme })
-        |> deliverOnMainQueue).start(next: { [weak self] data in self?.updateAppearance(data) })
-        self.updateComposer()
+        |> deliverOnMainQueue).start(next: { [weak self] data in self?.updateAppearance(data) }))
+        // A setting can change on its own screen, or by another card.
+        self.observations.add((GGSettingsStore.shared.revision |> deliverOnMainQueue).start(next: { [weak self] _ in self?.refreshCards() }))
         self.scheduleExpiry()
     }
-
-    private weak var composerPlaceholder: UILabel?
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
@@ -185,6 +153,7 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.refreshCards()
         self.scrollToLatest(animated: false)
     }
 
@@ -193,133 +162,179 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         super.viewWillDisappear(animated)
     }
 
-    @objc private func keyboardMoved() {
-        if self.composer.isFirstResponder {
-            self.scrollToLatest(animated: false)
-        }
-    }
-
     private func updateAppearance(_ data: PresentationData) {
-        let dark = data.theme.overallDarkAppearance
+        let dark = data.theme.overallDarkAppearance, style = self.style
         self.view.overrideUserInterfaceStyle = dark ? .dark : .light
         self.view.backgroundColor = GGFlashStormView.fallbackColor(for: dark ? GGFlashStormView.currentVariant : .off)
             ?? (dark ? UIColor(red: 0.068, green: 0.047, blue: 0.055, alpha: 1) : .systemGroupedBackground)
         self.storm.configure(active: dark && GGFlashStormView.isDesignEnabled, animate: GGFlashStormView.isAnimationsEnabled)
-        self.composer.backgroundColor = dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.black.withAlphaComponent(0.045)
-        self.sendButton.backgroundColor = self.accent
+        self.composer.update(style: style, placeholder: GGStrings.Menu.Assistant.placeholder, send: GGStrings.Menu.Assistant.run, stop: GGStrings.Menu.Assistant.modelStop)
         self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)
         self.statusBar.statusBarStyle = data.theme.rootController.statusBarStyle.style
-        self.table.reloadData()
+        self.reload()
     }
 
-    private func updateModel(_ state: GGLocalAssistantModel.State) {
-        self.lastModelState = state
-        if case let .ready(path) = state {
-            self.modelPath = path
-        } else {
-            self.modelPath = nil
-        }
-        let title = self.inferenceID != nil ? GGStrings.Menu.Assistant.modelStop : GGStrings.Menu.Assistant.modelTitle
-        if self.modelButton.title != title {
-            self.modelButton.title = title
-        }
-        if self.navigationItem.rightBarButtonItem !== self.modelButton {
-            self.navigationItem.rightBarButtonItem = self.modelButton
-        }
-        self.updateComposer()
+    @objc private func keyboardMoved() {
+        if self.composer.input.isFirstResponder { self.scrollToLatest(animated: false) }
     }
 
-    @objc private func modelButtonPressed() {
-        if self.inferenceID != nil {
-            self.stopInference()
-        } else {
-            self.composer.resignFirstResponder()
-            let menu = self.freshMenu
-            menu.push(GGSettingsAssistantModelController(presentationData: menu.presentationData))
-        }
+    @objc private func modelPressed() {
+        self.view.endEditing(true)
+        let menu = self.freshMenu
+        menu.push(GGSettingsAssistantModelController(presentationData: menu.presentationData))
     }
 
-    @objc private func stopInference() {
-        guard self.inferenceID != nil else { return }
-        self.inferenceID = nil
+    private var freshMenu: GGMenuContext {
+        return GGMenuContext(context: self.menu.context, presentationData: self.presentationData, accountPeer: self.menu.accountPeer, drafts: [:], handle: self.chatHandle)
+    }
+
+    // MARK: - Waiting for an answer
+
+    private func wait() -> UUID {
+        self.stopWaiting()
+        let request = UUID()
+        self.request = request
+        self.composer.setThinking(true)
+        self.reload()
+        self.scrollToLatest(animated: true)
+        return request
+    }
+
+    /// False when nobody waits for this answer any more.
+    private func received(_ request: UUID) -> Bool {
+        guard self.request == request else { return false }
+        self.stopWaiting()
+        return true
+    }
+
+    private func stopWaiting() {
         self.inference?.dispose()
         self.inference = nil
-        self.updateModel(self.lastModelState)
+        self.chatSearch.set(nil)
+        guard self.request != nil else { return }
+        self.request = nil
+        self.composer.setThinking(false)
+        self.reload()
     }
 
-    private func updateComposer() {
-        let empty = self.composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        self.composerPlaceholder?.isHidden = !self.composer.text.isEmpty
-        let canSend = !empty && self.inferenceID == nil
-        self.composerPlaceholder?.text = GGStrings.Menu.Assistant.placeholder
-        self.sendButton.isEnabled = canSend
-        self.sendButton.alpha = canSend ? 1 : 0.42
-        if self.composer.bounds.width > 0 {
-            let fitted = self.composer.sizeThatFits(CGSize(width: self.composer.bounds.width, height: .greatestFiniteMagnitude)).height
-            self.composerHeight?.constant = min(112, max(42, ceil(fitted)))
-        }
+    /// The model works only while its chat is on the screen.
+    @objc private func stopInference() {
+        if self.inference != nil { self.stopWaiting() }
     }
 
-    func textViewDidChange(_ textView: UITextView) {
-        self.updateComposer()
-    }
+    // MARK: - Understanding
 
-    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        guard let range = Range(range, in: textView.text) else { return false }
-        return textView.text.replacingCharacters(in: range, with: text).count <= 200
-    }
-
-    @objc private func send() {
-        let input = self.composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, self.inferenceID == nil else { return }
+    private func submit(_ typed: String) {
+        guard self.request == nil else { return }
         self.refreshHistory()
-        let lastSetting = self.messages.last?.settingId
-        let clarification = self.pending
+        let lastSetting = self.messages.last?.settingId, pending = self.pending
         self.pending = nil
-        self.composer.text = ""
-        self.updateComposer()
-        self.append(GGSettingsAssistantMessage(input, isUser: true))
-        let menu = self.freshMenu
-        if let clarification, ["ні", "нет", "no", "скасуй", "cancel"].contains(input.lowercased()) {
-            self.actions.removeValue(forKey: clarification.messageId)
-            self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.cancelled))
-            return
+        if let pending { self.buttons.removeValue(forKey: pending.messageId) }
+        self.append(Message(typed, isUser: true))
+        if let pending {
+            let answer = typed.lowercased().trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
+            if ["ні", "нет", "no", "скасуй", "отмена", "cancel", "لا"].contains(answer) {
+                self.say(GGStrings.Menu.Assistant.cancelled)
+                return
+            }
+            let agrees = ["так", "да", "yes", "ага", "угу", "ок", "ok", "نعم"].contains(answer)
+            if agrees, pending.options.count > 1 {
+                let message = Message(pending.question)
+                self.offer(pending.options, in: message, choose: pending.choose)
+                self.append(message)
+                return
+            }
+            if let index = agrees ? 0 : self.choice(typed, answer: answer, titles: pending.options.map(\.title)) {
+                pending.choose(index)
+                return
+            }
         }
-        if let clarification,
-           let entry = self.resolveChoice(input, from: clarification.entries) {
-            self.actions.removeValue(forKey: clarification.messageId)
-            self.respond(to: entry, operation: clarification.operation)
-            return
-        }
-        if let clarification {
-            self.actions.removeValue(forKey: clarification.messageId)
-        }
-        if let commands = GGSettingsAssistantCommand.editSequence(input) {
-            self.performSequence(commands, menu: menu)
-            return
-        }
-        if GGSettingsAssistantCommand.asksForOverview(input) {
-            let categories = ggMenuSearchIndex(menuContext: menu).filter { $0.id.hasPrefix("category.") }
-            if categories.isEmpty {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
+        let input = Command.mended(typed)
+        switch GGSettingsAssistantPlan.make(input) {
+        case let .talk(talk):
+            self.perform(talk)
+        case let .steps(steps, isGuess):
+            if isGuess, let command = Command.parse(input), case let .matched(entry, operation) = ggSettingsAssistantResolve(command, menu: self.freshMenu), operation != .find {
+                self.respond(to: entry, operation: operation)
             } else {
-                self.clarify(categories, operation: .find)
+                // Another screen opens last, when the rest is done.
+                let leaves = steps.filter(self.opensScreen)
+                self.run((steps.filter { !self.opensScreen($0) } + leaves.suffix(1))[...], unclear: [])
+            }
+        case .setting:
+            self.interpret(input, lastSetting: lastSetting)
+        }
+    }
+
+    private func choice(_ typed: String, answer: String, titles: [String]) -> Int? {
+        if let number = Int(answer) { return titles.indices.contains(number - 1) ? number - 1 : nil }
+        let matches = titles.indices.filter { Command.selectsClarification(typed, labelled: titles[$0]) }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private func opensScreen(_ step: GGSettingsAssistantPlan.Step) -> Bool {
+        switch step {
+        case .talk(.open), .talk(.chat): return true
+        default: return false
+        }
+    }
+
+    /// What is clear is done; the rest is asked about at the end.
+    private func run(_ steps: ArraySlice<GGSettingsAssistantPlan.Step>, unclear: [Command]) {
+        guard let step = steps.first else {
+            for command in unclear.dropLast() { self.say(GGStrings.Menu.Assistant.clarifyCommand(setting: command.subject)) }
+            guard let command = unclear.last else { return }
+            if case let .clarify(options) = ggSettingsAssistantResolve(command, menu: self.freshMenu) {
+                self.clarify(options, operation: command.operation)
+            } else {
+                self.say(GGStrings.Menu.Assistant.clarifyCommand(setting: command.subject))
             }
             return
         }
-        if let lastSetting, let operation = GGSettingsAssistantCommand.followUp(input),
-           let entry = ggMenuSearchIndex(menuContext: menu).first(where: { $0.id == lastSetting }) {
+        let rest = steps.dropFirst()
+        switch step {
+        case let .talk(talk):
+            if self.opensScreen(step), !unclear.isEmpty { self.run([], unclear: unclear) }
+            self.perform(talk) { [weak self] in
+                guard let self, !self.opensScreen(step) else { return }
+                self.run(rest, unclear: unclear)
+            }
+        case let .edit(command):
+            guard case let .matched(entry, operation) = ggSettingsAssistantResolve(command, menu: self.freshMenu), operation != .find else {
+                self.run(rest, unclear: unclear + [command])
+                return
+            }
+            self.change(entry, .operation(operation)) { [weak self] in self?.run(rest, unclear: unclear) }
+        }
+    }
+
+    /// One setting: its name and what to do with it, then what a person may mean by it, then the model.
+    private func interpret(_ input: String, lastSetting: String?) {
+        let menu = self.freshMenu
+        if let subject = Command.stateSubject(input), case let .matched(entry, _) = ggSettingsAssistantResolve(Command(subject: subject, operation: .find), menu: menu) {
+            self.respond(to: entry, operation: .find, isQuestion: true)
+            return
+        }
+        if Command.isRefusal(input), !Command.isWish(input) {
+            self.say(GGStrings.Menu.Assistant.cancelled)
+            return
+        }
+        if let lastSetting, let operation = Command.followUp(input), let entry = self.entry(lastSetting) {
             if ggSettingsAssistantAllows(operation, entry: entry, menu: menu) {
                 self.respond(to: entry, operation: operation)
             } else {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.invalidValue))
+                self.say(GGStrings.Menu.Assistant.invalidValue)
             }
             return
         }
-        let readOnly = GGSettingsAssistantCommand.isReadOnlyRequest(input)
-        let explicit = GGSettingsAssistantCommand.parse(input)
+        let readOnly = Command.isReadOnlyRequest(input)
+        let explicit = Command.parse(input)
         let resolved = explicit.map { ggSettingsAssistantResolve($0, menu: menu) }
         if case let .matched(entry, operation)? = resolved, operation != .find || readOnly {
+            self.respond(to: entry, operation: operation)
+            return
+        }
+        if !readOnly, let explicit, explicit.operation == .find, let (entry, operation) = ggSettingsAssistantNamedOption(explicit, menu: menu) {
             self.respond(to: entry, operation: operation)
             return
         }
@@ -338,174 +353,409 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
             self.respond(to: entry, operation: operation)
             return
         }
-        let requestedOperation: GGSettingsAssistantCommand.Operation?
-        if let explicit, explicit.operation != .find, !readOnly {
-            requestedOperation = explicit.operation
-        } else {
-            requestedOperation = nil
+        let requested = explicit.flatMap { $0.operation != .find && !readOnly ? $0.operation : nil }
+        /// Without the model, or when it can't tell either.
+        let ask: ([GGMenuSearchEntry], String?) -> Void = { [weak self] entries, prompt in
+            guard let self else { return }
+            if case let .clarify(options)? = resolved, requested != nil || options.count > 1 {
+                self.clarify(options, operation: requested ?? .find)
+            } else if entries.isEmpty {
+                self.say(GGStrings.Menu.Assistant.noResults, buttons: self.suggestionButtons)
+            } else if entries.count == 1 {
+                self.respond(to: entries[0], operation: .find)
+            } else {
+                self.clarify(entries, operation: .find, prompt: prompt)
+            }
         }
         let matches = ggSettingsAssistantLocalCandidates(input, menu: menu)
-        guard !matches.isEmpty else {
-            if case let .clarify(options)? = resolved, let requestedOperation {
-                self.clarify(options, operation: requestedOperation)
-            } else {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
-            }
+        let nearest = matches.prefix(4).map(\.entry)
+        guard !matches.isEmpty, let modelPath = self.modelPath else {
+            ask(nearest, GGStrings.Menu.Assistant.modelPlaceholder)
             return
         }
-        guard let modelPath = self.modelPath else {
-            if case let .clarify(options)? = resolved, let requestedOperation {
-                self.clarify(options, operation: requestedOperation)
-            } else {
-                self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find, prompt: GGStrings.Menu.Assistant.modelPlaceholder)
-            }
-            return
-        }
-        let request = UUID()
-        self.inferenceID = request
-        self.updateModel(self.lastModelState)
+        let request = self.wait()
         self.inference = GGLocalAssistantInference.predict(input: input, candidates: matches.map(\.description), readOnly: readOnly, modelPath: modelPath) { [weak self] prediction in
-            guard let self, self.inferenceID == request else { return }
-            self.stopInference()
-            let menu = self.freshMenu
-            if let prediction, prediction.index > 0, matches.indices.contains(prediction.index - 1),
-               let inferredOperation = prediction.operation {
-                let entry = matches[prediction.index - 1].entry
-                let operation = readOnly ? .find : requestedOperation ?? inferredOperation
-                guard ggSettingsAssistantAllows(operation, entry: entry, menu: menu) else {
-                    self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find)
-                    return
-                }
-                if operation == .find {
-                    self.respond(to: entry, operation: .find)
-                } else {
-                    self.clarify([entry], operation: operation)
-                }
-            } else if case let .clarify(options)? = resolved, let requestedOperation {
-                self.clarify(options, operation: requestedOperation)
-            } else {
-                self.clarify(Array(matches.prefix(4)).map(\.entry), operation: .find, prompt: GGStrings.Menu.Assistant.modelClarify)
-            }
-        }
-    }
-
-    private var freshMenu: GGMenuContext {
-        return GGMenuContext(
-            context: self.menu.context,
-            presentationData: self.menu.context.sharedContext.currentPresentationData.with { $0 },
-            accountPeer: self.menu.accountPeer,
-            drafts: [:],
-            handle: self.chatHandle
-        )
-    }
-
-    private func resolveChoice(_ input: String, from entries: [GGMenuSearchEntry]) -> GGMenuSearchEntry? {
-        if let index = Int(input), index > 0, entries.indices.contains(index - 1) {
-            return entries[index - 1]
-        }
-        if entries.count == 1, ["так", "да", "yes"].contains(input.lowercased()) {
-            return entries.first
-        }
-        let matches = entries.filter { GGSettingsAssistantCommand.selectsClarification(input, labelled: $0.title) }
-        return matches.count == 1 ? matches.first : nil
-    }
-
-    private typealias ResolvedEdit = (entry: GGMenuSearchEntry, operation: GGSettingsAssistantCommand.Operation)
-
-    private func performSequence(_ commands: [GGSettingsAssistantCommand], menu: GGMenuContext) {
-        var edits: [ResolvedEdit] = []
-        for command in commands {
-            guard case let .matched(entry, operation) = ggSettingsAssistantResolve(command, menu: menu) else {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.clarifyCommand(setting: command.subject)))
+            guard let self, self.received(request) else { return }
+            guard let prediction, prediction.index > 0, matches.indices.contains(prediction.index - 1), let inferred = prediction.operation else {
+                ask(nearest, GGStrings.Menu.Assistant.modelClarify)
                 return
             }
-            edits.append((entry, operation))
-        }
-        self.performEdits(edits[...])
-    }
-
-    private func performEdits(_ edits: ArraySlice<ResolvedEdit>) {
-        guard let edit = edits.first, self.view.window != nil else { return }
-        ggSettingsAssistantPerform(edit.operation, entry: edit.entry, menu: self.freshMenu) { [weak self] text, id in
-            guard let self else { return }
-            self.append(GGSettingsAssistantMessage(text, settingId: id))
-            if id != nil {
-                self.performEdits(edits.dropFirst())
+            let entry = matches[prediction.index - 1].entry
+            let operation = readOnly ? .find : requested ?? inferred
+            if !ggSettingsAssistantAllows(operation, entry: entry, menu: self.freshMenu) {
+                self.clarify(nearest, operation: .find)
+            } else if operation == .find {
+                self.respond(to: entry, operation: .find)
+            } else {
+                // The model may be wrong: it only proposes a change.
+                self.clarify([entry], operation: operation)
             }
         }
     }
 
-    private func clarify(_ entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation, prompt overridePrompt: String? = nil) {
+    private func entry(_ id: String) -> GGMenuSearchEntry? {
+        return ggMenuSearchIndex(menuContext: self.freshMenu).first(where: { $0.id == id })
+    }
+
+    // MARK: - Settings
+
+    private func respond(to entry: GGMenuSearchEntry, operation: Command.Operation, isQuestion: Bool = false) {
+        guard operation == .find else {
+            self.change(entry, .operation(operation))
+            return
+        }
+        let menu = self.freshMenu, location = ggSettingsAssistantLocation(entry, menu: menu)
+        var note: String?
+        if isQuestion, let row = entry.focusRowId.flatMap({ GGMenuStorage.shared.rowsById[$0] }), case let .flag(isOn)? = ggSettingsAssistantValue(row, menu: menu) {
+            note = isOn ? GGStrings.Menu.Assistant.stateOn : GGStrings.Menu.Assistant.stateOff
+        }
+        self.append(Message(note.map { $0 + "\n" + location } ?? location, settingId: entry.id, showOpenAction: true, note: note))
+    }
+
+    private func change(_ entry: GGMenuSearchEntry, _ edit: GGSettingsAssistantEdit, takingBack undone: UUID? = nil, then: @escaping () -> Void = {}) {
+        ggSettingsAssistantPerform(edit, entry: entry, menu: self.freshMenu) { [weak self] outcome in
+            guard let self else { return }
+            if let undone, outcome.isDone {
+                let note = GGStrings.Menu.Assistant.undone
+                self.append(Message(note + "\n" + outcome.text, settingId: entry.id, undone: [undone], note: note))
+            } else {
+                self.append(Message(outcome.text, settingId: entry.id, change: outcome.change, note: outcome.note))
+            }
+            then()
+        }
+    }
+
+    private func takeBack(_ changed: ArraySlice<Message>) {
+        guard let message = changed.first else { return }
+        let next: () -> Void = { [weak self] in self?.takeBack(changed.dropFirst()) }
+        guard let change = message.change, let entry = ggMenuSearchIndex(menuContext: self.freshMenu).first(where: { $0.focusRowId == change.rowId }) else {
+            next()
+            return
+        }
+        self.change(entry, .value(change.before), takingBack: message.id, then: next)
+    }
+
+    private func clarify(_ entries: [GGMenuSearchEntry], operation: Command.Operation, prompt overridePrompt: String? = nil) {
         let prompt: String
         switch operation {
-        case .find:
-            prompt = GGStrings.Menu.Assistant.choose
-        case let .toggle(enabled):
-            prompt = enabled ? GGStrings.Menu.Assistant.confirmOn : GGStrings.Menu.Assistant.confirmOff
-        case let .step(direction):
-            prompt = direction > 0 ? GGStrings.Menu.Assistant.confirmUp : GGStrings.Menu.Assistant.confirmDown
-        case let .set(value):
-            prompt = GGStrings.Menu.Assistant.confirmValue(value: value)
+        case .find: prompt = GGStrings.Menu.Assistant.choose
+        case let .toggle(enabled): prompt = enabled ? GGStrings.Menu.Assistant.confirmOn : GGStrings.Menu.Assistant.confirmOff
+        case let .step(direction): prompt = direction > 0 ? GGStrings.Menu.Assistant.confirmUp : GGStrings.Menu.Assistant.confirmDown
+        case let .shift(amount): prompt = amount > 0 ? GGStrings.Menu.Assistant.confirmUp : GGStrings.Menu.Assistant.confirmDown
+        case let .set(value): prompt = GGStrings.Menu.Assistant.confirmValue(value: value)
+        case .reset: prompt = GGStrings.Menu.Assistant.confirmReset
         }
-        let message = GGSettingsAssistantMessage(overridePrompt ?? prompt, clarification: .init(operation: operation, entryIds: entries.map(\.id)))
-        self.append(message, actions: self.makeClarificationActions(for: message, entries: entries, operation: operation))
+        let message = Message(overridePrompt ?? prompt, clarification: .init(operation: operation, entryIds: entries.map(\.id)))
+        self.offer(entries, operation: operation, in: message)
+        self.append(message)
     }
 
-    private func makeClarificationActions(for message: GGSettingsAssistantMessage, entries: [GGMenuSearchEntry], operation: GGSettingsAssistantCommand.Operation) -> [Action] {
-        self.pending = (message.id, operation, entries)
-        return entries.enumerated().map { index, entry in
-            let path = (entry.path + [entry.title]).joined(separator: " › ")
-            return Action(title: "\(index + 1). \(path)") { [weak self] in
+    private func offer(_ entries: [GGMenuSearchEntry], operation: Command.Operation, in message: Message) {
+        self.offer(entries.map { ($0.title, $0.path.joined(separator: " › ")) }, in: message) { [weak self] index in
+            self?.respond(to: entries[index], operation: operation)
+        }
+    }
+
+    private func offer(_ options: [(title: String, detail: String)], in message: Message, choose: @escaping (Int) -> Void) {
+        self.pending = Pending(messageId: message.id, question: message.text, options: options, choose: choose)
+        self.buttons[message.id] = options.enumerated().map { index, option in
+            GGAssistantButton(option.title, kind: .choice(index + 1, option.detail)) { [weak self] in
                 guard let self, self.pending?.messageId == message.id else { return }
                 self.pending = nil
-                self.actions.removeValue(forKey: message.id)
-                self.append(GGSettingsAssistantMessage(entry.title, isUser: true))
-                self.respond(to: entry, operation: operation)
+                self.buttons.removeValue(forKey: message.id)
+                self.append(Message(option.title, isUser: true))
+                choose(index)
             }
         }
     }
 
-    private func respond(to entry: GGMenuSearchEntry, operation: GGSettingsAssistantCommand.Operation) {
-        if operation == .find {
-            let location = ggSettingsAssistantLocation(entry, menu: self.freshMenu)
-            self.append(GGSettingsAssistantMessage(location, settingId: entry.id, showOpenAction: true), actions: [self.openSettingAction(entry.id)])
+    private func restoreClarification() {
+        guard let last = self.messages.last, let clarification = last.clarification else { return }
+        let entries = clarification.entryIds.compactMap(self.entry)
+        if !entries.isEmpty { self.offer(entries, operation: clarification.operation, in: last) }
+    }
+
+    // MARK: - Everything besides settings
+
+    private func perform(_ talk: Talk, then: @escaping () -> Void = {}) {
+        switch talk {
+        case .greeting:
+            self.say(GGStrings.Menu.Assistant.greeting, buttons: self.suggestionButtons)
+        case .thanks:
+            self.say(GGStrings.Menu.Assistant.thanks)
+        case .help:
+            self.say(GGStrings.Menu.Assistant.help, buttons: self.suggestionButtons + [GGAssistantButton(self.title(of: .settings), symbol: "arrow.up.right") { [weak self] in self?.show(.settings) }])
+        case .undo:
+            let changed = Message.latestChanges(in: self.messages)
+            if changed.isEmpty { self.say(GGStrings.Menu.Assistant.nothingToUndo) } else { self.takeBack(changed[...]) }
+        case let .open(place):
+            self.append(Message(self.title(of: place), place: place, card: .init(symbol: self.symbol(of: place), title: self.title(of: place), detail: nil)))
+            self.show(place)
+        case let .music(command):
+            self.play(command, then: then)
+            return
+        case let .ask(question):
+            self.answer(question, then: then)
+            return
+        case let .chat(name, draft):
+            self.findChat(name, draft: draft, then: then)
             return
         }
-        ggSettingsAssistantPerform(operation, entry: entry, menu: self.freshMenu) { [weak self] text, id in
-            self?.append(GGSettingsAssistantMessage(text, settingId: id))
-        }
+        then()
     }
 
-    private func exampleAction() -> Action {
-        let example = GGStrings.Menu.Assistant.example
-        return Action(title: example) { [weak self] in
-            self?.composer.text = example
-            self?.updateComposer()
-            self?.composer.becomeFirstResponder()
+    private func play(_ command: Talk.Music, then: @escaping () -> Void) {
+        let music: GGAssistantHooks.Music
+        switch command {
+        case .play: music = .play
+        case .shuffle: music = .shuffle
+        case .pause: music = .pause
+        case .next: music = .next
+        case .previous: music = .previous
+        case let .named(name): music = .named(name)
         }
+        let request = self.wait()
+        let finish: (GGAssistantHooks.MusicResult) -> Void = { [weak self] result in
+            guard let self, self.received(request) else { return }
+            switch result {
+            case let .playing(title, detail):
+                self.append(Message([title, detail].compactMap { $0 }.joined(separator: " · "), place: .music, card: .init(symbol: "music.note", title: title, detail: detail)))
+            case .paused:
+                self.append(Message(GGStrings.Menu.Assistant.musicPaused, place: .music, card: .init(symbol: "pause.fill", title: GGStrings.Menu.Assistant.musicPaused, detail: nil)))
+            case .silent: self.say(GGStrings.Menu.Assistant.musicSilent, buttons: [self.button(self.suggestions.music)])
+            case .emptyLibrary: self.say(GGStrings.Menu.Assistant.musicEmpty, buttons: [self.openButton(.music)])
+            case .notFound: self.say(GGStrings.Menu.Assistant.musicNotFound, buttons: [self.openButton(.music)])
+            case .failed: self.say(GGStrings.Menu.Assistant.musicFailed, buttons: [self.openButton(.music)])
+            }
+            then()
+        }
+        if !GGAssistantHooks.perform(music, context: self.menu.context, completion: finish) { finish(.failed) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { finish(.failed) }
     }
 
-    private func openSettingAction(_ id: String) -> Action {
-        return Action(title: GGStrings.Menu.Assistant.openSetting) { [weak self] in
-            guard let self else { return }
-            self.view.endEditing(true)
-            guard let entry = ggMenuSearchIndex(menuContext: self.freshMenu).first(where: { $0.id == id }) else {
-                self.append(GGSettingsAssistantMessage(GGStrings.Menu.Assistant.noResults))
+    private func answer(_ question: Talk.Question, then: @escaping () -> Void) {
+        let place: Talk.Place = question == .nextRace ? .season : .standings
+        let request = self.wait()
+        let finish: (GGAssistantHooks.Answer?) -> Void = { [weak self] answer in
+            guard let self, self.received(request) else { return }
+            if let answer {
+                self.append(Message(answer.title + "\n" + answer.detail, place: place, card: .init(symbol: self.symbol(of: place), title: answer.title, detail: answer.detail)))
+            } else {
+                self.say(GGStrings.Menu.Assistant.raceUnavailable, buttons: [self.openButton(.formula1)])
+            }
+            then()
+        }
+        if !GGAssistantHooks.answer(question == .nextRace ? .nextRace : .championship, context: self.menu.context, completion: finish) { finish(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { finish(nil) }
+    }
+
+    private func findChat(_ name: String, draft: String?, then: @escaping () -> Void) {
+        let context = self.menu.context, strings = self.presentationData.strings, order = self.presentationData.nameDisplayOrder
+        if ["собі", "себе", "myself", "saved messages", "збережені", "збережене", "избранное", strings.DialogList_SavedMessages.lowercased()].contains(name.lowercased()) {
+            let request = self.wait()
+            self.chatSearch.set((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)) |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self, self.received(request), let peer else { return }
+                self.open(peer, title: strings.DialogList_SavedMessages, draft: draft)
+                then()
+            }))
+            return
+        }
+        let request = self.wait()
+        let found = combineLatest(GGSettingsAssistantNames.queries(name).map { context.engine.contacts.searchLocalPeers(query: $0) |> take(1) })
+        self.chatSearch.set((found |> deliverOnMainQueue).start(next: { [weak self] results in
+            guard let self, self.received(request) else { return }
+            var seen = Set<EnginePeer.Id>()
+            var chats: [(peer: EnginePeer, title: String, score: Double)] = []
+            for case let peer? in results.flatMap({ $0 }).map(\.peer) where !peer.isDeleted && seen.insert(peer.id).inserted {
+                let title = peer.id == context.account.peerId ? strings.DialogList_SavedMessages : peer.displayTitle(strings: strings, displayOrder: order)
+                let score = GGSettingsAssistantNames.similarity(name, to: title)
+                if score > 0.6 { chats.append((peer, title, score)) }
+            }
+            chats.sort { $0.score > $1.score }
+            guard let best = chats.first else {
+                self.say(GGStrings.Menu.Assistant.chatNotFound(name: name))
+                then()
                 return
             }
-            self.chatHandle.open(screen: entry.target, focusRowId: entry.focusRowId)
+            if chats.count == 1 || best.score - chats[1].score > 0.12 {
+                self.open(best.peer, title: best.title, draft: draft)
+            } else {
+                let options = Array(chats.prefix(5)), message = Message(GGStrings.Menu.Assistant.chatChoose)
+                self.offer(options.map { ($0.title, $0.peer.addressName.map { "@" + $0 } ?? "") }, in: message) { [weak self] index in
+                    self?.open(options[index].peer, title: options[index].title, draft: draft)
+                }
+                self.append(message)
+            }
+            then()
+        }))
+    }
+
+    /// Never sends anything: the text waits in the chat's field.
+    private func open(_ peer: EnginePeer, title: String, draft: String?) {
+        let note = draft == nil ? nil : GGStrings.Menu.Assistant.chatDraft
+        let message = Message([title, note].compactMap { $0 }.joined(separator: "\n"), card: .init(symbol: "bubble.left.fill", title: title, detail: note))
+        self.buttons[message.id] = [GGAssistantButton(GGStrings.Menu.Assistant.open, symbol: "arrow.up.right") { [weak self] in self?.show(peer, draft: nil) }]
+        self.append(message)
+        self.show(peer, draft: draft)
+    }
+
+    private func show(_ peer: EnginePeer, draft: String?) {
+        guard let navigationController = self.chatHandle.navigationController else { return }
+        self.view.endEditing(true)
+        let context = self.menu.context
+        let input = draft.map { text -> ChatTextInputState in
+            let length = (text as NSString).length
+            return ChatTextInputState(inputText: NSAttributedString(string: text), selectionRange: length ..< length)
+        }
+        context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
+            navigationController: navigationController, context: context, chatLocation: .peer(peer),
+            updateTextInputState: input, activateInput: input == nil ? nil : .text, keepStack: .always
+        ))
+    }
+
+    private func show(_ place: Talk.Place) {
+        self.view.endEditing(true)
+        guard let navigationController = self.chatHandle.navigationController else { return }
+        switch place {
+        case .settings:
+            self.chatHandle.open(screen: .root, focusRowId: nil)
+        case .music:
+            guard let tabs = navigationController.viewControllers.first as? TabBarController,
+                  let index = tabs.controllers.firstIndex(where: { ($0 as? GGRootTabIdentifying)?.ggRootTabId == "music" }) else {
+                self.say(GGStrings.Menu.Assistant.tabHidden(name: self.title(of: place)))
+                return
+            }
+            tabs.selectedIndex = index
+            navigationController.popToRoot(animated: true)
+        default:
+            guard let link = place.link, let url = URL(string: link) else { return }
+            if url.scheme == "tg" {
+                self.freshMenu.openTelegramLink(link)
+            } else {
+                let _ = GGLifecycleHooks.handleURL(url, context: self.menu.context, navigationController: navigationController)
+            }
         }
     }
 
-    private func append(_ message: GGSettingsAssistantMessage, actions: [Action] = []) {
-        self.messages = self.history.append(message, for: self.account)
-        self.actions[message.id] = actions
-        self.table.reloadData()
-        self.scrollToLatest(animated: true)
-        self.scheduleExpiry()
-        if !message.isUser {
-            UIAccessibility.post(notification: .announcement, argument: message.text)
+    private func title(of place: Talk.Place) -> String {
+        let strings = self.presentationData.strings
+        switch place {
+        case .formula1: return GGStrings.Formula1.title
+        case .race: return GGStrings.Formula1.live
+        case .season: return GGStrings.Formula1.season
+        case .standings: return GGStrings.Formula1.standings
+        case .drivers: return GGStrings.Formula1.drivers
+        case .teams: return GGStrings.Formula1.teams
+        case .circuits: return GGStrings.Formula1.circuits
+        case .raceNews: return GGStrings.Formula1.news
+        case .quiz: return GGStrings.Formula1.quiz
+        case .startLights: return GGStrings.Formula1.reaction
+        case .music: return GGStrings.Music.title
+        case .contacts: return strings.Contacts_Title
+        case .savedMessages: return strings.DialogList_SavedMessages
+        case .calls: return strings.Calls_TabTitle
+        case .profile: return strings.EditProfile_Title
+        case .notifications: return strings.Settings_NotificationsAndSounds
+        case .privacy: return strings.Settings_PrivacySettings
+        case .storage: return strings.Settings_ChatSettings
+        case .appearance: return strings.Settings_Appearance
+        case .folders: return strings.Settings_ChatFolders
+        case .language: return strings.Settings_AppLanguage
+        case .powerSaving: return strings.Settings_PowerSaving
+        case .telegramSettings: return strings.Settings_Title
+        case .phoneSettings: return "iOS › " + GGStrings.Menu.title
+        case .settings: return GGStrings.Menu.title
         }
+    }
+
+    private func symbol(of place: Talk.Place) -> String {
+        switch place {
+        case .formula1, .race, .season: return "flag.checkered"
+        case .standings: return "trophy.fill"
+        case .drivers, .teams, .contacts: return "person.2.fill"
+        case .circuits: return "map.fill"
+        case .raceNews: return "newspaper.fill"
+        case .quiz: return "questionmark.circle.fill"
+        case .startLights: return "circle.grid.3x3.fill"
+        case .music: return "music.note"
+        case .savedMessages: return "bookmark.fill"
+        case .calls: return "phone.fill"
+        case .profile: return "person.crop.circle.fill"
+        case .notifications: return "bell.fill"
+        case .privacy: return "lock.fill"
+        case .storage: return "internaldrive.fill"
+        case .appearance: return "paintbrush.fill"
+        case .folders: return "folder.fill"
+        case .language: return "globe"
+        case .powerSaving: return "battery.50"
+        case .telegramSettings, .phoneSettings: return "gearshape.fill"
+        case .settings: return "bolt.fill"
+        }
+    }
+
+    // MARK: - What to try
+
+    private typealias Suggestion = (phrase: String, symbol: String)
+    private var suggestions: (music: Suggestion, next: Suggestion, pause: Suggestion, race: Suggestion, leader: Suggestion, lights: Suggestion, storm: Suggestion, ghost: Suggestion, undo: Suggestion, help: Suggestion) {
+        return ((GGStrings.Menu.Assistant.suggestMusic, "music.note"), (GGStrings.Menu.Assistant.suggestNext, "forward.fill"), (GGStrings.Menu.Assistant.suggestPause, "pause.fill"), (GGStrings.Menu.Assistant.suggestRace, "flag.checkered"), (GGStrings.Menu.Assistant.suggestLeader, "trophy.fill"),
+                (GGStrings.Menu.Assistant.suggestLights, "circle.grid.3x3.fill"), (GGStrings.Menu.Assistant.suggestStorm, "bolt.fill"), (GGStrings.Menu.Assistant.suggestGhost, "eye.slash.fill"), (GGStrings.Menu.Assistant.suggestUndo, "arrow.uturn.backward"), (GGStrings.Menu.Assistant.suggestHelp, "questionmark.circle.fill"))
+    }
+
+    private func button(_ suggestion: Suggestion) -> GGAssistantButton {
+        return GGAssistantButton(suggestion.phrase, symbol: suggestion.symbol) { [weak self] in self?.submit(suggestion.phrase) }
+    }
+
+    private func openButton(_ place: Talk.Place) -> GGAssistantButton {
+        return GGAssistantButton(GGStrings.Menu.Assistant.open, symbol: "arrow.up.right") { [weak self] in self?.show(place) }
+    }
+
+    /// Four things this phone can do now.
+    private var suggestionButtons: [GGAssistantButton] {
+        let menu = self.freshMenu, all = self.suggestions
+        func isThere(_ rowId: String) -> Bool {
+            return ggMenuSearchIndex(menuContext: menu).contains(where: { $0.focusRowId == rowId }) && GGMenuStorage.shared.rowsById[rowId]?.isEnabled?(menu) != false
+        }
+        var result: [Suggestion] = []
+        if isThere("appearance.theme.stormIntensity") { result.append(all.storm) }
+        result += [all.music, all.race]
+        if isThere("ghostMode.group") { result.append(all.ghost) }
+        return (result + [all.lights, all.leader]).prefix(4).map(self.button)
+    }
+
+    private func updateChips() {
+        var chosen: [Suggestion] = []
+        if let last = self.messages.last, self.pending == nil, self.request == nil {
+            let all = self.suggestions
+            if last.change != nil { chosen.append(all.undo) }
+            switch last.place {
+            case .music?: chosen += [all.next, all.pause]
+            case .season?: chosen += [all.leader, all.lights]
+            case .standings?: chosen += [all.race, all.lights]
+            default: break
+            }
+            for suggestion in [all.music, all.race, all.help] where !chosen.contains(where: { $0.phrase == suggestion.phrase }) { chosen.append(suggestion) }
+        }
+        self.chips.update(chosen.prefix(5).map(self.button), style: self.style)
+        self.chips.isHidden = chosen.isEmpty
+        self.chipsHeight?.constant = chosen.isEmpty ? 0 : 36
+    }
+
+    // MARK: - Transcript
+
+    private func say(_ text: String, buttons: [GGAssistantButton] = []) {
+        let message = Message(text)
+        self.buttons[message.id] = buttons
+        self.append(message)
+    }
+
+    private func append(_ message: Message) {
+        self.messages = self.history.append(message, for: self.account)
+        self.reload()
+        self.table.layoutIfNeeded()
+        self.scrollToLatest(animated: true)
+        (self.table.cellForRow(at: IndexPath(row: self.messages.count - 1, section: 0)) as? GGAssistantMessageCell)?.appear()
+        self.scheduleExpiry()
+        if !message.isUser { UIAccessibility.post(notification: .announcement, argument: message.text) }
     }
 
     @objc private func refreshHistory() {
@@ -513,11 +763,9 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         guard messages != self.messages else { return }
         self.messages = messages
         let valid = Set(messages.map(\.id))
-        self.actions = self.actions.filter { valid.contains($0.key) }
-        if let pending = self.pending, !valid.contains(pending.messageId) {
-            self.pending = nil
-        }
-        self.table.reloadData()
+        self.buttons = self.buttons.filter { valid.contains($0.key) }
+        if let pending = self.pending, !valid.contains(pending.messageId) { self.pending = nil }
+        self.reload()
         self.scheduleExpiry()
     }
 
@@ -526,134 +774,127 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
         self.expiryTimer = nil
         guard let oldest = self.messages.map(\.date).min() else { return }
         let delay = max(0.1, oldest.addingTimeInterval(GGSettingsAssistantHistory.retention).timeIntervalSinceNow)
-        self.expiryTimer = Foundation.Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            self?.refreshHistory()
+        self.expiryTimer = Foundation.Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in self?.refreshHistory() }
+    }
+
+    private func reload() {
+        self.table.reloadData()
+        self.updateChips()
+    }
+
+    private func refreshCards() {
+        guard self.isNodeLoaded else { return }
+        let style = self.style
+        for case let cell as GGAssistantMessageCell in self.table.visibleCells {
+            guard let row = self.table.indexPath(for: cell)?.row, self.messages.indices.contains(row), let card = self.bubble(at: row).card else { continue }
+            cell.updateCard(card, style: style)
         }
     }
 
     private func scrollToLatest(animated: Bool) {
-        guard self.table.numberOfRows(inSection: 0) > 0 else { return }
+        let count = self.table.numberOfRows(inSection: 0)
+        guard count > 0, !self.messages.isEmpty else { return }
         self.table.layoutIfNeeded()
-        self.table.scrollToRow(at: IndexPath(row: self.table.numberOfRows(inSection: 0) - 1, section: 0), at: .bottom, animated: animated)
+        self.table.scrollToRow(at: IndexPath(row: count - 1, section: 0), at: .bottom, animated: animated)
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return max(1, self.messages.count)
+        return max(1, self.messages.count + (self.request == nil ? 0 : 1))
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        guard let cell = tableView.dequeueReusableCell(withIdentifier: "bubble", for: indexPath) as? ChatCell else {
-            return UITableViewCell()
+        let style = self.style
+        if self.messages.isEmpty, let cell = tableView.dequeueReusableCell(withIdentifier: GGAssistantWelcomeCell.identifier, for: indexPath) as? GGAssistantWelcomeCell {
+            cell.update(title: GGStrings.Menu.Assistant.title, body: GGStrings.Menu.Assistant.prompt, note: GGStrings.Menu.Assistant.historyRetention, suggestions: self.suggestionButtons, style: style)
+            return cell
         }
-        if self.messages.isEmpty {
-            cell.update(
-                text: GGStrings.Menu.Assistant.prompt + "\n\n" + GGStrings.Menu.Assistant.historyRetention,
-                stamp: nil, user: false, accent: self.accent,
-                actions: [self.exampleAction()]
-            )
-        } else {
-            let message = self.messages[indexPath.row]
-            let buttonActions: [Action]
-            if message.showOpenAction == true, let settingId = message.settingId {
-                buttonActions = [self.openSettingAction(settingId)]
-            } else {
-                buttonActions = self.actions[message.id] ?? []
-            }
-            cell.update(text: message.text, stamp: message.date.formatted(date: .omitted, time: .shortened), user: message.isUser, accent: self.accent, actions: buttonActions)
+        if !self.messages.indices.contains(indexPath.row), let cell = tableView.dequeueReusableCell(withIdentifier: GGAssistantThinkingCell.identifier, for: indexPath) as? GGAssistantThinkingCell {
+            cell.update(style: style, spoken: GGStrings.Menu.Assistant.thinking)
+            return cell
         }
+        guard let cell = tableView.dequeueReusableCell(withIdentifier: GGAssistantMessageCell.identifier, for: indexPath) as? GGAssistantMessageCell else { return UITableViewCell() }
+        cell.update(self.bubble(at: indexPath.row), style: style, width: tableView.bounds.width)
         return cell
     }
 
-    private final class ChatCell: UITableViewCell {
-        private let bubble = UIView()
-        private let body = UILabel()
-        private let stamp = UILabel()
-        private let stack = UIStackView()
-        private let icon = UIImageView(image: UIImage(systemName: "bolt.fill"))
-        private var left: NSLayoutConstraint?
-        private var right: NSLayoutConstraint?
-
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
-            self.selectionStyle = .none
-            self.backgroundColor = .clear
-            self.contentView.backgroundColor = .clear
-            self.bubble.translatesAutoresizingMaskIntoConstraints = false
-            self.bubble.layer.cornerRadius = 21
-            self.stack.translatesAutoresizingMaskIntoConstraints = false
-            self.stack.axis = .vertical
-            self.stack.spacing = 6
-            self.body.numberOfLines = 0
-            self.body.font = UIFont.preferredFont(forTextStyle: .body)
-            self.body.adjustsFontForContentSizeCategory = true
-            self.stamp.font = UIFont.preferredFont(forTextStyle: .caption2)
-            self.stamp.textAlignment = .right
-            self.stamp.adjustsFontForContentSizeCategory = true
-            self.stamp.isAccessibilityElement = false
-            self.icon.translatesAutoresizingMaskIntoConstraints = false
-            self.icon.contentMode = .scaleAspectFit
-            self.icon.isAccessibilityElement = false
-            self.contentView.addSubview(self.bubble)
-            self.contentView.addSubview(self.icon)
-            self.bubble.addSubview(self.stack)
-            let left = self.bubble.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 44)
-            let right = self.bubble.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -16)
-            self.left = left
-            self.right = right
-            NSLayoutConstraint.activate([
-                self.bubble.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 4),
-                self.bubble.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -4),
-                self.bubble.widthAnchor.constraint(lessThanOrEqualTo: self.contentView.widthAnchor, multiplier: 0.82),
-                self.stack.topAnchor.constraint(equalTo: self.bubble.topAnchor, constant: 10),
-                self.stack.bottomAnchor.constraint(equalTo: self.bubble.bottomAnchor, constant: -9),
-                self.stack.leadingAnchor.constraint(equalTo: self.bubble.leadingAnchor, constant: 13),
-                self.stack.trailingAnchor.constraint(equalTo: self.bubble.trailingAnchor, constant: -13),
-                self.icon.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 15),
-                self.icon.bottomAnchor.constraint(equalTo: self.bubble.bottomAnchor, constant: -7),
-                self.icon.widthAnchor.constraint(equalToConstant: 18),
-                self.icon.heightAnchor.constraint(equalToConstant: 18),
-                left
-            ])
+    private func bubble(at index: Int) -> GGAssistantBubble {
+        let message = self.messages[index]
+        func isTogether(_ other: Int) -> Bool {
+            guard self.messages.indices.contains(other) else { return false }
+            let other = self.messages[other]
+            return other.isUser == message.isUser && abs(other.date.timeIntervalSince(message.date)) < 120
         }
-
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
+        var text: String? = message.text, card: GGAssistantCard?
+        var buttons = self.buttons[message.id] ?? []
+        if let id = message.settingId, let entry = self.entry(id) {
+            let isUndone = self.messages.contains(where: { $0.undone?.contains(message.id) == true })
+            card = self.card(entry, change: isUndone ? nil : message.change)
+            text = message.note
+            if message.change != nil, !isUndone {
+                buttons.append(GGAssistantButton(GGStrings.Menu.Assistant.undo, symbol: "arrow.uturn.backward") { [weak self] in self?.takeBack([message]) })
+            }
+            buttons.append(GGAssistantButton(GGStrings.Menu.Assistant.open, symbol: "arrow.up.right") { [weak self] in
+                guard let self else { return }
+                self.view.endEditing(true)
+                self.chatHandle.open(screen: entry.target, focusRowId: entry.focusRowId)
+            })
+        } else if let value = message.card {
+            card = GGAssistantCard(icon: nil, symbol: value.symbol, title: value.title, detail: value.detail, control: nil, change: nil)
+            text = message.note
+            if let place = message.place { buttons.append(self.openButton(place)) }
         }
+        let endsGroup = !isTogether(index + 1)
+        return GGAssistantBubble(
+            isUser: message.isUser, text: text, card: card, buttons: buttons,
+            stamp: endsGroup ? message.date.formatted(date: .omitted, time: .shortened) : nil,
+            startsGroup: !isTogether(index - 1), endsGroup: endsGroup, spoken: message.text
+        )
+    }
 
-        func update(text: String, stamp: String?, user: Bool, accent: UIColor, actions: [Action]) {
-            for view in self.stack.arrangedSubviews {
-                self.stack.removeArrangedSubview(view)
-                view.removeFromSuperview()
-            }
-            self.left?.isActive = !user
-            self.right?.isActive = user
-            self.bubble.backgroundColor = user ? accent : .secondarySystemGroupedBackground
-            self.bubble.layer.maskedCorners = user
-                ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner]
-                : [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-            self.icon.isHidden = user
-            self.icon.tintColor = accent
-            self.body.text = text
-            self.body.textColor = user ? .white : .label
-            self.stack.addArrangedSubview(self.body)
-            for action in actions {
-                let button = UIButton(type: .system)
-                button.contentHorizontalAlignment = .leading
-                button.tintColor = .label
-                button.backgroundColor = UIColor.label.withAlphaComponent(0.07)
-                button.layer.cornerRadius = 11
-                button.configuration = .plain()
-                button.configuration?.title = action.title
-                button.configuration?.titleLineBreakMode = .byWordWrapping
-                button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
-                button.addAction(UIAction { _ in action.run() }, for: .touchUpInside)
-                self.stack.addArrangedSubview(button)
-            }
-            if let stamp {
-                self.stamp.text = stamp
-                self.stamp.textColor = user ? UIColor.white.withAlphaComponent(0.85) : .secondaryLabel
-                self.stack.addArrangedSubview(self.stamp)
+    /// A setting as it is now, with its own control.
+    private func card(_ entry: GGMenuSearchEntry, change: Message.Change?) -> GGAssistantCard {
+        let menu = self.freshMenu
+        let row = entry.focusRowId.flatMap { GGMenuStorage.shared.rowsById[$0] }
+        let edit: (Message.Value) -> Void = { [weak self] value in
+            guard let self else { return }
+            ggSettingsAssistantPerform(.value(value), entry: entry, menu: self.freshMenu) { [weak self] _ in self?.refreshCards() }
+            // The menu may ask for its code first: until then the control shows what is stored.
+            self.refreshCards()
+        }
+        func menuControl(_ binding: GGMenuBinding<String>, _ options: [(value: String, title: () -> String)]) -> GGAssistantCard.Control {
+            let selected = binding.value(in: menu)
+            return .options(options.first(where: { $0.value == selected })?.title() ?? "", options.map { option in (option.title(), option.value == selected, { edit(.choice(option.value)) }) })
+        }
+        var control: GGAssistantCard.Control?
+        if let row, row.isEnabled?(menu) != false {
+            switch row.kind {
+            case let .toggle(binding), let .expandableGroup(binding, _):
+                control = .toggle(binding.value(in: menu)) { edit(.flag($0)) }
+            case let .slider(binding, range, step, format):
+                let value = binding.value(in: menu), nudge = ggSettingsAssistantNudge(range: range, step: step)
+                control = .stepper(format(value), canDecrease: value > range.lowerBound, canIncrease: value < range.upperBound) { direction in
+                    edit(.number(min(range.upperBound, max(range.lowerBound, value + nudge * Double(direction)))))
+                }
+            case let .choice(binding, options), let .discreteChoice(binding, options):
+                control = menuControl(binding, options.map { ($0.value, $0.title) })
+            case let .cards(binding, options):
+                control = menuControl(binding, options.map { ($0.value, $0.title) })
+            default: break
             }
         }
+        var changed: (before: String, after: String)?
+        if let row, let change, let before = ggSettingsAssistantTitle(change.before, row: row), let after = ggSettingsAssistantTitle(change.after, row: row) {
+            changed = (before, after)
+        }
+        return GGAssistantCard(icon: nil, symbol: self.symbol(of: entry), title: entry.title, detail: entry.path.joined(separator: " › "), control: control, change: changed)
+    }
+
+    private func symbol(of entry: GGMenuSearchEntry) -> String {
+        let known: [(prefix: String, symbol: String)] = [
+            ("appearance.theme.storm", "bolt.fill"), ("appearance.theme.livingStorm", "cloud.bolt.fill"), ("appearance.theme", "paintpalette.fill"), ("appearance.snow", "snowflake"),
+            ("appearance.chatBackground", "photo.fill"), ("appearance", "paintbrush.fill"), ("music", "music.note"), ("ghostMode", "eye.slash.fill"), ("antiDelete", "trash.slash.fill"),
+            ("voice", "waveform"), ("cameraMasks", "camera.fill"), ("interface.typingAnimation", "keyboard.fill"), ("interface.folders", "folder.fill"), ("interface", "rectangle.3.group.fill"), ("category", "square.grid.2x2.fill")
+        ]
+        return known.first(where: { entry.id.hasPrefix($0.prefix) })?.symbol ?? "slider.horizontal.3"
     }
 }

@@ -237,7 +237,7 @@ struct F1RootView: View {
         } else if case let .timingSection(id, section) = route, let (event, session) = model.findSession(id) {
             F1LiveScreen(model: model, event: event, session: session, initialSection: section).padding(.bottom, 78)
         } else if route == .reaction {
-            F1ReactionView(model: model).padding(16).padding(.bottom, 68)
+            F1ReactionView(model: model)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -246,7 +246,7 @@ struct F1RootView: View {
                         if let event = model.findEvent(id) { F1EventView(model: model, event: event) } else { F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors) }
                     case let .session(id):
                         if let (event, session) = model.findSession(id) { F1SessionView(model: model, event: event, session: session) } else { F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors) }
-                    case .timing, .timingSection: F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors)
+                    case .timing, .timingSection, .reaction: F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors)
                     case let .driver(id):
                         if let driver = model.season?.drivers.first(where: { $0.id == id }) { F1ProfileView(model: model, driver: driver, team: nil) }
                         else { F1Empty(text: GGStrings.Formula1.unavailable, colors: colors) }
@@ -263,7 +263,6 @@ struct F1RootView: View {
                     case .preferences: F1PreferencesView(model: model)
                     case .games: F1GameHubView(model: model)
                     case .quiz: F1QuizView(model: model)
-                    case .reaction: F1ReactionView(model: model)
                     case .predictions: F1PredictionsView(model: model)
                     case .achievements: F1AchievementsView(model: model)
                     case .recap: F1RecapView(model: model)

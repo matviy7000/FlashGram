@@ -49,13 +49,13 @@ private final class GGMenuIconCache {
         return GGMenuIconCache.tile
     }
 
-    func mark(variant: GGFlashThemeVariant) -> UIImage? {
+    func mark(variant: GGFlashThemeVariant, side: CGFloat) -> UIImage? {
         assert(Thread.isMainThread)
-        let key = "headerMark.\(variant.rawValue)"
+        let key = "headerMark.\(variant.rawValue).\(Int(side))"
         if let image = self.images[key] {
             return image
         }
-        guard let image = ggRenderHeaderMark(iconName: variant.emblemImageName) else {
+        guard let image = ggRenderHeaderMark(iconName: variant.emblemImageName, side: side) else {
             return nil
         }
         self.images[key] = image
@@ -89,8 +89,8 @@ public func ggSettingsTileIcon() -> UIImage? {
     return GGMenuIconCache.shared.settingsTile()
 }
 
-func ggSettingsHeaderMark(variant: GGFlashThemeVariant) -> UIImage? {
-    return GGMenuIconCache.shared.mark(variant: variant)
+func ggSettingsHeaderMark(variant: GGFlashThemeVariant, side: CGFloat = ggSettingsHeaderMarkSide) -> UIImage? {
+    return GGMenuIconCache.shared.mark(variant: variant, side: side)
 }
 
 private func ggRenderMenuIcon(_ icon: GGMenuIcon, color: UIColor) -> UIImage? {
@@ -131,11 +131,10 @@ private func ggRenderMenuIcon(_ icon: GGMenuIcon, color: UIColor) -> UIImage? {
     }
 }
 
-private func ggRenderHeaderMark(iconName: String) -> UIImage? {
+private func ggRenderHeaderMark(iconName: String, side: CGFloat) -> UIImage? {
     guard let image = UIImage(bundleImageName: iconName) else {
         return nil
     }
-    let side = ggSettingsHeaderMarkSide
     let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
     return renderer.image { _ in
         UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: side, height: side), cornerRadius: side * 0.2237).addClip()

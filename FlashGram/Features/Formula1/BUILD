@@ -51,6 +51,20 @@ swift_test(
     visibility = ["//visibility:public"],
 )
 
+# The Garage widget's choice of the team. One module of intents per bundle: this one is the widget extension's.
+swift_library(
+    name = "GGFormula1WidgetIntents",
+    module_name = "GGFormula1WidgetIntents",
+    srcs = glob(["Sources/WidgetIntents/*.swift"]),
+    copts = ["-warnings-as-errors"],
+    linkopts = ["-Wl,-weak_framework,AppIntents"],
+    deps = [
+        ":GGFormula1Core",
+        "//FlashGram/GGCore:GGCore",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "GGFormula1Intents",
     module_name = "GGFormula1Intents",

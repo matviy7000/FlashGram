@@ -52,9 +52,9 @@ struct F1ProfileView: View {
                             .foregroundColor(tint.opacity(0.19)).position(x: size.size.width * 0.62, y: 80)
                         Group {
                             if showPortrait {
-                                F1RacingPhoto(article: driver?.infoURL, isDriver: true, teamID: constructor, tint: tint)
+                                F1RacingPhoto(article: driver?.infoURL, isDriver: true, teamID: constructor, tint: tint, driverID: driver?.id)
                             } else {
-                                F1RenderedArtwork(isDriver: true, teamID: constructor, tint: tint)
+                                F1RenderedArtwork(isDriver: true, teamID: constructor, tint: tint, driverID: driver?.id)
                             }
                         }
                         .frame(width: size.size.width * 0.79, height: size.size.height * 0.86)
@@ -503,79 +503,6 @@ struct F1QuizView: View {
     private func questionText(_ key: Int) -> String {
         let titles = [GGStrings.Formula1.quiz0,GGStrings.Formula1.quiz1,GGStrings.Formula1.quiz2,GGStrings.Formula1.quiz3,GGStrings.Formula1.quiz4,GGStrings.Formula1.quiz5,GGStrings.Formula1.quiz6,GGStrings.Formula1.quiz7,GGStrings.Formula1.quiz8,GGStrings.Formula1.quiz9,GGStrings.Formula1.quiz10,GGStrings.Formula1.quiz11,GGStrings.Formula1.quiz12,GGStrings.Formula1.quiz13,GGStrings.Formula1.quiz14]
         return titles.indices.contains(key) ? titles[key] : GGStrings.Formula1.quiz
-    }
-}
-
-struct F1ReactionView: View {
-    @ObservedObject var model: F1CenterModel
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var lights = 0
-    @State private var state = 0
-    @State private var goAt: TimeInterval = 0
-    @State private var result = 0.0
-    @State private var round: Task<Void, Never>?
-    @State private var share: F1ShareImage?
-    var body: some View {
-        let colors = model.colors
-        VStack(alignment: .leading, spacing: 20) {
-            Text(GGStrings.Formula1.reaction.uppercased())
-                .font(.system(size: 34, weight: .black)).tracking(-0.9)
-            Button(action: tap) {
-                VStack(spacing: 22) {
-                    F1StartLights(lights: lights, fullGantry: true)
-                        .frame(maxWidth: 460)
-                    Text(state == 1 ? GGStrings.Formula1.reactionReady : state == 2 ? GGStrings.Formula1.reactionGo : state == 3 ? String(format: "%.0f ms", result * 1000) : state == 4 ? GGStrings.Formula1.falseStart : GGStrings.Formula1.reactionTap)
-                        .font(.system(size: state == 3 ? 49 : 23, weight: .heavy))
-                        .foregroundColor(state == 2 ? .green : state == 4 ? colors.accent : colors.primary)
-                        .multilineTextAlignment(.center).lineLimit(3)
-                    if state >= 3 { Text(GGStrings.Formula1.reactionTap).font(.subheadline.weight(.medium)).foregroundColor(colors.secondary) }
-                    Text(GGStrings.Formula1.best + " · " + (model.fan.bestReaction.map { String(format: "%.0f ms", $0 * 1000) } ?? "—")).font(.subheadline.weight(.semibold)).foregroundColor(colors.secondary)
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }.buttonStyle(F1PressStyle())
-            if state == 3 {
-                F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
-                    share = F1ShareImage(title: GGStrings.Formula1.reaction, subtitle: GGStrings.Formula1.best, lines: [String(format: "%.0f ms", result * 1000)], source: "FlashGram", colors: colors)
-                    model.edit({ $0.sharedCount += 1 }, publish: false)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onDisappear { round?.cancel(); round = nil }
-        .onChange(of: scenePhase) { phase in if phase != .active { round?.cancel(); round = nil; lights = 0; state = 0 } }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
-    }
-
-    private func tap() {
-        if state == 1 {
-            round?.cancel(); lights = 0; state = 4
-            model.edit({ $0.falseStarts += 1 }, publish: false)
-        } else if state == 2 {
-            result = ProcessInfo.processInfo.systemUptime - goAt
-            state = 3
-            model.edit { $0.recordReaction(seconds: result) }
-        } else {
-            round?.cancel(); state = 1; lights = 0
-            round = Task { @MainActor in
-                // The real procedure: a light a second, and once all five are on they go out after a moment nobody can guess.
-                let start = ProcessInfo.processInfo.systemUptime
-                for index in 1...5 {
-                    guard await Self.wait(until: start + Double(index)) else { return }
-                    lights = index
-                }
-                guard await Self.wait(until: start + 5 + Double.random(in: 0.6...3.2)) else { return }
-                lights = 0; goAt = ProcessInfo.processInfo.systemUptime; state = 2
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
-        }
-    }
-
-    /// Waits for a moment rather than a length, so the lights keep an even beat. False when the round is over.
-    private static func wait(until time: TimeInterval) async -> Bool {
-        let left = time - ProcessInfo.processInfo.systemUptime
-        if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
-        return !Task.isCancelled
     }
 }
 

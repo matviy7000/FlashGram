@@ -37,7 +37,7 @@ enum GGAppearanceTheme {
         let _ = (GGAppearanceSnapshot.signal
         |> deliverOnMainQueue).start(next: { snapshot in
             GGFlashState.shared.update(variant: snapshot.flashVariant, animationsEnabled: snapshot.flashAnimations)
-            GGFlashState.shared.update(stormIntensity: snapshot.stormIntensity, showsCity: snapshot.showsStormCity)
+            GGFlashState.shared.update(stormIntensity: snapshot.stormIntensity, showsCity: snapshot.showsStormCity, isLivingStorm: snapshot.isLivingStorm)
             if isFirst {
                 isFirst = false
                 return

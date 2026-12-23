@@ -163,5 +163,6 @@
   "appearance.topBar.hidden": "Сховати в шапці чату",
   "appearance.topBar.keywords": "верхній бар шапка",
   "appearance.topBar.pinned": "Закріплені повідомлення",
-  "appearance.topBar.title": "Ім'я та статус"
+  "appearance.topBar.title": "Ім'я та статус",
+  "appearance.theme.livingStorm": "Жива буря"
 }

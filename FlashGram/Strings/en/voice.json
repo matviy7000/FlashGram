@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "Translation · {language}",
   "voice.transcriptTranslation.title": "Transcription translation",
   "voice.transcriptTranslation.translate": "Translate to {language}",
-  "voice.transcription.footerTelegram": "Telegram transcribes voice and video messages using your account’s transcription allowance. Translation uses the selected service separately.",
+  "voice.transcription.footerTelegram": "Voice and video messages are transcribed on this iPhone, with no weekly limit. With Telegram Premium the server does it by default. Change this and the languages in Telegram Settings › Data and Storage › Transcription. Translation uses the selected service separately.",
   "voice.transcription.header": "Transcription",
   "voice.transcription.keyword": "text",
   "voice.transcription.wordBubbles": "Word bubbles",

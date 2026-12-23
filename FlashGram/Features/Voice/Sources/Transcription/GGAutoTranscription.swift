@@ -17,7 +17,7 @@ import GGVoiceTranscription
 /// Account-level, not tied to an open chat: `GGOutgoingHooks.didEnqueue` says in which chats something
 /// was sent, the pending-message manager of that account reports deliveries there. One job at a time,
 /// deduplicated by message id, with limits: up to 5 minutes of audio, not in Low Power Mode, not while the
-/// device is hot. Recognition uses Telegram's transcription service.
+/// device is hot. Recognition is Telegram's, on the device or on the server, as its settings say.
 final class GGAutoTranscription {
     static let shared = GGAutoTranscription()
 
@@ -263,7 +263,7 @@ final class GGAutoTranscription {
             switch outcome {
             case .stored:
                 return readBack
-            case .failed:
+            case .failed, .cancelled:
                 return .single(nil)
             }
         }

@@ -501,9 +501,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                     switch outcome {
                     case .stored, .failed:
                         strongSelf.audioTranscriptionState = .expanded
-                        strongSelf.requestUpdateLayout(true)
-
+                    case .cancelled:
+                        strongSelf.audioTranscriptionState = .collapsed
                     }
+                    strongSelf.requestUpdateLayout(true)
                     strongSelf.updateTranscriptionExpanded?(strongSelf.audioTranscriptionState)
                 }))
             }

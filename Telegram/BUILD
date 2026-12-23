@@ -1551,6 +1551,12 @@ filegroup(
     ]),
 )
 
+# What "Edit Widget" calls the team: the system reads it from the extension's bundle.
+filegroup(
+    name = "Formula1WidgetStrings",
+    srcs = glob(["WidgetKitWidget/F1Strings/*.lproj/Localizable.strings"]),
+)
+
 filegroup(
     name = "WidgetAssets",
     srcs = glob(["WidgetKitWidget/WidgetImages.xcassets/**"]),
@@ -1572,6 +1578,7 @@ swift_library(
     deps = [
         "//FlashGram/Features/Formula1:GGFormula1Core",
         "//FlashGram/Features/Formula1:GGFormula1Artwork",
+        "//FlashGram/Features/Formula1:GGFormula1WidgetIntents",
         "//FlashGram/GGCore:GGCore",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/WidgetItems:WidgetItems_iOS14",
@@ -1665,7 +1672,11 @@ ios_extension(
     # (error 90208). Same reason the other extensions' patches are commented out.
     #ipa_post_processor = ":SetMinOsVersionWidgetExtension",
     #provides_main = True,
-    resources = [":Formula1WidgetCars"],
+    app_intents = ["//FlashGram/Features/Formula1:GGFormula1WidgetIntents"],
+    resources = [
+        ":Formula1WidgetCars",
+        ":Formula1WidgetStrings",
+    ],
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
         "//conditions:default": "@build_configuration//provisioning:Widget.mobileprovision",

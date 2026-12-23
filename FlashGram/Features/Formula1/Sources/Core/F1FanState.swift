@@ -127,11 +127,39 @@ public struct F1SavedRace: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// One start of the reaction game: how long the lights had been out at the touch, or no time for a jump start.
+public struct F1ReactionStart: Codable, Equatable, Sendable {
+    public let seconds: Double?
+
+    public init(seconds: Double?) { self.seconds = seconds }
+
+    public var milliseconds: Int? { seconds.map { Int(($0 * 1000).rounded()) } }
+    public var grade: F1ReactionGrade? { milliseconds.map(F1ReactionGrade.init(milliseconds:)) }
+}
+
+/// The game's own scale, fastest first. A time is graded as it is shown, in whole milliseconds.
+public enum F1ReactionGrade: CaseIterable, Sendable {
+    case pole, frontRow, points, back
+
+    public init(milliseconds: Int) {
+        switch milliseconds {
+        case ..<200: self = .pole
+        case ..<250: self = .frontRow
+        case ...300: self = .points
+        default: self = .back
+        }
+    }
+}
+
 public struct F1FanState: Codable, Sendable {
+    /// Nobody answers the lights faster than this: such a touch was on its way before they went out.
+    public static let fastestReaction = 0.08
     public var preferences = F1Preferences()
     public var quizAnswers: [String: [String: Int]] = [:]
     public var reactionResults: [Double] = []
     public var falseStarts = 0
+    /// The last ten starts, oldest first, with the jump starts among them.
+    public var recentStarts: [F1ReactionStart]?
     public var predictions: [String: F1Prediction] = [:]
     public var viewedEvents: Set<String> = []
     public var viewedDrivers: Set<String> = []
@@ -177,10 +205,31 @@ public struct F1FanState: Codable, Sendable {
 
     public var bestReaction: Double? { reactionResults.filter { $0 > 0 }.min() }
 
+    /// The last ten starts, newest first. Times from before the jump starts were kept stand in for them.
+    public var starts: [F1ReactionStart] {
+        (recentStarts ?? reactionResults.suffix(10).map(F1ReactionStart.init(seconds:))).reversed()
+    }
+
+    /// Of the times among the last ten starts: a jump start has none.
+    public var averageReaction: Double? {
+        let times = starts.compactMap(\.seconds)
+        return times.isEmpty ? nil : times.reduce(0, +) / Double(times.count)
+    }
+
     public mutating func recordReaction(seconds: Double) {
-        guard seconds.isFinite, seconds >= 0.08, seconds <= 10 else { return }
+        guard seconds.isFinite, seconds >= Self.fastestReaction, seconds <= 10 else { return }
+        remember(F1ReactionStart(seconds: seconds))
         reactionResults.append(seconds)
         if reactionResults.count > 1000 { reactionResults.removeFirst(reactionResults.count - 1000) }
+    }
+
+    public mutating func recordFalseStart() {
+        remember(F1ReactionStart(seconds: nil))
+        falseStarts += 1
+    }
+
+    private mutating func remember(_ start: F1ReactionStart) {
+        recentStarts = Array((starts.reversed() + [start]).suffix(10))
     }
 
     public func achievementProgress(now: Date) -> [(Int, Int)] {

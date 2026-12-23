@@ -3,6 +3,7 @@ import SwiftSignalKit
 import Postbox
 import TelegramCore
 import AccountContext
+import ChatMessageLocalTranscription
 import GGCore
 import GGFeaturesShared
 
@@ -22,9 +23,30 @@ public enum GGVoiceTranscription {
         case stored
         /// Nothing usable: an error is stored, the bubble shows upstream's «could not transcribe».
         case failed
+        /// Stopped before it said anything; nothing is stored.
+        case cancelled
     }
 
+    /// Telegram's own two ways, chosen as its settings say (Data and Storage ▸ Transcription): on the device, which has
+    /// no Premium and no weekly allowance and is the default without Premium, or on the server. The bubble offers its
+    /// button to everyone because of the first one, so it has to be asked first: the server refuses an account without
+    /// Premium after a couple of messages a week, and the text never came.
     public static func transcribe(context: AccountContext, message: Message) -> Signal<Outcome, NoError> {
+        if LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) {
+            return LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message))
+            |> map { outcome in
+                switch outcome {
+                case .local: return .stored
+                case .failed: return .failed
+                case .cancelled: return .cancelled
+                }
+            }
+        }
+        // The server knows only cloud messages; a secret chat's never go there.
+        guard message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat else {
+            return .single(.cancelled)
+        }
+        LocalMessageTranscription.forgetOnDevice(context: context, messageId: message.id)
         return context.engine.messages.transcribeAudio(messageId: message.id)
         |> map { result in
             switch result {

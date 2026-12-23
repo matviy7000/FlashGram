@@ -65,6 +65,8 @@ public final class GGFlashState {
     private var currentStormIntensity: Double = 100.0
     /// Whether the storm draws the Central City skyline silhouette (feature 3).
     private var currentShowsCity: Bool = true
+    /// Whether the clouds pass and lightning lights them from inside. Off is the storm as it was before.
+    private var currentIsLivingStorm: Bool = true
 
     private init() {
         self.lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
@@ -138,8 +140,16 @@ public final class GGFlashState {
         return value
     }
 
-    public func update(stormIntensity: Double, showsCity: Bool) {
+    public var isLivingStorm: Bool {
         os_unfair_lock_lock(self.lock)
+        let value = self.currentIsLivingStorm
+        os_unfair_lock_unlock(self.lock)
+        return value
+    }
+
+    public func update(stormIntensity: Double, showsCity: Bool, isLivingStorm: Bool = true) {
+        os_unfair_lock_lock(self.lock)
+        self.currentIsLivingStorm = isLivingStorm
         self.currentStormIntensity = min(100.0, max(0.0, stormIntensity))
         self.currentShowsCity = showsCity
         os_unfair_lock_unlock(self.lock)

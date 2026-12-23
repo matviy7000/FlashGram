@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "الترجمة · {language}",
   "voice.transcriptTranslation.title": "ترجمة التفريغ",
   "voice.transcriptTranslation.translate": "ترجمة إلى {language}",
-  "voice.transcription.footerTelegram": "يحوّل تيليجرام الرسائل الصوتية ورسائل الفيديو إلى نص ضمن الحد المتاح لحسابك. تُستخدم خدمة الترجمة المحددة بشكل منفصل.",
+  "voice.transcription.footerTelegram": "تُحوَّل الرسائل الصوتية ورسائل الفيديو إلى نص على هذا الـ iPhone دون حد أسبوعي. مع Telegram Premium يتولى الخادم ذلك افتراضيًا. يمكنك تغيير الطريقة واللغات من إعدادات تيليجرام › البيانات والتخزين › التحويل إلى نص. تُستخدم خدمة الترجمة المحددة بشكل منفصل.",
   "voice.transcription.header": "التحويل إلى نص",
   "voice.transcription.keyword": "نص",
   "voice.transcription.wordBubbles": "فقاعات الكلمات",

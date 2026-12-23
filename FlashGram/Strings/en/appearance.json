@@ -163,5 +163,6 @@
   "appearance.topBar.hidden": "Hide in the chat header",
   "appearance.topBar.keywords": "top bar header",
   "appearance.topBar.pinned": "Pinned messages",
-  "appearance.topBar.title": "Name and status"
+  "appearance.topBar.title": "Name and status",
+  "appearance.theme.livingStorm": "Living storm"
 }

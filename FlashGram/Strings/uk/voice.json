@@ -127,7 +127,7 @@
   "voice.transcriptTranslation.result": "Переклад · {language}",
   "voice.transcriptTranslation.title": "Переклад розшифрування",
   "voice.transcriptTranslation.translate": "Перекласти на {language}",
-  "voice.transcription.footerTelegram": "Голосові й відеоповідомлення розшифровує Telegram у межах ліміту вашого акаунта. Переклад виконує окремо вибраний сервіс.",
+  "voice.transcription.footerTelegram": "Голосові й кружечки розшифровуються прямо на iPhone, без ліміту на тиждень. З Telegram Premium це типово робить сервер. Змінити спосіб і мови можна в налаштуваннях Telegram › Дані та памʼять › Розшифрування. Переклад виконує окремо вибраний сервіс.",
   "voice.transcription.header": "Розшифрування",
   "voice.transcription.keyword": "текст",
   "voice.transcription.wordBubbles": "Слова-бульбашки",

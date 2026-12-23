@@ -20,6 +20,9 @@ public enum GGMusicModule {
         GGRootHooks.additionalTabs.register { context in
             return [GGMusicController(context: context)]
         }
+        GGAssistantHooks.music.register { command, context, completion in
+            return MainActor.assumeIsolated { GGMusicAssistant.perform(command, context: context, completion: completion) }
+        }
     }
 
     private static func registerAppearanceSettings() {

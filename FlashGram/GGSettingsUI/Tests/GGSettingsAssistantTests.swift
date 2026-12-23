@@ -188,7 +188,7 @@ final class GGSettingsAssistantTests: XCTestCase {
         for (input, expected) in [
             ("выключи телефон", false),
             ("вимкни ефект телефону", true),
-            ("вимкни заставку", false),
+            ("вимкни заставку", true),
             ("вимкни заставка", true),
             ("відкрий телефон", true)
         ] {
@@ -250,6 +250,162 @@ final class GGSettingsAssistantTests: XCTestCase {
         XCTAssertEqual(GGSettingsAssistantIntentModel.classify("what can you do?").intent, .help)
         XCTAssertNil(GGSettingsAssistantIntentModel.inferEdit("не вимикай вібрацію"))
         XCTAssertNil(GGSettingsAssistantIntentModel.inferEdit("coffee shop"))
+    }
+
+    func testAmountsExtremesAndResets() {
+        let examples: [(String, String, GGSettingsAssistantCommand.Operation)] = [
+            ("збільш блискавки на 20%", "блискавки", .shift(20)),
+            ("зменши інтенсивність блискавок на 15", "інтенсивність блискавок", .shift(-15)),
+            ("постав блискавки на максимум", "блискавки", .set("максимум")),
+            ("блискавки на максимум", "блискавки", .set("максимум")),
+            ("зменши блискавки на половину", "блискавки", .set("половину")), ("зменши блискавки до 40", "блискавки", .set("40")), ("підніми прозорість чатів на десять відсотків", "прозорість чатів", .shift(10)),
+            ("скинь блискавки", "блискавки", .reset),
+            ("скинь прозорість чатів до стандартних", "прозорість чатів", .reset),
+            ("reset storm lightning", "storm lightning", .reset),
+            ("Привіт, вимкни сніг", "сніг", .toggle(false)),
+            ("ок, а ще вимкни сніг", "сніг", .toggle(false))
+        ]
+        for (input, subject, operation) in examples {
+            XCTAssertEqual(GGSettingsAssistantCommand.parse(input), .init(subject: subject, operation: operation), input)
+        }
+        XCTAssertEqual(GGSettingsAssistantCommand.extreme("максимум"), 1)
+        XCTAssertEqual(GGSettingsAssistantCommand.extreme("Мінімум"), 0)
+        XCTAssertEqual(GGSettingsAssistantCommand.extreme("half"), 0.5)
+        XCTAssertNil(GGSettingsAssistantCommand.extreme("spotify"))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Чому блискавки на максимум?")?.operation, .find)
+    }
+
+    func testSeveralThingsInOneMessage() {
+        let off = GGSettingsAssistantCommand.Operation.toggle(false), on = GGSettingsAssistantCommand.Operation.toggle(true)
+        XCTAssertEqual(GGSettingsAssistantPlan.make("вимкни сніг, блискавки і місто на фоні"), .steps([
+            .edit(.init(subject: "сніг", operation: off)), .edit(.init(subject: "блискавки", operation: off)), .edit(.init(subject: "місто на фоні", operation: off))
+        ], isGuess: true))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("вимкни сніг і увімкни вібрацію"), .steps([
+            .edit(.init(subject: "сніг", operation: off)), .edit(.init(subject: "вібрацію", operation: on))
+        ], isGuess: false))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("вимкни сніг, увімкни музику і відкрий формулу 1"), .steps([
+            .edit(.init(subject: "сніг", operation: off)), .talk(.music(.play)), .talk(.open(.formula1))
+        ], isGuess: false))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("дякую, а тепер увімкни сніг"), .steps([.edit(.init(subject: "сніг", operation: on))], isGuess: false))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("вимкни сніг і скажи коли гонка"), .steps([.edit(.init(subject: "сніг", operation: off)), .talk(.ask(.nextRace))], isGuess: false))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("коли гонка і кваліфікація?"), .talk(.ask(.nextRace)))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("выключи снег и молнии"), .steps([
+            .edit(.init(subject: "снег", operation: off)), .edit(.init(subject: "молнии", operation: off))
+        ], isGuess: true))
+        XCTAssertEqual(GGSettingsAssistantPlan.make("напиши Олені що куплю хліб і молоко"), .talk(.chat(name: "Олені", draft: "куплю хліб і молоко")))
+        for input in ["не вимикай сніг і блискавки", "сніг і блискавки", "постав блискавки на 50% і прозорість", "чому вимкнено сніг і блискавки?", "вимкни сніг", "Привіт, вимкни сніг"] {
+            XCTAssertEqual(GGSettingsAssistantPlan.make(input), .setting, input)
+        }
+    }
+
+    func testNamesInAnyCase() {
+        for (name, title) in [("Олегом", "Олег Коваль"), ("Олені", "Олена"), ("мамою", "Мама ❤️"), ("Іваном", "Іван Петренко"), ("Аню", "Аня"), ("Марією", "Марія"), ("John", "John Smith"), ("Ол", "Олег"), ("Тарасом Шевченком", "Тарас Шевченко")] {
+            XCTAssertTrue(GGSettingsAssistantNames.similarity(name, to: title) > 0.6, "\(name) → \(title)")
+        }
+        for (name, title) in [("Аню", "Андрій"), ("Саша", "Олександр"), ("Олегом", "Ольга"), ("Іваном", "Ігор"), ("Тарасом Шевченком", "Тарас Коваль")] {
+            XCTAssertEqual(GGSettingsAssistantNames.similarity(name, to: title), 0, "\(name) → \(title)")
+        }
+        XCTAssertTrue(GGSettingsAssistantNames.similarity("Олег", to: "Олег") > GGSettingsAssistantNames.similarity("Олег", to: "Олегович"))
+        XCTAssertEqual(GGSettingsAssistantNames.queries("Олегом"), ["олегом", "олего", "олег", "оле"])
+        XCTAssertEqual(GGSettingsAssistantNames.queries("Аню"), ["аню", "ан"])
+    }
+
+    func testSlipsOfTheFinger() {
+        XCTAssertEqual(GGSettingsAssistantSpelling.distance("блискавки", "блисквки", limit: 2), 1)
+        XCTAssertEqual(GGSettingsAssistantSpelling.distance("вимкни", "вимнки", limit: 2), 1)
+        XCTAssertEqual(GGSettingsAssistantSpelling.distance("сніг", "блискавки", limit: 2), 3)
+        XCTAssertEqual(GGSettingsAssistantSpelling.distance("", "ab", limit: 2), 2)
+        XCTAssertEqual(GGSettingsAssistantCommand.mended("вимкнии сніг"), "вимкни сніг")
+        XCTAssertEqual(GGSettingsAssistantCommand.mended("збілш блискавки"), "збільш блискавки")
+        XCTAssertEqual(GGSettingsAssistantCommand.parse(GGSettingsAssistantCommand.mended("dbvryb cysu"))?.operation, .toggle(false))
+        // On and off are one letter apart here: it is not for the assistant to choose.
+        XCTAssertEqual(GGSettingsAssistantCommand.mended("вімкни сніг"), "вімкни сніг")
+        XCTAssertEqual(GGSettingsAssistantCommand.mended("turn off snow"), "turn off snow")
+        XCTAssertEqual(GGSettingsAssistantCommand.mended("тема"), "тема")
+
+        let candidates: [GGSettingsAssistantModel.Candidate] = [
+            .init(id: "storm", labels: ["Інтенсивність блискавок", "яскравість блискавок"]),
+            .init(id: "city", labels: ["Силует міста"])
+        ]
+        let matches = GGSettingsAssistantModel.rank("інтесивність блисквок", in: candidates)
+        XCTAssertEqual(matches.first?.id, "storm")
+        XCTAssertTrue(GGSettingsAssistantModel.isConfident(matches))
+    }
+
+    func testTalkBesidesSettings() {
+        let examples: [(String, GGSettingsAssistantTalk?)] = [
+            ("Привіт!", .greeting), ("Hello", .greeting), ("Дякую", .thanks), ("супер, дякую", .thanks),
+            ("поверни як було", .undo), ("Скасуй", .undo), ("undo that", .undo), ("що ти вмієш?", .help), ("допоможи", .help),
+            ("увімкни музику", .music(.play)), ("включи музыку", .music(.play)), ("play music", .music(.play)), ("постав мою музику", .music(.play)),
+            ("вимкни музику", .music(.pause)), ("постав на паузу", .music(.pause)), ("пауза", .music(.pause)), ("pause", .music(.pause)),
+            ("наступна пісня", .music(.next)), ("перемкни трек", nil), ("пропусти цю пісню", .music(.next)), ("next song", .music(.next)), ("поверни попередню пісню", .music(.previous)),
+            ("увімкни музику вперемішку", .music(.shuffle)), ("увімкни щось", .music(.shuffle)),
+            ("увімкни пісню Shape of You", .music(.named("shape of you"))), ("постав плейлист «Дорога»", .music(.named("дорога"))),
+            ("відкрий чат з Олегом", .chat(name: "Олегом", draft: nil)), ("будь ласка, відкрий чат з Мама", .chat(name: "Мама", draft: nil)), ("open chat with John Smith", .chat(name: "John Smith", draft: nil)),
+            ("напиши Олені що я запізнюсь", .chat(name: "Олені", draft: "я запізнюсь")), ("Напиши мамі: Буду о 8", .chat(name: "мамі", draft: "Буду о 8")),
+            ("напиши до Олега", .chat(name: "Олега", draft: nil)), ("напиши Олені Коваль привіт", .chat(name: "Олені Коваль", draft: "привіт")), ("напиши код", nil),
+            ("коли наступна гонка?", .ask(.nextRace)), ("коли гран-прі?", .ask(.nextRace)), ("when is the next race", .ask(.nextRace)),
+            ("хто лідирує у формулі 1?", .ask(.championship)), ("хто чемпіон ф1", .ask(.championship)),
+            ("відкрий формулу 1", .open(.formula1)), ("формула 1", .open(.formula1)), ("покажи розклад гонок", .open(.season)), ("відкрий траси", .open(.circuits)),
+            ("покажи таблицю", .open(.standings)), ("відкрий стартові вогні", .open(.startLights)), ("відкрий контакти", .open(.contacts)), ("контакти", .open(.contacts)), ("відкрий збережені", .open(.savedMessages)),
+            ("відкрий музику", .open(.music)), ("відкрий налаштування telegram", .open(.telegramSettings)), ("відкрий сповіщення", .open(.notifications)),
+            ("відкрий контатки", .open(.contacts)), ("покажи енергозбережння", .open(.powerSaving)),
+            // These belong to the menu.
+            ("вимкни сніг", nil), ("музика", nil), ("папки", nil), ("сповіщення", nil), ("постав блискавки на 60%", nil), ("зроби плейлисти списком", nil), ("постав плейлисти сіткою", nil),
+            ("увімкни музику в машині", nil), ("покажи сніг", nil), ("вимкни тему", nil), ("де знайти антивидалення", nil), ("напиши", nil), ("далі", nil)
+        ]
+        for (input, expected) in examples {
+            XCTAssertEqual(GGSettingsAssistantTalk.parse(input), expected, input)
+        }
+        for place in GGSettingsAssistantTalk.Place.allCases where place != .music && place != .settings {
+            XCTAssertNotNil(place.link.flatMap(URL.init(string:)), place.rawValue)
+        }
+    }
+
+    func testStateQuestions() {
+        for (input, subject) in [
+            ("Чи увімкнений сніг?", "сніг"), ("чи увімкнено в мене режим привида?", "режим привида"), ("режим привида увімкнено?", "режим привида"), ("шо там з блискавками?", "блискавками"),
+            ("яка зараз прозорість чатів?", "прозорість чатів"), ("Включён ли режим призрака?", "режим призрака"), ("Is ghost mode on?", "ghost mode"), ("هل وضع الشبح مفعّل؟", "وضع الشبح")
+        ] {
+            XCTAssertEqual(GGSettingsAssistantCommand.stateSubject(input), subject, input)
+        }
+        for input in ["Де увімкнути сніг?", "зроби щоб сніг був увімкнений", "вимкни сніг", "як увімкнути сніг?", "блискавки"] {
+            XCTAssertNil(GGSettingsAssistantCommand.stateSubject(input), input)
+        }
+        XCTAssertTrue(GGSettingsAssistantCommand.isRefusal("не вимикай сніг"))
+        for input in ["не показуй сніг", "не працює сніг", "вимкни сніг"] { XCTAssertFalse(GGSettingsAssistantCommand.isRefusal(input), input) }
+    }
+
+    func testMoreWaysToSayIt() {
+        for input in ["верни все як було", "поверни все", "скасуй останні зміни", "зроби все як було", "отмени последние изменения", "верни всё обратно"] {
+            XCTAssertEqual(GGSettingsAssistantTalk.parse(input), .undo, input)
+        }
+        for input in ["поверни сніг", "зроби", "поверни музику"] { XCTAssertTrue(GGSettingsAssistantTalk.parse(input) != .undo, input) }
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("зроби анімацію набору швидше"), .init(subject: "швидкість анімацію набору", operation: .step(1)))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("make typing animation slower")?.operation, .step(-1))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("постав тему класика"), .init(subject: "FlashGram style", operation: .set("off")))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("البرق إلى الحد الأقصى"), .init(subject: "البرق", operation: .set("الحد الأقصى")))
+        XCTAssertEqual(GGSettingsAssistantCommand.extreme("الحد الأقصى"), 1)
+        XCTAssertEqual(GGSettingsAssistantTalk.parse("الأغنية التالية"), .music(.next))
+        XCTAssertEqual(GGSettingsAssistantTalk.parse("متى السباق القادم؟"), .ask(.nextRace))
+        XCTAssertEqual(GGSettingsAssistantTalk.parse("من يتصدر الفورمولا 1؟"), .ask(.championship))
+        XCTAssertEqual(GGSettingsAssistantCommand.parse("Чи увімкнений сніг?")?.subject, "сніг")
+    }
+
+    func testTheLastRequestIsWhatIsTakenBack() throws {
+        func change(_ id: String) -> GGSettingsAssistantMessage.Change { return .init(rowId: id, before: .flag(true), after: .flag(false)) }
+        var messages = [
+            GGSettingsAssistantMessage("a", isUser: true), GGSettingsAssistantMessage("one", change: change("one")),
+            GGSettingsAssistantMessage("b", isUser: true), GGSettingsAssistantMessage("two", change: change("two")), GGSettingsAssistantMessage("three", change: change("three"))
+        ]
+        var latest = GGSettingsAssistantMessage.latestChanges(in: messages)
+        XCTAssertEqual(latest.map(\.text), ["three", "two"])
+        messages += [GGSettingsAssistantMessage("undo", isUser: true), GGSettingsAssistantMessage("back", undone: latest.map(\.id))]
+        latest = GGSettingsAssistantMessage.latestChanges(in: messages)
+        XCTAssertEqual(latest.map(\.text), ["one"])
+        // A transcript written by an older version has none of the new fields.
+        let old = Data(#"[{"id":"6F0C1A3E-0B6B-4C55-9F5C-0B0C5B0C5B0C","date":0,"isUser":false,"text":"x"}]"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode([GGSettingsAssistantMessage].self, from: old).first?.change)
     }
 
     func testAnimationCommandsDistinguishStormAndInvertedEffects() {

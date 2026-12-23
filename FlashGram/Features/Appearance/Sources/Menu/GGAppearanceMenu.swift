@@ -360,6 +360,7 @@ enum GGAppearanceMenu {
             ("appearance.theme.flashDesign", GGAppearanceSettings.flashDesign, { GGStrings.Appearance.Theme.flashDesign }),
             ("appearance.theme.flashAnimations", GGAppearanceSettings.flashAnimations, { GGStrings.Appearance.Theme.flashAnimations }),
             (GGAppearanceSettings.splash.key, GGAppearanceSettings.splash, { GGStrings.Appearance.Theme.splash }),
+            ("appearance.theme.livingStorm", GGAppearanceSettings.livingStorm, { GGStrings.Appearance.Theme.livingStorm }),
             ("appearance.theme.stormCity", GGAppearanceSettings.stormCitySilhouette, { GGStrings.Appearance.Theme.stormCity }),
             (GGFlashState.voiceBolt.key, GGFlashState.voiceBolt, { GGStrings.Appearance.Theme.voiceBolt }),
             (GGFlashState.recordingRing.key, GGFlashState.recordingRing, { GGStrings.Appearance.Theme.recordingRing }),

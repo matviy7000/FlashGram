@@ -1,8 +1,10 @@
 #if arch(arm64) || arch(x86_64)
+import AppIntents
 import Foundation
 import GGCore
 import GGFormula1Artwork
 import GGFormula1Core
+import GGFormula1WidgetIntents
 import SwiftUI
 import WidgetKit
 
@@ -127,6 +129,9 @@ struct F1WidgetEntry: TimelineEntry {
     let state: F1WidgetState?
     /// The app's own data: it knows the favourites. Without it the garage shows every team in turn.
     let isShared: Bool
+    /// The Garage: the chosen team, and whether the widget's arrows change it.
+    var car: F1TeamCar? = nil
+    var hasArrows = false
 }
 
 private func f1Color(_ rgb: UInt32) -> Color {
@@ -444,6 +449,7 @@ struct F1WidgetContent: View {
     // MARK: The garage
 
     private var car: F1TeamCar {
+        if let car = self.entry.car { return car }
         if let car = F1TeamCar.car(self.state?.favoriteTeamID) { return car }
         if self.entry.isShared, let leader = F1TeamCar.car(self.state?.teams.first?.teamID) { return leader }
         return F1TeamCar.ofTheDay(self.entry.date)
@@ -464,6 +470,27 @@ struct F1WidgetContent: View {
         }
     }
 
+    /// The next and the previous team, on the widget itself.
+    @ViewBuilder private func arrows(_ car: F1TeamCar, size: CGFloat, spacing: CGFloat?) -> some View {
+        if self.entry.hasArrows, #available(iOS 17.0, *) {
+            HStack(spacing: spacing ?? 0) {
+                self.arrow(car, step: -1, size: size)
+                if spacing == nil { Spacer(minLength: 0) }
+                self.arrow(car, step: 1, size: size)
+            }
+        }
+    }
+
+    @available(iOS 17.0, *)
+    private func arrow(_ car: F1TeamCar, step: Int, size: CGFloat) -> some View {
+        Button(intent: F1GarageTurnIntent(shown: car.id, step: step)) {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right").font(.system(size: size * 0.42, weight: .black)).foregroundColor(.white)
+                .frame(width: size, height: size)
+                .background(Circle().fill(self.tint.opacity(0.30))).overlay(Circle().strokeBorder(self.tint.opacity(0.75), lineWidth: 1))
+                .padding(5).contentShape(Rectangle())
+        }.buttonStyle(.plain).padding(-5).accessibilityLabel(Text(step < 0 ? GGStrings.Formula1.garagePrevious : GGStrings.Formula1.garageNext))
+    }
+
     private var garage: some View {
         let car = self.car
         let place = (self.state?.teams ?? []).firstIndex { F1TeamCar.car($0.teamID) == car }
@@ -471,6 +498,8 @@ struct F1WidgetContent: View {
         let drivers = (self.state?.standings ?? []).filter { F1TeamCar.car($0.teamID) == car }.prefix(2)
         return GeometryReader { geometry in
             let w = geometry.size.width, h = geometry.size.height
+            // The film ends in this colour. The container's own background is not enough: the system may put its glass there.
+            if !self.isPlain { f1Ground }
             switch self.family {
             case .systemSmall:
                 ZStack {
@@ -479,7 +508,11 @@ struct F1WidgetContent: View {
                         Text(car.team).racing(17).lineLimit(1).minimumScaleFactor(0.6)
                         Text(car.chassis).font(.system(size: 10.5, weight: .bold)).foregroundColor(self.tint)
                         Spacer(minLength: 0)
-                        self.score(place, points, size: 19)
+                        HStack(spacing: 4) {
+                            self.score(place, points, size: 19, isShort: self.entry.hasArrows).minimumScaleFactor(0.7)
+                            Spacer(minLength: 0)
+                            self.arrows(car, size: 27, spacing: 7)
+                        }
                     }.padding(14).frame(width: w, height: h, alignment: .leading)
                 }
             case .systemMedium:
@@ -492,11 +525,13 @@ struct F1WidgetContent: View {
                         Spacer(minLength: 0)
                         self.score(place, points, size: 24)
                     }.padding(15).frame(width: w, height: h, alignment: .leading)
+                    self.arrows(car, size: 30, spacing: 9).padding(13).frame(width: w, height: h, alignment: .bottomTrailing)
                 }
             default:
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topLeading) {
                         self.turning(car, height: w * 0.5).padding(.top, 48)
+                            .overlay(alignment: .bottom) { self.arrows(car, size: 34, spacing: nil).padding(.horizontal, 14).offset(y: 6) }
                         VStack(alignment: .leading, spacing: 1) {
                             self.header(GGStrings.Formula1.garage).padding(.bottom, 5)
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -542,12 +577,12 @@ struct F1WidgetContent: View {
         }
     }
 
-    @ViewBuilder private func score(_ place: Int?, _ points: String?, size: CGFloat) -> some View {
+    @ViewBuilder private func score(_ place: Int?, _ points: String?, size: CGFloat, isShort: Bool = false) -> some View {
         if let place, let points, self.state?.hidden != true {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("P\(place + 1)").racing(size).foregroundColor(self.tint)
                 Text(points).font(.system(size: size * 0.62, weight: .bold).monospacedDigit())
-                Text(GGStrings.Formula1.pointsShort).font(.system(size: max(9.5, size * 0.42), weight: .semibold)).foregroundColor(.white.opacity(0.55))
+                if !isShort { Text(GGStrings.Formula1.pointsShort).font(.system(size: max(9.5, size * 0.42), weight: .semibold)).foregroundColor(.white.opacity(0.55)) }
             }.lineLimit(1)
         }
     }

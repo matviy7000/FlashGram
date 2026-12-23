@@ -97,6 +97,9 @@ public final class GGFlashStormView: UIView {
     private let strikeImage = CALayer()
     private let companionImage = CALayer()
     private let cloudArcImage = CALayer()
+    /// The moving storm over `sky`, unless "Living storm" is off: then everything here is as it was before it.
+    private var living: GGLivingStorm?
+    private var isLiving = false
     private var art: GGFlashStormArt?
     private var artKey: GGFlashStormArt.Key?
     private let backdrop = CAGradientLayer()
@@ -228,7 +231,7 @@ public final class GGFlashStormView: UIView {
     }
 
     public func configure(active: Bool, animate: Bool, isDark: Bool = true, variant: GGFlashThemeVariant? = nil,
-                          lightningFraction: Double? = nil, showsCity: Bool? = nil) {
+                          lightningFraction: Double? = nil, showsCity: Bool? = nil, isLiving: Bool? = nil) {
         let variant = variant ?? Self.currentVariant
         let visible = active && isDark && variant != .off
         let intensity = min(1, max(0, lightningFraction ?? GGFlashState.shared.stormLightningFraction))
@@ -239,7 +242,10 @@ public final class GGFlashStormView: UIView {
         let changeAnimation = visibilityChanged || self.animated != animate || variantChanged || (animate && intensityChanged)
         let cityVisible = showsCity ?? GGFlashState.shared.showsCity
         let cityChanged = self.cityVisible != cityVisible
-        guard changeAnimation || intensityChanged || cityChanged else { return }
+        let isLiving = isLiving ?? GGFlashState.shared.isLivingStorm
+        let livingChanged = self.isLiving != isLiving
+        guard changeAnimation || intensityChanged || cityChanged || livingChanged else { return }
+        self.isLiving = isLiving
         self.lightningFraction = intensity
         self.active = visible
         self.animated = animate
@@ -252,14 +258,14 @@ public final class GGFlashStormView: UIView {
             self.variant = variant
             self.applyColors(for: variant)
         }
-        if cityChanged || variantChanged {
+        if cityChanged || variantChanged || livingChanged {
             self.updateArt()
         }
         if self.timer == nil {
             self.stillLayer.opacity = Float(0.26 * intensity)
         }
         CATransaction.commit()
-        if changeAnimation { self.updateAnimation() }
+        if changeAnimation || livingChanged { self.updateAnimation() }
     }
 
     private func applyColors(for variant: GGFlashThemeVariant) {
@@ -323,6 +329,7 @@ public final class GGFlashStormView: UIView {
         guard let variant = self.variant, variant != .off, self.bounds.width > 1, self.bounds.height > 1 else {
             return
         }
+        self.updateLiving(variant)
         let key = GGFlashStormArt.Key(variant: variant, size: self.bounds.size, isCall: self.style == .call)
         self.artKey = key
         if let art = GGFlashStormArt.cached(key) {
@@ -349,6 +356,34 @@ public final class GGFlashStormView: UIView {
             self.show(art)
             CATransaction.commit()
         })
+    }
+
+    private func updateLiving(_ variant: GGFlashThemeVariant) {
+        guard self.isLiving, let clouds = self.cloudTexture.contents else {
+            self.living?.show(nil, size: self.bounds.size, isReverse: false)
+            return
+        }
+        let living = self.living ?? GGLivingStorm(sky: self.sky)
+        if self.living == nil {
+            self.living = living
+            self.layer.insertSublayer(living.layer, above: self.cloudArcLayer)
+        }
+        let size = self.bounds.size
+        if let art = GGLivingStormArt.cached(variant, size: size) {
+            living.show(art, size: size, isReverse: variant == .reverseFlash)
+            return
+        }
+        living.show(nil, size: size, isReverse: false)
+        GGLivingStormArt.make(variant, size: size, clouds: clouds as! CGImage) { [weak self] art in
+            guard let self, self.isLiving, self.variant == variant, self.bounds.size == size else {
+                return
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.living?.show(art, size: size, isReverse: variant == .reverseFlash)
+            CATransaction.commit()
+            self.updateAnimation()
+        }
     }
 
     private func show(_ art: GGFlashStormArt?) {
@@ -531,6 +566,7 @@ public final class GGFlashStormView: UIView {
         self.sky.removeAnimation(forKey: "stormDrift")
         self.cloudTexture.removeAnimation(forKey: "stormDrift")
         for cloud in self.clouds { cloud.removeAnimation(forKey: "stormDrift") }
+        self.living?.stop()
         self.setStillLightning(visible: true)
     }
 
@@ -563,6 +599,12 @@ public final class GGFlashStormView: UIView {
             drift.repeatCount = .infinity
             drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             cloud.add(drift, forKey: "stormDrift")
+        }
+        if self.isLiving {
+            // Its pictures may still be on their way: `updateLiving` comes back here with them.
+            self.setStillLightning(visible: false)
+            self.living?.start(intensity: self.lightningFraction)
+            return
         }
         // Keep the still lightning visible during the first frame. Build the
         // animated strike after the incoming tab has had time to draw.

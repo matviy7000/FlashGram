@@ -1,9 +1,11 @@
 #if arch(arm64) || arch(x86_64)
+import AppIntents
 import Foundation
 import SwiftUI
 import WidgetKit
 import GGFormula1Core
 import GGFormula1Artwork
+import GGFormula1WidgetIntents
 import ActivityKit
 import GGCore
 
@@ -94,7 +96,7 @@ struct F1SecondaryWidgetBundle: WidgetBundle {
 struct F1WidgetProvider: TimelineProvider {
     let section: F1WidgetSection
 
-    private func resolve() async -> (state: F1WidgetState?, isShared: Bool) {
+    fileprivate func resolve() async -> (state: F1WidgetState?, isShared: Bool) {
         let shared = f1WidgetState()
         F1WidgetText.adopt(shared)
         guard [.garage, .next, .weekend, .standings, .teams].contains(section) else { return (shared, shared != nil) }
@@ -122,25 +124,53 @@ struct F1WidgetProvider: TimelineProvider {
         }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<F1WidgetEntry>) -> Void) {
-        Task {
-            let found = await resolve()
-            let now = Date()
-            var dates = [now]
-            // The countdowns change their days by themselves, also when the system allows no update for long.
-            for start in Set([found.state?.date, found.state?.raceDate].compactMap { $0 }) where start > now {
-                let days = Int(start.timeIntervalSince(now)) / 86_400
-                dates += (0 ... min(days, 3)).map { start.addingTimeInterval(-Double(days - $0) * 86_400 + 1) }
-            }
-            var midnight = Calendar.current.startOfDay(for: now)
-            for _ in 0 ..< 3 {
-                guard let next = Calendar.current.date(byAdding: .day, value: 1, to: midnight) else { break }
-                midnight = next
-                dates.append(next)
-            }
-            let refresh = now.addingTimeInterval(found.state == nil ? 5 * 60 : 15 * 60)
-            let entries = dates.sorted().map { F1WidgetEntry(date: $0, state: found.state, isShared: found.isShared) }
-            completion(Timeline(entries: entries, policy: .after(refresh)))
+        Task { completion(await timeline()) }
+    }
+
+    fileprivate func timeline() async -> Timeline<F1WidgetEntry> {
+        let found = await resolve()
+        let now = Date()
+        var dates = [now]
+        // The countdowns change their days by themselves, also when the system allows no update for long.
+        for start in Set([found.state?.date, found.state?.raceDate].compactMap { $0 }) where start > now {
+            let days = Int(start.timeIntervalSince(now)) / 86_400
+            dates += (0 ... min(days, 3)).map { start.addingTimeInterval(-Double(days - $0) * 86_400 + 1) }
         }
+        var midnight = Calendar.current.startOfDay(for: now)
+        for _ in 0 ..< 3 {
+            guard let next = Calendar.current.date(byAdding: .day, value: 1, to: midnight) else { break }
+            midnight = next
+            dates.append(next)
+        }
+        let refresh = now.addingTimeInterval(found.state == nil ? 5 * 60 : 15 * 60)
+        let entries = dates.sorted().map { F1WidgetEntry(date: $0, state: found.state, isShared: found.isShared) }
+        return Timeline(entries: entries, policy: .after(refresh))
+    }
+}
+
+/// The Garage with a team of its own: the one from "Edit Widget", or the one its arrows have come to.
+@available(iOS 17.0, *)
+struct F1GarageProvider: AppIntentTimelineProvider {
+    private let source = F1WidgetProvider(section: .garage)
+
+    private func dressed(_ entry: F1WidgetEntry, _ configuration: F1GarageConfigurationIntent) -> F1WidgetEntry {
+        var entry = entry
+        entry.car = configuration.team?.car
+        entry.hasArrows = entry.car == nil
+        if entry.hasArrows { entry.car = F1GarageChoice.car }
+        return entry
+    }
+
+    func placeholder(in context: Context) -> F1WidgetEntry { return self.source.placeholder(in: context) }
+
+    func snapshot(for configuration: F1GarageConfigurationIntent, in context: Context) async -> F1WidgetEntry {
+        let found = await self.source.resolve()
+        return self.dressed(F1WidgetEntry(date: Date(), state: found.state, isShared: found.isShared), configuration)
+    }
+
+    func timeline(for configuration: F1GarageConfigurationIntent, in context: Context) async -> Timeline<F1WidgetEntry> {
+        let timeline = await self.source.timeline()
+        return Timeline(entries: timeline.entries.map { self.dressed($0, configuration) }, policy: timeline.policy)
     }
 }
 
@@ -161,7 +191,19 @@ private struct F1InfoConfiguration {
 
 @available(iOS 15.0, *)
 struct F1GarageWidget: Widget {
-    var body: some WidgetConfiguration { F1InfoConfiguration(section: .garage).body }
+    var body: some WidgetConfiguration {
+        if #available(iOS 17.0, *) {
+            F1WidgetText.adopt(nil)
+            return AppIntentConfiguration(kind: "FlashGram.Formula1.garage", intent: F1GarageConfigurationIntent.self, provider: F1GarageProvider()) { entry in
+                F1WidgetView(entry: entry, section: .garage)
+            }
+            .configurationDisplayName("Formula 1 · " + F1WidgetSection.garage.title)
+            .description(GGStrings.Formula1.garageWidget)
+            .supportedFamilies(F1WidgetSection.garage.families)
+            .contentMarginsDisabled()
+        }
+        return F1InfoConfiguration(section: .garage).body
+    }
 }
 
 @available(iOS 15.0, *)
