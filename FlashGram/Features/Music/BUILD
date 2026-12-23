@@ -8,6 +8,7 @@ swift_library(
     module_name = "GGMusicCarCore",
     srcs = glob(["CarCore/*.swift"]),
     copts = ["-warnings-as-errors"],
+    deps = ["//FlashGram/Features/Formula1:GGFormula1Core"],
     visibility = ["//visibility:public"],
 )
 
@@ -16,6 +17,17 @@ swift_library(
 filegroup(
     name = "MusicIntentSources",
     srcs = glob(["Intents/*.swift"]),
+    visibility = ["//visibility:public"],
+)
+
+# Compiled into //FlashGram/Features/Formula1:GGFormula1WidgetIntents too. A button of the widget is drawn
+# by the extension and runs in the app, so both have to know its intent.
+filegroup(
+    name = "MusicWidgetIntentSources",
+    srcs = [
+        "Intents/GGMusicPlaylistEntity.swift",
+        "Intents/GGMusicWidgetIntents.swift",
+    ],
     visibility = ["//visibility:public"],
 )
 

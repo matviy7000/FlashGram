@@ -11787,6 +11787,16 @@ public enum GGStrings {
         public static var upNext: Swift.String {
             return GGLocalization.shared.string("music.upNext")
         }
+
+        /// Continue
+        public static var widgetIdle: Swift.String {
+            return GGLocalization.shared.string("music.widgetIdle")
+        }
+
+        /// The song and large Play and Next buttons. From iOS 26 it is on the CarPlay screen too. Choose a playlist in Edit Widget
+        public static var widgetInfo: Swift.String {
+            return GGLocalization.shared.string("music.widgetInfo")
+        }
     }
 
     public enum NetworkSpoof {

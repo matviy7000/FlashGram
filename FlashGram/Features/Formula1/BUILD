@@ -51,15 +51,17 @@ swift_test(
     visibility = ["//visibility:public"],
 )
 
-# The Garage widget's choice of the team. One module of intents per bundle: this one is the widget extension's.
+# The Garage widget's choice of the team, and the music widget's playlist and buttons.
+# One module of intents per bundle: this one is the widget extension's.
 swift_library(
     name = "GGFormula1WidgetIntents",
     module_name = "GGFormula1WidgetIntents",
-    srcs = glob(["Sources/WidgetIntents/*.swift"]),
+    srcs = glob(["Sources/WidgetIntents/*.swift"]) + ["//FlashGram/Features/Music:MusicWidgetIntentSources"],
     copts = ["-warnings-as-errors"],
     linkopts = ["-Wl,-weak_framework,AppIntents"],
     deps = [
         ":GGFormula1Core",
+        "//FlashGram/Features/Music:GGMusicCarCore",
         "//FlashGram/GGCore:GGCore",
     ],
     visibility = ["//visibility:public"],

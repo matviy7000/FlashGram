@@ -30,6 +30,47 @@ final class GGMusicCarCoreTests: XCTestCase {
         XCTAssertEqual(received, [.play(playlistID: "a", shuffled: true), .next])
     }
 
+    func testEveryCommandArrivesAsItWasSent() async {
+        var received: [GGMusicCarCommand] = []
+        let observer = GGMusicCarBus.observe { command, completion in
+            received.append(command)
+            completion(true)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let commands: [GGMusicCarCommand] = [
+            .play(playlistID: nil, shuffled: false), .play(playlistID: "a", shuffled: true), .next, .pause, .toggle(playlistID: nil), .toggle(playlistID: "a")
+        ]
+        for command in commands {
+            let done = await GGMusicCarBus.send(command, timeout: 5.0)
+            XCTAssertTrue(done)
+        }
+        XCTAssertEqual(received, commands)
+    }
+
+    func testWidgetStateRoundTrip() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertNil(GGMusicWidgetState.read(directory: directory))
+        XCTAssertNil(GGMusicWidgetState.read(directory: nil))
+
+        var state = GGMusicWidgetState(language: "uk", look: "flash")
+        state.playlists = [GGMusicCarPlaylist(id: "1", title: "Дорога", detail: "12")]
+        state.title = "Пісня"
+        state.cover = 7
+        state.playingUntil = Date(timeIntervalSinceReferenceDate: 100)
+        try state.write(directory: directory)
+        XCTAssertEqual(GGMusicWidgetState.read(directory: directory), state)
+    }
+
+    func testTheWidgetStopsPlayingByItselfAfterTheSong() {
+        var state = GGMusicWidgetState(language: "uk", look: "flash")
+        XCTAssertFalse(state.isPlaying(at: Date(timeIntervalSinceReferenceDate: 0)))
+        state.playingUntil = Date(timeIntervalSinceReferenceDate: 100)
+        XCTAssertTrue(state.isPlaying(at: Date(timeIntervalSinceReferenceDate: 99)))
+        XCTAssertFalse(state.isPlaying(at: Date(timeIntervalSinceReferenceDate: 100)))
+    }
+
     func testCommandWaitsForAPlayerThatStartsLater() async {
         var observer: NSObjectProtocol?
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {

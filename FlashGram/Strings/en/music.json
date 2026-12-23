@@ -96,5 +96,7 @@
   "music.carPlayNextPage": "Next page",
   "music.carPlayAutoplay": "Play when CarPlay connects",
   "music.carPlayOpenShortcuts": "Open Shortcuts",
-  "music.carPlayInfo": "While FlashGram is open, music continues as soon as CarPlay connects. To start it when FlashGram is closed too, set up an automation once: Shortcuts → Automation → CarPlay → Connects and Run Immediately → the “Play FlashGram Music” action. Downloaded songs play without a connection. Change songs with the car's buttons or on the Now Playing screen. A separate FlashGram icon in CarPlay requires a permission that only Apple can grant."
+  "music.carPlayInfo": "While FlashGram is open, music continues as soon as CarPlay connects. To start it when FlashGram is closed too, set up an automation once: Shortcuts → Automation → CarPlay → Connects and Run Immediately → the “Play FlashGram Music” action. Downloaded songs play without a connection. Change songs with the car's buttons or on the Now Playing screen. A separate FlashGram icon in CarPlay requires a permission that only Apple can grant. From iOS 26 the FlashGram music widget takes its place: iPhone Settings → General → CarPlay → your car → Widgets.",
+  "music.widgetInfo": "The song and large Play and Next buttons. From iOS 26 it is on the CarPlay screen too. Choose a playlist in Edit Widget",
+  "music.widgetIdle": "Continue"
 }

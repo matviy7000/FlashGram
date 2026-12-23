@@ -1551,7 +1551,7 @@ filegroup(
     ]),
 )
 
-# What "Edit Widget" calls the team: the system reads it from the extension's bundle.
+# What "Edit Widget" calls the team and the playlist: the system reads it from the extension's bundle.
 filegroup(
     name = "Formula1WidgetStrings",
     srcs = glob(["WidgetKitWidget/F1Strings/*.lproj/Localizable.strings"]),
@@ -1579,6 +1579,7 @@ swift_library(
         "//FlashGram/Features/Formula1:GGFormula1Core",
         "//FlashGram/Features/Formula1:GGFormula1Artwork",
         "//FlashGram/Features/Formula1:GGFormula1WidgetIntents",
+        "//FlashGram/Features/Music:GGMusicCarCore",
         "//FlashGram/GGCore:GGCore",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/WidgetItems:WidgetItems_iOS14",

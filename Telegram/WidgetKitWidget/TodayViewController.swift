@@ -949,6 +949,9 @@ struct AllWidgets: WidgetBundle {
    var body: some Widget {
         Static_Widget()
         Static_AvatarsWidget()
+        if #available(iOS 17.0, *) {
+            GGMusicWidget()
+        }
         F1PrimaryWidgetBundle().body
         F1SecondaryWidgetBundle().body
         if #available(iOS 16.2, *) {

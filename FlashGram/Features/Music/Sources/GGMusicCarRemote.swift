@@ -7,7 +7,7 @@ import AccountContext
 import GGMusicCarCore
 
 /// Starts music when the phone connects to a car: by itself while FlashGram is running, and for
-/// the Shortcuts and Siri actions, which iOS can run in the background when it is not.
+/// the widget, Shortcuts and Siri, whose actions iOS can run in the background when it is not.
 /// Neither needs the CarPlay capability that Apple grants per developer.
 @MainActor
 final class GGMusicCarRemote {
@@ -15,7 +15,8 @@ final class GGMusicCarRemote {
 
     private var observers: [NSObjectProtocol] = []
     private weak var session: GGMusicSession?
-    private var locked = true
+    /// `nil` until the account has told: the saved names stay as they are.
+    private var locked: Bool?
     private let sessionChanges = MetaDisposable()
     private let lockChanges = MetaDisposable()
 
@@ -23,6 +24,7 @@ final class GGMusicCarRemote {
     private var state = GGMusicCarState()
     private var rowsRevision: Int?
     private var publishScheduled = false
+    private let widget = GGMusicWidgetPublisher()
 
     private var command = UUID()
     /// One start per connection: a pause chosen by the driver is final until the next drive.
@@ -52,6 +54,8 @@ final class GGMusicCarRemote {
         }
         self.bindSession()
         self.carRouteChanged()
+        // Nothing plays yet, whatever the widget has kept from a run that iOS ended.
+        self.schedulePublish()
     }
 
     // MARK: - Car connection
@@ -84,7 +88,7 @@ final class GGMusicCarRemote {
         let session = GGMusicCarPlayBridge.session
         guard self.session !== session else { return }
         self.session = session
-        self.locked = true
+        self.locked = nil
         self.rowsRevision = nil
         self.sessionChanges.set(nil)
         self.lockChanges.set(nil)
@@ -92,12 +96,11 @@ final class GGMusicCarRemote {
             // Signed out: the names and the last song belong to that account.
             self.state = GGMusicCarState()
             self.schedulePublish()
+            self.widget.clear()
             return
         }
         self.sessionChanges.set((session.changes |> deliverOnMainQueue).start(next: { [weak self, weak session] _ in
-            guard let self, let session, self.session === session,
-                  self.rowsRevision != session.rowsRevision || self.state.trackID != session.requestedTrack?.id else { return }
-            self.rowsRevision = session.rowsRevision
+            guard let self, let session, self.session === session else { return }
             self.schedulePublish()
         }))
         self.lockChanges.set((session.context.sharedContext.appLockContext.isPasscodeLocked
@@ -120,14 +123,21 @@ final class GGMusicCarRemote {
     }
 
     private func publish() {
+        defer { self.widget.update(session: self.session, playlists: self.state.playlists, locked: self.locked == true) }
         if let session = self.session {
             if let track = session.requestedTrack, let playlistID = session.playlistId {
                 self.state.playlistID = playlistID
                 self.state.trackID = track.id
             }
             // The app's own passcode hides the names; a shortcut that already uses a playlist keeps working.
-            self.state.playlists = self.locked ? [] : session.playlists.prefix(GGMusicCarState.maximumPlaylists).map { playlist in
-                GGMusicCarPlaylist(id: playlist.id, title: playlist.title, detail: GGStrings.Music.trackCount(count: playlist.tracks.count))
+            if self.locked == true {
+                self.state.playlists = []
+                self.rowsRevision = nil
+            } else if self.locked == false, self.rowsRevision != session.rowsRevision {
+                self.rowsRevision = session.rowsRevision
+                self.state.playlists = session.playlists.prefix(GGMusicCarState.maximumPlaylists).map { playlist in
+                    GGMusicCarPlaylist(id: playlist.id, title: playlist.title, detail: GGStrings.Music.trackCount(count: playlist.tracks.count))
+                }
             }
         }
         guard self.state != self.published, let directory = GGMusicCarState.defaultDirectory else { return }
@@ -142,15 +152,29 @@ final class GGMusicCarRemote {
     func perform(_ command: GGMusicCarCommand, completion: @escaping @MainActor (Bool) -> Void) {
         let id = UUID()
         self.command = id
+        if case .pause = command, GGMusicCarPlayBridge.session == nil {
+            // Tapped in a widget that is older than this run of the app: nothing plays.
+            self.publish()
+            completion(true)
+            return
+        }
         let task = UIApplication.shared.beginBackgroundTask(withName: "FlashGram.Music.Car", expirationHandler: nil)
         let finish: @MainActor (Bool) -> Void = { success in
+            self.publish()
             completion(success)
             if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
         }
         self.wait(id, seconds: 20.0, until: { GGMusicCarPlayBridge.session != nil }) { ready in
             guard ready, let session = GGMusicCarPlayBridge.session else { finish(false); return }
             self.bindSession()
+            var command = command
+            if case let .toggle(playlistID) = command {
+                command = session.isPlaying ? .pause : .play(playlistID: playlistID, shuffled: false)
+            }
             switch command {
+            case .pause, .toggle:
+                session.control(.playback(.pause))
+                self.wait(id, seconds: 3.0, until: { !session.isPlaying }) { finish($0) }
             case let .play(playlistID, shuffled):
                 if session.playerState != nil, !shuffled, playlistID == nil || playlistID == session.playlistId {
                     session.control(.playback(.play))
@@ -160,8 +184,12 @@ final class GGMusicCarRemote {
                 }
             case .next:
                 if session.playerState != nil {
+                    // The song that is left still plays for a moment, and the widget would show it once more.
+                    let left = session.requestedTrack?.id
                     session.control(.next)
-                    self.awaitPlayback(id, session: session, finish: finish)
+                    self.wait(id, seconds: 2.0, until: { session.requestedTrack?.id != left }) { _ in
+                        self.awaitPlayback(id, session: session, finish: finish)
+                    }
                 } else {
                     self.startPlaylist(nil, id: id, session: session, shuffled: false, finish: finish)
                 }
