@@ -78,6 +78,9 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     private lazy var host = UIHostingController(rootView: F1RootView(model: model, motion: motion, returnToFlashGram: { [weak self] in
         guard let self, let navigation = self.navigationController as? NavigationController else { return }
         navigation.filterController(self, animated: true)
+    }, fullScreen: F1FullScreen { [weak self] page in
+        guard let navigation = self?.navigationController as? NavigationController else { return }
+        navigation.pushViewController(F1FullScreenController(page: page))
     }))
 
     @MainActor static func open(context: AccountContext, navigation: NavigationController, link: F1DeepLink?) {
@@ -99,6 +102,10 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        if !f1Dismiss(from: self, animated: flag, completion: completion) { super.dismiss(animated: flag, completion: completion) }
+    }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()

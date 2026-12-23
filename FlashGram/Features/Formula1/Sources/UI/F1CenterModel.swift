@@ -377,22 +377,24 @@ final class F1CenterModel: ObservableObject {
         lastWidgetWrite = Date()
         let next = next()
         let permits = season.map { preferences.permitsSeason($0, now: Date()) } ?? false
-        let standings = (season?.driverStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
-        let teams = (season?.teamStandings ?? []).prefix(5).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
-        let favorites = (season?.driverStandings ?? []).filter { preferences.favoritesDrivers.contains($0.id) }.prefix(3).map { F1WidgetRow(title: $0.name, detail: f1Points($0.points), accentRGB: F1RacingPalette.teamRGB($0.team?.id ?? $0.teams.last?.id), shortTitle: $0.driver?.initials) }
+        let drivers = season?.driverStandings ?? []
+        let standings = drivers.map(F1WidgetRow.init), teams = (season?.teamStandings ?? []).map(F1WidgetRow.init)
+        let favorites = drivers.filter { preferences.favoritesDrivers.contains($0.id) }.prefix(6).map(F1WidgetRow.init)
         let latestEvent = (season?.events ?? []).last { event in
             event.race.map { results[$0.id]?.isEmpty == false } ?? false
         }
         let latestRace = latestEvent?.race
         let result = latestRace.flatMap { results[$0.id] }?.prefix(3).map { F1WidgetRow(title: $0.driver.name, detail: $0.positionText ?? "—", accentRGB: F1RacingPalette.teamRGB($0.team?.id), shortTitle: $0.driver.initials) } ?? []
         let quizDay = F1Quiz.dayKey(Date())
+        // The first of the favourite teams, in the order of the garage.
+        let favoriteCar = F1TeamCar.all.first { car in preferences.favoritesTeams.contains { F1TeamCar.car($0) == car } }
         let snapshot = F1WidgetState(
             title: next?.event.name ?? GGStrings.Formula1.offseason,
             subtitle: next?.session.title ?? GGStrings.Formula1.noEvents,
             date: next?.session.hasTime == true ? next?.session.start : nil,
             sessionID: next?.session.id,
-            schedule: next?.event.sessions.prefix(7).map { F1WidgetRow(title: $0.title, detail: date($0.start, session: $0, time: $0.hasTime)) } ?? [],
-            standings: Array(standings), teams: Array(teams), favorites: Array(favorites),
+            schedule: next?.event.sessions.prefix(7).map { F1WidgetRow(title: $0.title, detail: date($0.start, session: $0, time: $0.hasTime), date: $0.start) } ?? [],
+            standings: standings, teams: teams, favorites: Array(favorites),
             timing: timing, result: Array(result),
             news: news.prefix(3).map { F1WidgetRow(title: $0.title, detail: $0.source) },
             quiz: [F1WidgetRow(title: GGStrings.Formula1.quiz, detail: "\(fan.quizScore(day: quizDay))/5")],
@@ -400,11 +402,12 @@ final class F1CenterModel: ObservableObject {
             circuitGeometryID: next.flatMap { F1CircuitGeometry.match($0.event.circuit)?.id },
             circuitTintRGB: next.map { F1RacingPalette.circuitRGB($0.event.circuit.id) }, daysLabel: GGStrings.Formula1.days,
             driversLabel: GGStrings.Formula1.drivers, teamsLabel: GGStrings.Formula1.teams,
-            timingSessionID: timingSession?.id, timingTitle: timingEvent?.name, resultSessionID: latestRace?.id, resultTitle: latestEvent?.name
+            timingSessionID: timingSession?.id, timingTitle: timingEvent?.name, resultSessionID: latestRace?.id, resultTitle: latestEvent?.name,
+            raceDate: next?.event.race?.start, raceHasTime: next?.event.race?.hasTime, favoriteTeamID: favoriteCar?.id, language: GGLocalization.shared.languageCode
         )
         Self.widgetQueue.async {
             try? snapshot.write(container: container)
-            for section in ["next", "weekend", "timing", "standings", "favorites", "news", "quiz"] {
+            for section in ["garage", "next", "weekend", "timing", "standings", "teams", "favorites", "news", "quiz"] {
                 WidgetCenter.shared.reloadTimelines(ofKind: "FlashGram.Formula1." + section)
             }
         }

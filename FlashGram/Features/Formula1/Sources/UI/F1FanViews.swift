@@ -16,7 +16,7 @@ struct F1ProfileView: View {
     @State private var media: F1ProfileMedia?
     @State private var portrait: UIImage?
     @State private var showPortrait = false
-    @State private var showCar = false
+    @Environment(\.f1FullScreen) private var fullScreen
     private var id: String { driver?.id ?? team?.id ?? "" }
     private var name: String { driver?.name ?? team?.name ?? "" }
     private var results: [F1Result] { races.flatMap { $0["Results"].list.compactMap(F1Result.init) } }
@@ -64,7 +64,7 @@ struct F1ProfileView: View {
                             Text(car.chassis).font(.system(size: 104, weight: .black)).italic().lineLimit(1).minimumScaleFactor(0.4)
                                 .foregroundColor(.white.opacity(0.08)).padding(.horizontal, 12)
                                 .position(x: size.size.width * 0.5, y: size.size.height * 0.40)
-                            Button { showCar = true } label: {
+                            Button { fullScreen?(F1CarViewer(car: car, colors: colors)) } label: {
                                 F1CarStill(id: car.id, side: 1536).frame(width: size.size.width * 1.04)
                             }.buttonStyle(F1PressStyle()).position(x: size.size.width * 0.5, y: size.size.height * 0.53)
                                 .accessibilityLabel(Text(GGStrings.Formula1.carModel))
@@ -114,7 +114,7 @@ struct F1ProfileView: View {
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
                     }.buttonStyle(F1PressStyle())
                     if car != nil {
-                        Button { showCar = true } label: {
+                        Button { if let car { fullScreen?(F1CarViewer(car: car, colors: colors)) } } label: {
                             Label(GGStrings.Formula1.carModel, systemImage: "cube.transparent").font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
                         }.buttonStyle(F1PressStyle())
@@ -122,11 +122,8 @@ struct F1ProfileView: View {
                 }
                 if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption).foregroundColor(colors.secondary) }
             } else if car != nil {
-                F1Action(title: GGStrings.Formula1.carModel, symbol: "cube.transparent", colors: colors, emphasized: true) { showCar = true }
+                F1Action(title: GGStrings.Formula1.carModel, symbol: "cube.transparent", colors: colors, emphasized: true) { if let car { fullScreen?(F1CarViewer(car: car, colors: colors)) } }
             }
-        }
-        .fullScreenCover(isPresented: $showCar) {
-            if let car { F1CarViewer(car: car, colors: colors) }
         }
         if let media, let image = portrait {
             F1Card(colors: colors) {
@@ -561,17 +558,24 @@ struct F1ReactionView: View {
         } else {
             round?.cancel(); state = 1; lights = 0
             round = Task { @MainActor in
+                // The real procedure: a light a second, and once all five are on they go out after a moment nobody can guess.
+                let start = ProcessInfo.processInfo.systemUptime
                 for index in 1...5 {
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    guard !Task.isCancelled else { return }
+                    guard await Self.wait(until: start + Double(index)) else { return }
                     lights = index
                 }
-                try? await Task.sleep(nanoseconds: UInt64(Double.random(in: 0.9...2.8) * 1_000_000_000))
-                guard !Task.isCancelled else { return }
+                guard await Self.wait(until: start + 5 + Double.random(in: 0.6...3.2)) else { return }
                 lights = 0; goAt = ProcessInfo.processInfo.systemUptime; state = 2
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
+    }
+
+    /// Waits for a moment rather than a length, so the lights keep an even beat. False when the round is over.
+    private static func wait(until time: TimeInterval) async -> Bool {
+        let left = time - ProcessInfo.processInfo.systemUptime
+        if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+        return !Task.isCancelled
     }
 }
 

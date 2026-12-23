@@ -600,6 +600,7 @@ final class F1CircuitCache {
 struct F1CircuitDetail: View {
     @ObservedObject var model: F1CenterModel
     let id: String
+    @Environment(\.f1FullScreen) private var fullScreen
     @State private var satellite = false
     @State private var mapVisible = false
     @State private var threeD = false
@@ -611,7 +612,17 @@ struct F1CircuitDetail: View {
                 Text(circuit.name).font(.system(size: 30, weight: .heavy)).lineLimit(3)
                 Text(circuit.locality + " · " + circuit.country).font(.subheadline.weight(.semibold)).foregroundColor(tint)
                 if let geometry = F1CircuitGeometry.match(circuit) {
-                    F1CircuitArt(geometry: geometry, tint: tint).frame(height: 195)
+                    if let line = F1TrackLibrary.line(circuit) {
+                        Button { fullScreen?(F1TrackPage(circuit: circuit, line: line, tint: tint)) } label: {
+                            F1TrackView(line: line, tint: F1RacingPalette.circuitRGB(circuit.id), isInteractive: false).frame(height: 260).frame(maxWidth: .infinity)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Label(GGStrings.Formula1.trackModel, systemImage: "arrow.up.left.and.arrow.down.right").font(.caption.weight(.bold))
+                                        .padding(.horizontal, 11).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.45)))
+                                }.contentShape(Rectangle())
+                        }.buttonStyle(F1PressStyle()).padding(.horizontal, -8)
+                    } else {
+                        F1CircuitArt(geometry: geometry, tint: tint).frame(height: 195)
+                    }
                     HStack(spacing: 10) {
                         F1Metric(title: GGStrings.Formula1.circuitLength, value: String(format: "%.3f km", Double(geometry.lengthMetres) / 1000), tint: .white, size: 27)
                         if let altitude = geometry.altitudeMetres {

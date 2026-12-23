@@ -1657,13 +1657,14 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
     
     private func updateBottomItemOverscrollBackground() {
         if let color = self.keepBottomItemOverscrollBackground {
-            var bottomItemFound = false
-            var lastItemNodeIndex: Int?
-            if !itemNodes.isEmpty {
-                lastItemNodeIndex = self.itemNodes[itemNodes.count - 1].index
-            }
-            if lastItemNodeIndex == self.items.count - 1 {
-                bottomItemFound = true
+            // GHOST: the rows of the chat list are translucent, so the background starts under the last row, not behind it.
+            // Rows that are being removed have no index but still take their height.
+            var bottomItemFound = self.items.isEmpty
+            for itemNode in self.itemNodes.reversed() {
+                if let index = itemNode.index {
+                    bottomItemFound = index == self.items.count - 1
+                    break
+                }
             }
             
             let bottomItemOverscrollBackground: ASDisplayNode
@@ -1681,18 +1682,15 @@ open class ListViewImpl: ASDisplayNode, ListView, ASScrollViewDelegate, ASGestur
                 self.bottomItemOverscrollBackground = bottomItemOverscrollBackground
             }
             
+            let bottomItemEdge: CGFloat
             if bottomItemFound {
-                let realBottomItemEdge = itemNodes.last!.apparentFrame.origin.y
-                let realBottomItemEdgeOffset = max(0.0, self.visibleSize.height - realBottomItemEdge)
-                let backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: self.visibleSize.height - realBottomItemEdgeOffset), size: CGSize(width: self.visibleSize.width, height: self.visibleSize.height))
-                if !backgroundFrame.equalTo(bottomItemOverscrollBackground.frame) {
-                    bottomItemOverscrollBackground.frame = backgroundFrame
-                }
+                bottomItemEdge = min(self.visibleSize.height, max(0.0, self.itemNodes.last?.apparentFrame.maxY ?? self.insets.top))
             } else {
-                let backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: self.visibleSize.height), size: CGSize(width: self.visibleSize.width, height: self.visibleSize.height))
-                if !backgroundFrame.equalTo(bottomItemOverscrollBackground.frame) {
-                    bottomItemOverscrollBackground.frame = backgroundFrame
-                }
+                bottomItemEdge = self.visibleSize.height
+            }
+            let backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: bottomItemEdge), size: self.visibleSize)
+            if !backgroundFrame.equalTo(bottomItemOverscrollBackground.frame) {
+                bottomItemOverscrollBackground.frame = backgroundFrame
             }
         } else if let bottomItemOverscrollBackground = self.bottomItemOverscrollBackground {
             self.bottomItemOverscrollBackground = nil

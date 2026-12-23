@@ -197,4 +197,36 @@ final class MultipartUploadTests: XCTestCase {
         XCTAssertNil((result.with { $0 } ?? nil)?.bigTotalParts)
         XCTAssertEqual((result.with { $0 } ?? nil)?.partCount, Int32(totalParts))
     }
+
+    /// GHOST: a finished photo or voice message goes in a few larger parts, eight at a time.
+    func testAFinishedSmallFileGoesInLargerPartsSeveralAtOnce() {
+        for (size, partSize) in [(40 * 1024, 32 * 1024), (900 * 1024, 64 * 1024), (3 * 1024 * 1024 + 7, 128 * 1024)] {
+            let uploadedParts = Atomic<[(index: Int, size: Int, bigPart: Bool)]>(value: [])
+            let inFlight = Atomic<(current: Int, most: Int)>(value: (0, 0))
+            let finished = expectation(description: "the upload finished")
+            let result = Atomic<MultipartIntermediateResult??>(value: nil)
+            let manager = MultipartUploadManager(headerSize: { 0 }, data: .single(.data(Data(count: size))), encryptionKey: nil, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false, useLargerParts: false, increaseParallelParts: false, uploadPart: { part in
+                let _ = uploadedParts.modify { $0 + [(part.index, part.data.count, part.bigPart)] }
+                let _ = inFlight.modify { ($0.current + 1, max($0.most, $0.current + 1)) }
+                return (.complete() |> delay(0.01, queue: Queue.concurrentDefaultQueue()))
+                |> afterCompleted {
+                    let _ = inFlight.modify { ($0.current - 1, $0.most) }
+                }
+            }, progress: { _ in
+            }, completed: { value in
+                let _ = result.swap(.some(value))
+                finished.fulfill()
+            })
+            manager.start()
+            wait(for: [finished], timeout: 5.0)
+
+            let totalParts = (size + partSize - 1) / partSize
+            let all = uploadedParts.with { $0 }
+            XCTAssertEqual(all.map(\.index).sorted(), Array(0 ..< totalParts))
+            XCTAssertEqual(all.reduce(0, { $0 + $1.size }), size)
+            XCTAssertTrue(all.allSatisfy { !$0.bigPart && ($0.size == partSize || $0.index == totalParts - 1) })
+            XCTAssertEqual((result.with { $0 } ?? nil)?.partCount, Int32(totalParts))
+            XCTAssertLessThanOrEqual(inFlight.with { $0.most }, 8)
+        }
+    }
 }

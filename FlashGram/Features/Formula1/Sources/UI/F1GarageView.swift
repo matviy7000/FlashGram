@@ -6,7 +6,7 @@ import GGFormula1Core
 /// The season's cars side by side; a tap opens one in 3D.
 struct F1GarageStrip: View {
     let colors: F1Colors
-    @State private var opened: F1CarLibrary.Car?
+    @Environment(\.f1FullScreen) private var fullScreen
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -14,7 +14,7 @@ struct F1GarageStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(F1CarLibrary.cars) { car in
-                        Button { self.opened = car } label: { F1GarageCard(car: car, tint: self.colors.team(car.id)) }
+                        Button { self.fullScreen?(F1CarViewer(car: car, colors: self.colors)) } label: { F1GarageCard(car: car, tint: self.colors.team(car.id)) }
                             .buttonStyle(F1PressStyle())
                             .accessibilityLabel(Text(car.team + ", " + car.chassis + ", " + GGStrings.Formula1.carModel))
                     }
@@ -22,7 +22,6 @@ struct F1GarageStrip: View {
             }.f1Snapping().frame(height: 196).padding(.horizontal, -16)
         }
         .f1Reveal()
-        .fullScreenCover(item: self.$opened) { F1CarViewer(car: $0, colors: self.colors) }
     }
 }
 

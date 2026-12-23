@@ -6414,11 +6414,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.analysis")
         }
 
-        /// Approximate positions
-        public static var approximate: Swift.String {
-            return GGLocalization.shared.string("formula1.approximate")
-        }
-
         /// Archive
         public static var archive: Swift.String {
             return GGLocalization.shared.string("formula1.archive")
@@ -6549,6 +6544,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.days")
         }
 
+        /// {count} days
+        public static func daysCount(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.plural("formula1.daysCount", count: count, [])
+        }
+
+        /// {count} days to go
+        public static func daysToGo(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.plural("formula1.daysToGo", count: count, [])
+        }
+
         /// Debrief
         public static var debrief: Swift.String {
             return GGLocalization.shared.string("formula1.debrief")
@@ -6634,6 +6639,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.forecastSource")
         }
 
+        /// Full screen
+        public static var fullScreen: Swift.String {
+            return GGLocalization.shared.string("formula1.fullScreen")
+        }
+
         /// Quiz & games
         public static var games: Swift.String {
             return GGLocalization.shared.string("formula1.games")
@@ -6652,6 +6662,11 @@ public enum GGStrings {
         /// Every team’s car in 3D
         public static var garageInfo: Swift.String {
             return GGLocalization.shared.string("formula1.garageInfo")
+        }
+
+        /// Your favorite team’s car turning in 3D
+        public static var garageWidget: Swift.String {
+            return GGLocalization.shared.string("formula1.garageWidget")
         }
 
         /// Live gateway (HTTPS)
@@ -6759,6 +6774,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.map")
         }
 
+        /// Tap a car to follow it. Pinch to come closer, turn and tilt with two fingers.
+        public static var mapHint: Swift.String {
+            return GGLocalization.shared.string("formula1.mapHint")
+        }
+
         /// For me
         public static var me: Swift.String {
             return GGLocalization.shared.string("formula1.me")
@@ -6829,6 +6849,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.offseason")
         }
 
+        /// Open FlashGram
+        public static var openApp: Swift.String {
+            return GGLocalization.shared.string("formula1.openApp")
+        }
+
         /// Open source
         public static var openSource: Swift.String {
             return GGLocalization.shared.string("formula1.openSource")
@@ -6882,6 +6907,11 @@ public enum GGStrings {
         /// Points
         public static var points: Swift.String {
             return GGLocalization.shared.string("formula1.points")
+        }
+
+        /// pts
+        public static var pointsShort: Swift.String {
+            return GGLocalization.shared.string("formula1.pointsShort")
         }
 
         /// Position
@@ -7027,6 +7057,11 @@ public enum GGStrings {
         /// Race
         public static var race: Swift.String {
             return GGLocalization.shared.string("formula1.race")
+        }
+
+        /// Race today
+        public static var raceToday: Swift.String {
+            return GGLocalization.shared.string("formula1.raceToday")
         }
 
         /// Team radio
@@ -7354,6 +7389,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.trace")
         }
 
+        /// Circuit in 3D
+        public static var trackModel: Swift.String {
+            return GGLocalization.shared.string("formula1.trackModel")
+        }
+
         /// Track
         public static var trackTemp: Swift.String {
             return GGLocalization.shared.string("formula1.trackTemp")
@@ -7417,6 +7457,11 @@ public enum GGStrings {
         /// Race weekend
         public static var weekend: Swift.String {
             return GGLocalization.shared.string("formula1.weekend")
+        }
+
+        /// Show the whole circuit
+        public static var wholeTrack: Swift.String {
+            return GGLocalization.shared.string("formula1.wholeTrack")
         }
 
         /// Widgets & Live Activities

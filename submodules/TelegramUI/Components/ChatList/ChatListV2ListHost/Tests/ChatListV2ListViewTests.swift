@@ -325,6 +325,18 @@ final class ChatListV2ListViewTests: XCTestCase {
         XCTAssertFalse(list.topFillView.isHidden)
     }
 
+    func test_bottomFill_startsUnderTheLastRow() {
+        let list = self.makeList(rowCount: 3)
+        XCTAssertTrue(list.bottomFillView.isHidden)
+        list.bottomFillColor = .red
+        XCTAssertFalse(list.bottomFillView.isHidden)
+        let fill = list.convert(list.bottomFillView.bounds, from: list.bottomFillView)
+        XCTAssertEqual(fill.minY, self.frame(list, "r2")?.maxY ?? -1.0, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(fill.maxY, self.size.height)
+        list.bottomFillColor = nil
+        XCTAssertTrue(list.bottomFillView.isHidden)
+    }
+
     func test_topFill_hiddenWithoutAColor() {
         let list = self.makeList()
         XCTAssertTrue(list.topFillView.isHidden)

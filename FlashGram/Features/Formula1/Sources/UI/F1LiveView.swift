@@ -133,7 +133,9 @@ private actor F1PlaybackEngine {
 final class F1LiveModel: ObservableObject {
     let session: F1Session
     let repository: F1Repository
+    let tracker: F1Tracker
     private let engine = F1PlaybackEngine()
+    private var loop: Task<Void, Never>?
     @Published var snapshot: F1TimingSnapshot?
     @Published var drivers: [F1LiveDriver] = []
     @Published var mode: F1FeedMode?
@@ -142,7 +144,7 @@ final class F1LiveModel: ObservableObject {
     @Published var stale = false
     @Published var missing: [String] = []
     @Published var playing = true
-    @Published var rate = 1.0
+    @Published private(set) var rate = 1.0
     @Published var position = 0.0
     @Published var duration = 0.0
     @Published var delay: Int
@@ -150,7 +152,6 @@ final class F1LiveModel: ObservableObject {
     @Published var selectedA: Int?
     @Published var selectedB: Int?
     @Published var graphValues: [Int: [F1GraphPoint]] = [:]
-    @Published var locationSamples: [F1JSON] = []
     @Published var audioError = false
     @Published var radioPlaying: String?
     private var audio: AVAudioPlayer?
@@ -163,10 +164,13 @@ final class F1LiveModel: ObservableObject {
     private var attempt = 0
     private var lastGraphUpdate = Date.distantPast
 
-    init(session: F1Session, repository: F1Repository, delay: Int) {
+    init(session: F1Session, circuit: F1Circuit, repository: F1Repository, delay: Int) {
         self.session = session; self.repository = repository; self.delay = delay
+        self.tracker = F1Tracker(session: session, repository: repository, circuit: circuit)
         startDate = session.start; latestDate = session.start
     }
+
+    deinit { loop?.cancel() }
 
     var displayDate: Date { startDate.addingTimeInterval(position) }
     var sortedDrivers: [F1LiveDriver] {
@@ -197,67 +201,119 @@ final class F1LiveModel: ObservableObject {
             if feed.mode == .live { position = max(0, F1Timeline.displayTime(now: Date(), delay: delay, latest: latestDate).timeIntervalSince(startDate)) }
             else { position = max(0, feed.earliest.timeIntervalSince(startDate)); followLive = false }
             snapshot = await engine.snapshot(displayDate)
+            tracker.reset(lap: Self.cleanLap(feed.events))
+            tracker.add(feed.events)
             loading = false; lastTick = ProcessInfo.processInfo.systemUptime; lastPoll = Date()
+            syncTracker()
         } catch {
             if !Task.isCancelled { loading = false; failed = true }
         }
     }
 
-    func loop(gateway: String, active: @escaping @MainActor () -> Bool) async {
-        while !Task.isCancelled {
-            if active(), mode != nil {
-                let now = Date()
-                if mode == .live || mode == .replay {
-                    let interval = min(30.0, 3 * pow(2, Double(attempt)))
-                    if now.timeIntervalSince(lastPoll) >= interval, !gateway.isEmpty {
-                        lastPoll = now
-                        do {
-                            let next = try await repository.gatewayFeed(gateway: gateway, session: session, after: liveCursor)
-                            guard !Task.isCancelled else { return }
-                            // A missing sequence means the server's retained log was replaced.
-                            let first = next.events.compactMap(\.sequence).min()
-                            if let first, first > liveCursor + 1, liveCursor != 0 {
-                                await load(gateway: gateway, forceGateway: true)
-                            } else {
-                                await engine.merge(next.events)
-                                liveCursor = max(liveCursor, next.events.compactMap(\.sequence).max() ?? 0)
-                                if !next.drivers.isEmpty { drivers = next.drivers }
-                                latestDate = max(latestDate, next.events.map(\.time).max() ?? latestDate)
-                                duration = max(0, latestDate.timeIntervalSince(startDate))
-                                updated = next.fetchedAt; missing = next.missing
-                                stale = now.timeIntervalSince(next.fetchedAt) > 30 || (mode == .live && now.timeIntervalSince(latestDate) > 90)
-                                attempt = 0
-                            }
-                        } catch {
-                            stale = true; attempt = min(4, attempt+1)
+    /// The quickest lap without a stop: a whole one, driven on the racing line.
+    private static func cleanLap(_ events: [F1FeedEvent]) -> F1Tracker.Lap? {
+        let laps = events.compactMap { event -> F1Tracker.Lap? in
+            let p = event.payload
+            guard event.type == "laps", p["is_pit_out_lap"].bool != true, (p["lap_number"].int ?? 0) > 1, let number = p["driver_number"].int,
+                  let duration = p["lap_duration"].double, duration > 40, let start = F1Date.parse(p["date_start"].text) else { return nil }
+            return F1Tracker.Lap(number: number, start: start, duration: duration)
+        }
+        return laps.min { $0.duration < $1.duration }
+    }
+
+    /// Gives the map the moment on screen. Between two calls the map's own clock goes on.
+    private func syncTracker() {
+        guard mode != nil else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if mode == .live && followLive {
+            tracker.followLive(until: displayDate, uptime: uptime)
+        } else {
+            tracker.follow(displayDate, uptime: uptime, rate: playing && position < duration ? rate : 0)
+        }
+    }
+
+    /// Brings the playback up to this moment.
+    private func advance() {
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if followLive && mode == .live {
+            position = max(0, F1Timeline.displayTime(now: Date(), delay: delay, latest: latestDate).timeIntervalSince(startDate))
+        } else if playing {
+            position = min(duration, position + min(2, uptime - lastTick) * rate)
+        }
+        lastTick = uptime
+    }
+
+    /// Plays on for as long as the session is open, also while a page covers it.
+    func start(gateway: String) {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.tick(gateway: gateway)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+    }
+
+    private func tick(gateway: String) async {
+        if UIApplication.shared.applicationState == .active, mode != nil {
+            let now = Date()
+            if mode == .live || mode == .replay {
+                let interval = min(30.0, 3 * pow(2, Double(attempt)))
+                if now.timeIntervalSince(lastPoll) >= interval, !gateway.isEmpty {
+                    lastPoll = now
+                    do {
+                        let next = try await repository.gatewayFeed(gateway: gateway, session: session, after: liveCursor)
+                        guard !Task.isCancelled else { return }
+                        tracker.add(next.events)
+                        // A missing sequence means the server's retained log was replaced.
+                        let first = next.events.compactMap(\.sequence).min()
+                        if let first, first > liveCursor + 1, liveCursor != 0 {
+                            await load(gateway: gateway, forceGateway: true)
+                        } else {
+                            await engine.merge(next.events)
+                            liveCursor = max(liveCursor, next.events.compactMap(\.sequence).max() ?? 0)
+                            if !next.drivers.isEmpty { drivers = next.drivers }
+                            latestDate = max(latestDate, next.events.map(\.time).max() ?? latestDate)
+                            duration = max(0, latestDate.timeIntervalSince(startDate))
+                            updated = next.fetchedAt; missing = next.missing
+                            stale = now.timeIntervalSince(next.fetchedAt) > 30 || (mode == .live && now.timeIntervalSince(latestDate) > 90)
+                            attempt = 0
                         }
+                    } catch {
+                        stale = true; attempt = min(4, attempt+1)
                     }
                 }
-                if radioPlaying != nil && audio?.isPlaying != true { stopAudio() }
-                let elapsed = min(2, ProcessInfo.processInfo.systemUptime - lastTick)
-                if followLive && mode == .live {
-                    position = max(0, F1Timeline.displayTime(now: now, delay: delay, latest: latestDate).timeIntervalSince(startDate))
-                } else if playing {
-                    position = min(duration, position + elapsed * rate)
-                }
-                snapshot = await engine.snapshot(displayDate)
             }
+            if radioPlaying != nil && audio?.isPlaying != true { stopAudio() }
+            advance()
+            syncTracker()
+            snapshot = await engine.snapshot(displayDate)
+        } else {
             lastTick = ProcessInfo.processInfo.systemUptime
-            try? await Task.sleep(nanoseconds: 500_000_000)
         }
     }
 
     func seek(_ value: Double) async {
         followLive = false
         position = min(duration, max(0,value))
+        lastTick = ProcessInfo.processInfo.systemUptime
+        syncTracker()
         snapshot = await engine.snapshot(displayDate)
     }
 
     func goLive() { followLive = mode == .live; playing = true }
 
     func togglePlaying() {
+        advance()
         if playing { followLive = false }
         playing.toggle()
+        syncTracker()
+    }
+
+    func setRate(_ value: Double) {
+        advance()
+        rate = value
+        syncTracker()
     }
 
     func graph(_ type: String, force: Bool = false) async {
@@ -269,15 +325,11 @@ final class F1LiveModel: ObservableObject {
     func sample() async {
         guard mode == .archive else { return }
         let now = displayDate
-        let raw = try? await repository.samples(session, endpoint: "location", driver: nil, time: now)
-        locationSamples = raw ?? []
         let telemetry = try? await repository.samples(session, endpoint: "car_data", driver: selectedA, time: now)
         var events: [F1FeedEvent] = []
-        for (type, records) in [("location", raw ?? []), ("car_data", telemetry ?? [])] {
-            for (index, record) in records.enumerated() {
-                if let time = F1Date.parse(record["date"].text) {
-                    events.append(F1FeedEvent(id: "sample:\(type):\(record["driver_number"].text ?? "0"):\(F1Date.encode(time)):\(index)", time: time, type: type, payload: record))
-                }
+        for (index, record) in (telemetry ?? []).enumerated() {
+            if let time = F1Date.parse(record["date"].text) {
+                events.append(F1FeedEvent(id: "sample:car_data:\(record["driver_number"].text ?? "0"):\(F1Date.encode(time)):\(index)", time: time, type: "car_data", payload: record))
             }
         }
         await engine.merge(events)
@@ -324,6 +376,8 @@ struct F1LiveScreen: View {
     @State private var share: F1ShareImage?
     @State private var forceGateway = false
     @State private var reload = 0
+    @State private var loaded: Int?
+    @Environment(\.f1FullScreen) private var fullScreen
     @State private var lastSystemUpdate = Date.distantPast
     @State private var lastAlertID: String?
     @State private var alertText: String?
@@ -331,7 +385,7 @@ struct F1LiveScreen: View {
     init(model: F1CenterModel, event: F1Event, session: F1Session, initialSection: Int = 0) {
         self.model = model; self.event = event; self.session = session
         self._section = State(initialValue: initialSection)
-        self._live = StateObject(wrappedValue: F1LiveModel(session: session, repository: model.repository, delay: model.preferences.tvDelay))
+        self._live = StateObject(wrappedValue: F1LiveModel(session: session, circuit: event.circuit, repository: model.repository, delay: model.preferences.tvDelay))
     }
 
     private var colors: F1Colors { model.colors }
@@ -444,10 +498,13 @@ struct F1LiveScreen: View {
             }
         }
         .task(id: reload) {
-            guard allowed else { return }
+            // The page comes back from under a full-screen map: the session is where it was.
+            guard allowed, loaded != reload else { return }
             await live.load(gateway: model.preferences.gateway, forceGateway: forceGateway)
+            guard !Task.isCancelled else { return }
+            loaded = reload
             if live.mode == .archive { model.edit({ $0.replayCount += 1 }, publish: false) }
-            await live.loop(gateway: model.preferences.gateway, active: { scenePhase == .active })
+            live.start(gateway: model.preferences.gateway)
         }
         .onChange(of: allowed) { permitted in if permitted { reload += 1 } else { live.stopAudio(); live.playing = false } }
         .onChange(of: live.snapshot?.time) { _ in
@@ -506,7 +563,7 @@ struct F1LiveScreen: View {
                 HStack {
                     F1Action(title: live.playing ? GGStrings.Formula1.pause : GGStrings.Formula1.play, symbol: live.playing ? "pause.fill" : "play.fill", colors: colors) { live.togglePlaying() }
                     Menu {
-                        ForEach([0.5,1,2,4], id: \.self) { value in Button(String(format: "%.1f×", value)) { live.rate = value } }
+                        ForEach([0.5,1,2,4], id: \.self) { value in Button(String(format: "%.1f×", value)) { live.setRate(value) } }
                     } label: {
                         Text(String(format: "%.1f×", live.rate)).font(.headline).padding(12).background(RoundedRectangle(cornerRadius: 12).fill(colors.subtle))
                     }
@@ -628,15 +685,10 @@ struct F1LiveScreen: View {
     }
 
     private var track: some View {
-        F1Card(colors: colors) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(GGStrings.Formula1.approximate).font(.headline)
-                if let snapshot = live.snapshot {
-                    F1TrackGraph(points: snapshot.drivers, samples: live.locationSamples.filter { (F1Date.parse($0["date"].text) ?? .distantFuture) <= live.displayDate }, colors: colors)
-                }
-                F1Action(title: GGStrings.Formula1.sample, symbol: "location", colors: colors) { Task { await live.sample() } }
-                F1Action(title: GGStrings.Formula1.map, symbol: "map", colors: colors) { model.push(.circuit(event.circuit.id)) }
-            }
+        F1TrackCard(live: live, tracker: live.tracker, event: event, colors: colors) {
+            fullScreen?(F1TrackerPage(live: live, tracker: live.tracker, model: model, event: event, session: session))
+        } openCircuit: {
+            model.push(.circuit(event.circuit.id))
         }
     }
 
@@ -723,44 +775,5 @@ struct F1LiveScreen: View {
                 }
             }
         }
-    }
-}
-
-struct F1TrackGraph: View {
-    let points: [Int: F1DriverTiming]
-    let samples: [F1JSON]
-    let colors: F1Colors
-
-    var body: some View {
-        let coords = points.values.compactMap { value -> (Int, Double, Double)? in
-            guard let x = value.x, let y = value.y else { return nil }
-            return (value.id, x, y)
-        }
-        let traces = samples.compactMap { record -> (Double, Double)? in
-            guard let x = record["x"].double, let y = record["y"].double else { return nil }
-            return (x,y)
-        }
-        let xs = coords.map(\.1) + traces.map(\.0)
-        let ys = coords.map(\.2) + traces.map(\.1)
-        if let minX = xs.min(), let minY = ys.min(), !coords.isEmpty {
-            let rangeX = max(1,(xs.max() ?? minX)-minX)
-            let rangeY = max(1,(ys.max() ?? minY)-minY)
-            Canvas { context, size in
-                let scale = min((size.width-40)/rangeX, (size.height-40)/rangeY)
-                let origin = CGPoint(x: (size.width-rangeX*scale)/2,y: (size.height-rangeY*scale)/2)
-                func project(_ x: Double, _ y: Double) -> CGPoint {
-                    CGPoint(x: origin.x+(x-minX)*scale,y: size.height-origin.y-(y-minY)*scale)
-                }
-                for point in traces {
-                    let p = project(point.0,point.1)
-                    context.fill(Path(ellipseIn: CGRect(x:p.x-1,y:p.y-1,width:2,height:2)), with:.color(colors.secondary.opacity(0.2)))
-                }
-                for (number,x,y) in coords {
-                    let p = project(x,y)
-                    context.fill(Path(ellipseIn: CGRect(x:p.x-7,y:p.y-7,width:14,height:14)), with:.color(colors.accent))
-                    context.draw(Text(String(number)).font(.caption2.bold()).foregroundColor(colors.dark ? .black : .white), at:p)
-                }
-            }.frame(height: 260).accessibilityLabel(Text(GGStrings.Formula1.approximate))
-        } else { F1Empty(text: GGStrings.Formula1.unavailable, colors: colors) }
     }
 }

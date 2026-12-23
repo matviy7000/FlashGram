@@ -296,6 +296,7 @@ final class ChatListV2PageView: UIView {
         self.data.updateSideInsets(left: insets.left, right: insets.right)
         // The first layout can come after the first update (whose `apply` had no layout): it takes that update's colour.
         self.listView.topFillColor = self.data.current?.topFillColor
+        self.listView.bottomFillColor = self.data.current?.bottomFillColor
         let listInsets = UIEdgeInsets(top: insets.top, left: 0.0, bottom: insets.bottom, right: 0.0)
         if let listedPass = self.listedPass, listedPass.size == size, listedPass.insets == listInsets, listedPass.revision == self.updateRevision {
             // Nothing the list has not laid out already; what follows its reports still takes this layout's transition.
@@ -332,6 +333,7 @@ final class ChatListV2PageView: UIView {
         #endif
         // Before the pass, which lays the fill out against the first row.
         self.listView.topFillColor = update.topFillColor
+        self.listView.bottomFillColor = update.bottomFillColor
         if let pendingTopScroll = self.pendingTopScroll, !update.hasLater {
             self.pendingTopScroll = nil
             self.listView.update(size: layout.size, insets: listInsets, items: update.items, transition: pendingTopScroll.transition, scrollToOffset: pendingTopScroll.offset, direction: .backward)

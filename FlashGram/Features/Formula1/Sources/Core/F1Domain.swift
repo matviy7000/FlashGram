@@ -187,6 +187,14 @@ public struct F1Driver: Codable, Identifiable, Equatable, Sendable {
         nationality = json["nationality"].text; birth = json["dateOfBirth"].text; infoURL = json["url"].text
     }
 
+    /// "Antonelli", "de Vries".
+    public var familyName: String {
+        let words = name.split(separator: " ").map(String.init)
+        guard let last = words.last else { return name }
+        let particles: Set<String> = ["de", "di", "da", "van", "von", "del"]
+        return words.count > 2 && particles.contains(words[words.count - 2].lowercased()) ? words[words.count - 2] + " " + last : last
+    }
+
     public var initials: String {
         code ?? name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
     }

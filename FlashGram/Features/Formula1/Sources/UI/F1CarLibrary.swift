@@ -1,38 +1,16 @@
 import Foundation
+import GGFormula1Core
 import ImageIO
 import SwiftUI
 import UIKit
 
 /// The 3D cars and their rendered pictures in the app bundle, prepared by Tools/CarPacker.
 enum F1CarLibrary {
-    struct Car: Identifiable, Hashable {
-        let id: String
-        let team: String
-        let chassis: String
-    }
+    typealias Car = F1TeamCar
 
-    /// A fixed order, so that the garage gives no hint of the standings.
-    static let cars = [
-        Car(id: "mclaren", team: "McLaren", chassis: "MCL40"), Car(id: "ferrari", team: "Ferrari", chassis: "SF-26"),
-        Car(id: "red_bull", team: "Red Bull Racing", chassis: "RB22"), Car(id: "mercedes", team: "Mercedes", chassis: "W17"),
-        Car(id: "aston_martin", team: "Aston Martin", chassis: "AMR26"), Car(id: "williams", team: "Williams", chassis: "FW48"),
-        Car(id: "alpine", team: "Alpine", chassis: "A526"), Car(id: "haas", team: "Haas", chassis: "VF-26"),
-        Car(id: "rb", team: "Racing Bulls", chassis: "VCARB 03"), Car(id: "audi", team: "Audi", chassis: "R26"),
-        Car(id: "cadillac", team: "Cadillac", chassis: "MAC-26")
-    ]
+    static let cars = F1TeamCar.all
 
-    static func car(_ teamID: String?) -> Car? {
-        let id: String
-        switch teamID?.lowercased() {
-        case "haas_f1": id = "haas"
-        case "racing_bulls", "alphatauri": id = "rb"
-        case "sauber", "kick_sauber": id = "audi"
-        case "aston_martin_f1_team": id = "aston_martin"
-        case let other?: id = other
-        case nil: return nil
-        }
-        return self.cars.first { $0.id == id }
-    }
+    static func car(_ teamID: String?) -> Car? { return F1TeamCar.car(teamID) }
 
     /// The car of a season, or nil when the model shows another year's.
     static func car(_ teamID: String?, year: Int) -> Car? {

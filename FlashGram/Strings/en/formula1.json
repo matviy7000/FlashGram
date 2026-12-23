@@ -143,7 +143,6 @@
   "formula1.compare": "Compare",
   "formula1.trace": "Race trace",
   "formula1.lapTimes": "Lap times",
-  "formula1.approximate": "Approximate positions",
   "formula1.satellite": "Satellite map",
   "formula1.route": "Open in Maps",
   "formula1.skip": "Skip",
@@ -214,5 +213,17 @@
   "formula1.viewRear": "Rear",
   "formula1.viewTop": "Top",
   "formula1.modelCredit": "3D model",
-  "formula1.modelAdapted": "adapted for the app"
+  "formula1.modelAdapted": "adapted for the app",
+  "formula1.fullScreen": "Full screen",
+  "formula1.wholeTrack": "Show the whole circuit",
+  "formula1.mapHint": "Tap a car to follow it. Pinch to come closer, turn and tilt with two fingers.",
+  "formula1.trackModel": "Circuit in 3D",
+  "formula1.daysToGo#one": "{count} day to go",
+  "formula1.daysToGo#other": "{count} days to go",
+  "formula1.raceToday": "Race today",
+  "formula1.openApp": "Open FlashGram",
+  "formula1.garageWidget": "Your favorite team’s car turning in 3D",
+  "formula1.pointsShort": "pts",
+  "formula1.daysCount#one": "{count} day",
+  "formula1.daysCount#other": "{count} days"
 }

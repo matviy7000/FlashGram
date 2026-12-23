@@ -1531,9 +1531,24 @@ plist_fragment(
     <array>
         <string>arm64</string>
     </array>
+    <key>UIAppFonts</key>
+    <array>
+{formula1_fonts}
+    </array>
     """.format(
         telegram_bundle_id = telegram_bundle_id,
+        formula1_fonts = "\n".join(["        <string>{}</string>".format(font.split("/")[-1]) for font in glob(["WidgetKitWidget/F1Spin/*.ttf"])]),
     )
+)
+
+# The turning cars of the Formula 1 widget: films packed into fonts, see FlashGram/Features/Formula1/Tools/CarSpinner.
+filegroup(
+    name = "Formula1WidgetCars",
+    srcs = glob([
+        "WidgetKitWidget/F1Spin/*.ttf",
+        "WidgetKitWidget/F1Spin/*.jpg",
+        "WidgetKitWidget/F1Spin/*.heic",
+    ]),
 )
 
 filegroup(
@@ -1557,6 +1572,7 @@ swift_library(
     deps = [
         "//FlashGram/Features/Formula1:GGFormula1Core",
         "//FlashGram/Features/Formula1:GGFormula1Artwork",
+        "//FlashGram/GGCore:GGCore",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/WidgetItems:WidgetItems_iOS14",
         "//submodules/WidgetItemsUtils:WidgetItemsUtils",
@@ -1649,6 +1665,7 @@ ios_extension(
     # (error 90208). Same reason the other extensions' patches are commented out.
     #ipa_post_processor = ":SetMinOsVersionWidgetExtension",
     #provides_main = True,
+    resources = [":Formula1WidgetCars"],
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
         "//conditions:default": "@build_configuration//provisioning:Widget.mobileprovision",

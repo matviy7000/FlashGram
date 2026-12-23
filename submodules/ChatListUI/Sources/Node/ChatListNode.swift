@@ -1710,6 +1710,7 @@ public final class ChatListNode: ListViewImpl {
         }
         
         self.verticalScrollIndicatorColor = theme.list.scrollIndicatorColor
+        self.ggUpdateStormWash(theme: theme)
         self.verticalScrollIndicatorFollowsOverscroll = true
         self.verticalScrollIndicatorRespectsSideInsets = true
         
@@ -3675,6 +3676,7 @@ public final class ChatListNode: ListViewImpl {
                 self.keepTopItemOverscrollBackground = ListViewKeepTopItemOverscrollBackground(color:  theme.chatList.pinnedItemBackgroundColor, direction: true)
             }
             self.verticalScrollIndicatorColor = theme.list.scrollIndicatorColor
+            self.ggUpdateStormWash(theme: theme)
             
             self.updateState { state in
                 var state = state
@@ -3684,6 +3686,16 @@ public final class ChatListNode: ListViewImpl {
         }
     }
     
+    // GHOST: over the storm every row darkens its own part of it (ggChatListStormWashColor); the same wash goes on from the
+    // last row to the end of the screen, or a hard edge shows under it.
+    private func ggUpdateStormWash(theme: PresentationTheme) {
+        guard case .chatList = self.location, case .chatList = self.mode, theme.overallDarkAppearance, GGFlashStormView.isDesignEnabled else {
+            self.keepBottomItemOverscrollBackground = nil
+            return
+        }
+        self.keepBottomItemOverscrollBackground = ggChatListStormWashColor(theme: theme)
+    }
+
     public func updateState(_ f: (ChatListNodeState) -> ChatListNodeState) {
         let state = f(self.currentState)
         if state != self.currentState {

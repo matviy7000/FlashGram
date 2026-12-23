@@ -52,8 +52,17 @@ public final class ChatListV2ListView: UIView {
             }
         }
     }
+    /// GHOST: the colour under the last row, one list height down; under the top inset while the list has no rows. nil: none.
+    public var bottomFillColor: UIColor? {
+        didSet {
+            if self.bottomFillColor != oldValue {
+                self.updateBottomFill(copiesSlide: false)
+            }
+        }
+    }
     /// The fill, in the content's coordinates: from one list height above the first row down to its top.
     public let topFillView = UIView()
+    public let bottomFillView = UIView()
     /// Behind the list, it repeats the content's motion (`addContentMotionMirror`): drags, flights on the render server,
     /// bounces and passes' viewport tracks, so the fill never trails the first row.
     private let topFillMirror = UIView()
@@ -74,6 +83,8 @@ public final class ChatListV2ListView: UIView {
         self.topFillMirror.accessibilityElementsHidden = true
         self.topFillView.isHidden = true
         self.topFillMirror.addSubview(self.topFillView)
+        self.bottomFillView.isHidden = true
+        self.topFillMirror.addSubview(self.bottomFillView)
         self.addSubview(self.topFillMirror)
         self.addSubview(self.coreList)
         self.coreList.addContentMotionMirror(self.topFillMirror)
@@ -95,6 +106,7 @@ public final class ChatListV2ListView: UIView {
             #endif
             // The first row loaded or unloaded by a scroll.
             self.updateTopFill(copiesSlide: false)
+            self.updateBottomFill(copiesSlide: false)
             self.scheduleLoadedRangeReport()
         }
         self.coreList.willBeginDragging = { [weak self] in
@@ -245,6 +257,7 @@ public final class ChatListV2ListView: UIView {
         // the loaded-top pin would otherwise carry the first row to the new edge.
         self.coreList.applyChanges(newInsets: self.coreListInsets, compensatesInsetChange: false, absorbsEdgeChangeIntoOverscroll: true, transition: .immediate)
         self.updateTopFill(copiesSlide: false)
+        self.updateBottomFill(copiesSlide: false)
     }
 
     /// Scrolls so that the reference offset is `offset` (the first row at `-offset` from the resting top inset).
@@ -375,6 +388,7 @@ public final class ChatListV2ListView: UIView {
 
     private func reportPass(transition: CoreListTransition) {
         self.updateTopFill(copiesSlide: true)
+        self.updateBottomFill(copiesSlide: true)
         self.onOffsetChanged?(self.settledOffset, transition)
         self.reportOnceSettled(after: transition)
         self.scheduleLoadedRangeReport()
@@ -409,30 +423,46 @@ public final class ChatListV2ListView: UIView {
     /// additive `position.y` tracks a pass gives a row that stays loaded while its resting place changes at once
     /// (`NewsFeedListView.updateFreshGlows`); the mirror carries everything else.
     private func updateTopFill(copiesSlide: Bool) {
-        guard let color = self.topFillColor, let row = self.coreList.loadedItemView(at: 0) else {
-            if !self.topFillView.isHidden {
-                self.topFillView.isHidden = true
+        let height = self.coreList.bounds.height
+        let row = self.coreList.loadedItemView(at: 0)
+        let edge = row.map { self.coreList.contentFrame(of: $0).minY - height }
+        self.updateFill(self.topFillView, color: self.topFillColor, top: edge, row: row, copiesSlide: copiesSlide)
+    }
+
+    private func updateBottomFill(copiesSlide: Bool) {
+        let row = self.items.isEmpty ? nil : self.coreList.loadedItemView(at: self.items.count - 1)
+        var edge = row.map { self.coreList.contentFrame(of: $0).maxY }
+        if self.items.isEmpty {
+            edge = self.topFillMirror.convert(CGPoint(x: 0.0, y: self.insets.top), from: self).y
+        }
+        self.updateFill(self.bottomFillView, color: self.bottomFillColor, top: edge, row: row, copiesSlide: copiesSlide)
+    }
+
+    private func updateFill(_ view: UIView, color: UIColor?, top: CGFloat?, row: UIView?, copiesSlide: Bool) {
+        guard let color, let top else {
+            if !view.isHidden {
+                view.isHidden = true
             }
             return
         }
-        let rowTop = self.coreList.contentFrame(of: row).minY
-        let height = self.coreList.bounds.height
-        let frame = CGRect(x: 0.0, y: rowTop - height, width: self.coreList.bounds.width, height: height)
-        if self.topFillView.frame != frame {
-            self.topFillView.frame = frame
+        let frame = CGRect(origin: CGPoint(x: 0.0, y: top), size: self.coreList.bounds.size)
+        if view.frame != frame {
+            view.frame = frame
         }
-        if self.topFillView.backgroundColor != color {
-            self.topFillView.backgroundColor = color
+        if view.backgroundColor != color {
+            view.backgroundColor = color
         }
-        if self.topFillView.isHidden {
-            self.topFillView.isHidden = false
+        if view.isHidden {
+            view.isHidden = false
         }
         if copiesSlide {
-            let fillLayer = self.topFillView.layer
+            let fillLayer = view.layer
             for key in fillLayer.animationKeys() ?? [] where key.hasPrefix(ChatListV2ListView.topFillSlideKeyPrefix) {
                 fillLayer.removeAnimation(forKey: key)
             }
-            let rowLayer = row.layer
+            guard let rowLayer = row?.layer else {
+                return
+            }
             for key in rowLayer.animationKeys() ?? [] {
                 guard let animation = rowLayer.animation(forKey: key) as? CAPropertyAnimation, animation.keyPath == "position.y", animation.isAdditive, let copy = animation.copy() as? CAPropertyAnimation else {
                     continue

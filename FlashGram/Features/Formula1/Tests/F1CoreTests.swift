@@ -219,4 +219,82 @@ final class F1CoreTests: XCTestCase {
         ("testWidgetArtworkKeepsLegacySnapshotsAndRealCircuitGeometry",testWidgetArtworkKeepsLegacySnapshotsAndRealCircuitGeometry),
         ("testDailyQuizAndReactionIdempotency",testDailyQuizAndReactionIdempotency)
     ]
+
+    func testCarPositionsAreSmoothAndFollowTheClock() throws {
+        let positions = F1CarPositions()
+        // 60 m/s to the east, with the uneven steps of the real records.
+        var samples: [F1CarPositions.Sample] = [], time = 1000.0, step = 0
+        while time < 1020 {
+            samples.append(F1CarPositions.Sample(time: time, x: (time - 1000) * 60, y: 5, z: 2))
+            time += [0.22, 0.31, 0.24, 0.35][step % 4]; step += 1
+        }
+        positions.add([44: samples])
+        for moment in stride(from: 1003.0, to: 1017, by: 0.37) {
+            let place = try XCTUnwrap(positions.place(of: 44, at: moment))
+            XCTAssertEqual(place.x, (moment - 1000) * 60, accuracy: 0.05)
+            XCTAssertEqual(place.y, 5, accuracy: 0.01)
+            XCTAssertEqual(place.speed, 60, accuracy: 0.1)
+        }
+        XCTAssertNil(positions.place(of: 1, at: 1005))
+        positions.setClock(time: 1005, uptime: 10, rate: 2)
+        XCTAssertEqual(positions.time(at: 11.5), 1008, accuracy: 1e-9)
+        positions.setClock(time: 1006, uptime: 20, rate: 0)
+        XCTAssertEqual(positions.time(at: 25), 1006, accuracy: 1e-9)
+        positions.removeAll()
+        XCTAssertNil(positions.place(of: 44, at: 1005))
+    }
+
+    func testPositionsAreReadWithTheirTimes() throws {
+        let data = Data("""
+        [{"date":"2026-12-06T13:03:01.250000+00:00","session_key":1,"driver_number":4,"meeting_key":1,"x":120,"y":-340,"z":56},
+         {"date":"2026-12-06T13:03:02+00:00","session_key":1,"driver_number":4,"meeting_key":1,"x":0,"y":0,"z":0},
+         {"date":"2026-12-06T13:03:02.5+00:00","session_key":1,"driver_number":81,"meeting_key":1,"x":-10,"y":20,"z":3}]
+        """.utf8)
+        let samples = try F1CarPositions.read(data)
+        let first = try XCTUnwrap(samples[4]?.first)
+        XCTAssertEqual(first.time, try XCTUnwrap(F1Date.parse("2026-12-06T13:03:01Z")).timeIntervalSince1970 + 0.25, accuracy: 0.001)
+        XCTAssertEqual(first.x, 12, accuracy: 1e-9)
+        XCTAssertEqual(first.y, -34, accuracy: 1e-9)
+        // A car that is not on the circuit has no place.
+        XCTAssertEqual(samples[4]?.count, 1)
+        XCTAssertEqual(samples[81]?.count, 1)
+    }
+
+    func testTrackLinesAreClosedAndMeasured() throws {
+        let side = (0 ..< 40).map { index -> [Int] in
+            let k = index % 10 * 1000
+            return [[k, 0, 0], [10000, k, 10], [10000 - k, 10000, 20], [0, 10000 - k, 10]][index / 10]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["tracks": [["id": "test", "key": 1, "line": side.flatMap { $0 }, "pit": [0, 0, 0, 100, 0, 0]]]])
+        let line = try XCTUnwrap(F1TrackLine.read(data)["test"])
+        XCTAssertEqual(line.length, 4000, accuracy: 2)
+        XCTAssertEqual(line.path(step: 50).count, 80, accuracy: 1)
+        XCTAssertTrue(F1TrackLine.read(Data("{}".utf8)).isEmpty)
+    }
+
+    func testGarageKnowsEveryTeam() {
+        XCTAssertEqual(F1TeamCar.all.count, 11)
+        XCTAssertEqual(F1TeamCar.car("racing_bulls")?.id, "rb")
+        XCTAssertEqual(F1TeamCar.car("sauber")?.id, "audi")
+        XCTAssertNil(F1TeamCar.car(nil))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(Set((0 ..< 11).map { F1TeamCar.ofTheDay(start.addingTimeInterval(Double($0) * 86_400)).id }).count, 11)
+    }
+
+    func testWidgetKnowsTheRaceAndTheTeams() throws {
+        let event = try XCTUnwrap(F1Event(json("""
+        {"season":"2027","round":"1","raceName":"Bahrain Grand Prix","date":"2027-03-14","time":"15:00:00Z","Circuit":{"circuitId":"bahrain","circuitName":"Bahrain International Circuit","Location":{"country":"Bahrain","locality":"Sakhir","lat":"26.0325","long":"50.5106"}},"FirstPractice":{"date":"2027-03-12","time":"11:30:00Z"}}
+        """)))
+        let standing = try XCTUnwrap(F1Standing(json("""
+        {"position":"1","points":"442","wins":"10","Driver":{"driverId":"antonelli","givenName":"Andrea Kimi","familyName":"Antonelli","code":"ANT"},"Constructors":[{"constructorId":"mercedes","name":"Mercedes"}]}
+        """)))
+        let now = try XCTUnwrap(F1Date.parse("2026-12-23T00:00:00Z"))
+        let state = try XCTUnwrap(F1WidgetPublicData.snapshot(events: [event], drivers: [standing], teams: [], now: now)).with(favoriteTeamID: "ferrari")
+        let decoded = try JSONDecoder().decode(F1WidgetState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(decoded.raceDate, event.race?.start)
+        XCTAssertNotEqual(decoded.raceDate, decoded.date)
+        XCTAssertEqual(decoded.favoriteTeamID, "ferrari")
+        XCTAssertEqual(decoded.standings.first?.teamID, "mercedes")
+        XCTAssertEqual(decoded.standings.first?.familyName, "Antonelli")
+    }
 }

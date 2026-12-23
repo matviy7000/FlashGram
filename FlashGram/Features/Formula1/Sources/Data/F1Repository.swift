@@ -205,6 +205,19 @@ actor F1Repository {
         return try await openF1(endpoint, query: query, ttl: 86_400)
     }
 
+    /// Every car's position between two moments, in seconds since 1970. A minute is about 700 KB, 60 KB on the wire.
+    func locations(_ session: F1Session, from: Double, to: Double, driver: Int?) async throws -> [Int: [F1CarPositions.Sample]] {
+        guard let key = session.openF1Key, let end = session.end, end <= Date() else { throw F1ProviderError.unavailable }
+        var query = ["session_key": String(key), "date>": F1Date.encode(Date(timeIntervalSince1970: from)), "date<": F1Date.encode(Date(timeIntervalSince1970: to))]
+        if let driver { query["driver_number"] = String(driver) }
+        do {
+            return try F1CarPositions.read(await http.get(openF1URL("location", query: query), ttl: 30 * 86_400).data)
+        } catch F1ProviderError.missing {
+            // The service answers "not found" for a time without cars.
+            return [:]
+        }
+    }
+
     func forecast(_ circuit: F1Circuit, at date: Date) async throws -> F1JSON {
         guard let latitude = circuit.latitude, let longitude = circuit.longitude,
               date >= Date().addingTimeInterval(-3600), date <= Date().addingTimeInterval(15 * 86_400) else { throw F1ProviderError.unavailable }

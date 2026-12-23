@@ -32,6 +32,8 @@ struct ChatListV2PageUpdate {
     let isAnimated: Bool
     /// The colour above the first row (`chatListV2ShowsPinnedTopFill`); nil: none.
     let topFillColor: UIColor?
+    /// GHOST: the storm wash of the rows (`ggChatListStormWashColor`), continued under the last one; nil: none.
+    let bottomFillColor: UIColor?
 }
 
 /// The top rows as the pinned colour above the first row reads them (CLN:3620-3650).
@@ -430,7 +432,13 @@ final class ChatListV2PageData {
                 topFillColor = state.presentationData.theme.chatList.pinnedItemBackgroundColor
             }
 
-            return (ChatListV2PageUpdate(items: items, entries: displayEntries, preloadItems: preloadItems, chatIndices: chatIndices, hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, isAnimated: isAnimated, topFillColor: topFillColor), request)
+            // GHOST: every row darkens its own part of the storm; without this a hard edge shows under the last one.
+            var bottomFillColor: UIColor?
+            if case .chatList = mode, case .chatList = location, state.presentationData.theme.overallDarkAppearance, GGFlashStormView.isDesignEnabled {
+                bottomFillColor = ggChatListStormWashColor(theme: state.presentationData.theme)
+            }
+
+            return (ChatListV2PageUpdate(items: items, entries: displayEntries, preloadItems: preloadItems, chatIndices: chatIndices, hasLater: update.list.hasLater, hasEarlier: update.list.hasEarlier, emptyState: emptyState, isAnimated: isAnimated, topFillColor: topFillColor, bottomFillColor: bottomFillColor), request)
         }
         |> deliverOnMainQueue).startStrict(next: { [weak self] updateAndRequest in
             guard let self, let (update, request) = updateAndRequest else {

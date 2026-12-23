@@ -91,6 +91,7 @@ struct F1RootView: View {
     @ObservedObject var model: F1CenterModel
     let motion: F1PageMotion
     let returnToFlashGram: () -> Void
+    var fullScreen: F1FullScreen?
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentSearch = ""
     @State private var visitedTabs: Set<F1Tab> = [.home]
@@ -126,6 +127,7 @@ struct F1RootView: View {
         .tint(colors.accent)
         .background(colors.background.ignoresSafeArea())
         .environment(\.colorScheme, colors.dark ? .dark : .light)
+        .environment(\.f1FullScreen, fullScreen)
         .environment(\.locale, Locale(identifier: GGLocalization.shared.languageCode))
         .environment(\.layoutDirection, GGLocalization.shared.languageCode == "ar" ? .rightToLeft : .leftToRight)
         .task(id: model.year) { await model.load() }

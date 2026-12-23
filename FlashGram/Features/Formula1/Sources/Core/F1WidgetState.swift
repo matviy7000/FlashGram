@@ -6,8 +6,20 @@ public struct F1WidgetRow: Codable, Identifiable, Sendable {
     public let detail: String
     public let accentRGB: UInt32?
     public let shortTitle: String?
-    public init(title: String, detail: String, accentRGB: UInt32? = nil, shortTitle: String? = nil) {
+    /// The constructor, also of a driver.
+    public let teamID: String?
+    /// The family name of a driver, for narrow places.
+    public let familyName: String?
+    public let date: Date?
+    public init(title: String, detail: String, accentRGB: UInt32? = nil, shortTitle: String? = nil, teamID: String? = nil, familyName: String? = nil, date: Date? = nil) {
         self.title = title; self.detail = detail; self.accentRGB = accentRGB; self.shortTitle = shortTitle
+        self.teamID = teamID; self.familyName = familyName; self.date = date
+    }
+
+    public init(_ standing: F1Standing) {
+        let team = standing.team?.id ?? standing.teams.last?.id
+        self.init(title: standing.name, detail: standing.points.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "—",
+                  accentRGB: F1RacingPalette.teamRGB(team), shortTitle: standing.driver?.initials, teamID: team, familyName: standing.driver?.familyName)
     }
 }
 
@@ -40,8 +52,14 @@ public struct F1WidgetState: Codable, Sendable {
     public let timingTitle: String?
     public let resultSessionID: String?
     public let resultTitle: String?
+    /// The race of the event, not its next session.
+    public let raceDate: Date?
+    public let raceHasTime: Bool?
+    public let favoriteTeamID: String?
+    /// The language of the app, for the words that the widget adds.
+    public let language: String?
 
-    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil, circuitTintRGB: UInt32? = nil, daysLabel: String? = nil, driversLabel: String? = nil, teamsLabel: String? = nil, timingSessionID: String? = nil, timingTitle: String? = nil, resultSessionID: String? = nil, resultTitle: String? = nil) {
+    public init(writtenAt: Date = Date(), title: String, subtitle: String, date: Date?, sessionID: String?, schedule: [F1WidgetRow] = [], standings: [F1WidgetRow] = [], teams: [F1WidgetRow] = [], favorites: [F1WidgetRow] = [], timing: [F1WidgetRow] = [], result: [F1WidgetRow] = [], news: [F1WidgetRow] = [], quiz: [F1WidgetRow] = [], staleLabel: String, hiddenLabel: String, hidden: Bool, circuitGeometryID: String? = nil, circuitTintRGB: UInt32? = nil, daysLabel: String? = nil, driversLabel: String? = nil, teamsLabel: String? = nil, timingSessionID: String? = nil, timingTitle: String? = nil, resultSessionID: String? = nil, resultTitle: String? = nil, raceDate: Date? = nil, raceHasTime: Bool? = nil, favoriteTeamID: String? = nil, language: String? = nil) {
         self.writtenAt = writtenAt; self.title = title; self.subtitle = subtitle; self.date = date; self.sessionID = sessionID
         self.schedule = schedule; self.standings = hidden ? [] : standings; self.teams = hidden ? [] : teams
         self.favorites = hidden ? [] : favorites; self.timing = hidden ? [] : timing; self.result = hidden ? [] : result
@@ -50,6 +68,7 @@ public struct F1WidgetState: Codable, Sendable {
         self.driversLabel = driversLabel; self.teamsLabel = teamsLabel
         self.timingSessionID = hidden ? nil : timingSessionID; self.timingTitle = hidden ? nil : timingTitle
         self.resultSessionID = hidden ? nil : resultSessionID; self.resultTitle = hidden ? nil : resultTitle
+        self.raceDate = raceDate; self.raceHasTime = raceHasTime; self.favoriteTeamID = favoriteTeamID; self.language = language
     }
 
     #if os(iOS)
@@ -87,43 +106,55 @@ public struct F1WidgetState: Codable, Sendable {
         return state
     }
 
+    /// Public data with the favourite team that only the app knows.
+    public func with(favoriteTeamID id: String?) -> F1WidgetState {
+        return F1WidgetState(writtenAt: writtenAt, title: title, subtitle: subtitle, date: date, sessionID: sessionID, schedule: schedule, standings: standings, teams: teams, favorites: favorites,
+                             timing: timing, result: result, news: news, quiz: quiz, staleLabel: staleLabel, hiddenLabel: hiddenLabel, hidden: hidden, circuitGeometryID: circuitGeometryID,
+                             circuitTintRGB: circuitTintRGB, daysLabel: daysLabel, driversLabel: driversLabel, teamsLabel: teamsLabel, timingSessionID: timingSessionID, timingTitle: timingTitle,
+                             resultSessionID: resultSessionID, resultTitle: resultTitle, raceDate: raceDate, raceHasTime: raceHasTime, favoriteTeamID: id, language: language)
+    }
+
     public func isStale(now: Date) -> Bool { now.timeIntervalSince(writtenAt) > 900 }
+}
+
+/// The texts that a snapshot made outside of the app needs.
+public struct F1WidgetWords: Sendable {
+    public var days = "Days", drivers = "Drivers", teams = "Teams", stale = "Last updated", hidden = "Open FlashGram"
+    public var seasonBreak = "Season break", pending = "Calendar pending"
+    public var session: @Sendable (F1SessionKind) -> String = { kind in
+        switch kind {
+        case .practice1: return "Practice 1"
+        case .practice2: return "Practice 2"
+        case .practice3: return "Practice 3"
+        case .sprintShootout, .sprintQualifying: return "Sprint qualifying"
+        case .sprint: return "Sprint"
+        case .qualifying: return "Qualifying"
+        case .race: return "Race"
+        case .other: return "Session"
+        }
+    }
+    public init() {}
 }
 
 /// Public schedule and standings are also usable by an installed widget when a
 /// sideloaded build has no shared App Group entitlement.
 public enum F1WidgetPublicData {
-    public static func snapshot(events: [F1Event], drivers: [F1Standing], teams: [F1Standing], now: Date = Date()) -> F1WidgetState? {
+    public static func snapshot(events: [F1Event], drivers: [F1Standing], teams: [F1Standing], now: Date = Date(), words: F1WidgetWords = F1WidgetWords(), locale: Locale = .current) -> F1WidgetState? {
         let future = events.flatMap { event in event.sessions.map { (event, $0) } }
             .filter { !$0.1.cancelled && $0.1.start > now }
             .min { $0.1.start < $1.1.start }
         guard future != nil || !drivers.isEmpty || !teams.isEmpty else { return nil }
-        func title(_ session: F1Session) -> String {
-            if let name = session.name { return name }
-            switch session.kind {
-            case .practice1: return "Practice 1"
-            case .practice2: return "Practice 2"
-            case .practice3: return "Practice 3"
-            case .sprintShootout, .sprintQualifying: return "Sprint qualifying"
-            case .sprint: return "Sprint"
-            case .qualifying: return "Qualifying"
-            case .race: return "Race"
-            case .other: return "Session"
-            }
-        }
-        func row(_ standing: F1Standing) -> F1WidgetRow {
-            F1WidgetRow(title: standing.name, detail: standing.points.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "—",
-                        accentRGB: F1RacingPalette.teamRGB(standing.team?.id ?? standing.teams.last?.id), shortTitle: standing.driver?.initials)
-        }
-        return F1WidgetState(writtenAt: now, title: future?.0.name ?? "Season break", subtitle: future.map { title($0.1) } ?? "Calendar pending",
+        func title(_ session: F1Session) -> String { return session.name ?? words.session(session.kind) }
+        return F1WidgetState(writtenAt: now, title: future?.0.name ?? words.seasonBreak, subtitle: future.map { title($0.1) } ?? words.pending,
             date: future?.1.hasTime == true ? future?.1.start : nil, sessionID: future?.1.id,
             schedule: future?.0.sessions.filter { !$0.cancelled && $0.start >= now }.map {
-                F1WidgetRow(title: title($0), detail: $0.hasTime ? $0.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()) : $0.start.formatted(.dateTime.month(.abbreviated).day()))
-            } ?? [], standings: Array(drivers.prefix(5).map(row)), teams: Array(teams.prefix(5).map(row)),
-            staleLabel: "Last updated", hiddenLabel: "Open FlashGram", hidden: false,
+                F1WidgetRow(title: title($0), detail: $0.hasTime ? $0.start.formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated).hour().minute()) : $0.start.formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day()), date: $0.start)
+            } ?? [], standings: drivers.map(F1WidgetRow.init), teams: teams.map(F1WidgetRow.init),
+            staleLabel: words.stale, hiddenLabel: words.hidden, hidden: false,
             circuitGeometryID: future.flatMap { F1CircuitGeometry.match($0.0.circuit)?.id },
             circuitTintRGB: future.map { F1RacingPalette.circuitRGB($0.0.circuit.id) },
-            daysLabel: "Days", driversLabel: "Drivers", teamsLabel: "Teams")
+            daysLabel: words.days, driversLabel: words.drivers, teamsLabel: words.teams,
+            raceDate: future?.0.race?.start, raceHasTime: future?.0.race?.hasTime)
     }
 }
 

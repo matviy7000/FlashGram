@@ -133,7 +133,8 @@ struct F1CarViewer: View {
     @State private var isReady = false
     @State private var failed = false
     @State private var credit: F1CarFile.Credit?
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.f1Close) private var close
+    @Environment(\.f1ScreenInsets) private var insets
 
     init(car: F1CarLibrary.Car, colors: F1Colors) {
         self.colors = colors
@@ -143,7 +144,7 @@ struct F1CarViewer: View {
     var body: some View {
         let tint = self.colors.team(self.car.id)
         ZStack {
-            F1Studio(tint: tint).ignoresSafeArea()
+            F1Studio(tint: tint)
             Text(self.car.chassis).font(.system(size: 150, weight: .black)).italic().lineLimit(1).minimumScaleFactor(0.3)
                 .foregroundColor(tint.opacity(0.13)).padding(.horizontal, 12).offset(y: -150).accessibilityHidden(true)
             ZStack {
@@ -153,7 +154,7 @@ struct F1CarViewer: View {
                     withAnimation(.easeInOut(duration: 0.35)) { self.isReady = credit != nil; self.failed = credit == nil }
                     self.credit = credit
                 }.opacity(self.isReady ? 1 : 0)
-            }.ignoresSafeArea()
+            }
             VStack(spacing: 14) {
                 self.header(tint)
                 Spacer()
@@ -168,9 +169,9 @@ struct F1CarViewer: View {
                 self.angles(tint)
                 self.garage
                 self.credits
-            }.padding(.vertical, 12)
+            }.padding(.vertical, 12).padding(self.insets)
         }
-        .foregroundColor(.white).preferredColorScheme(.dark)
+        .ignoresSafeArea().foregroundColor(.white)
     }
 
     private func header(_ tint: Color) -> some View {
@@ -180,7 +181,7 @@ struct F1CarViewer: View {
                 Text(self.car.chassis).font(.system(size: 16, weight: .heavy, design: .monospaced)).foregroundColor(tint)
             }.accessibilityElement(children: .combine)
             Spacer()
-            Button { self.dismiss() } label: {
+            Button { self.close() } label: {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44).f1Glass(interactive: true)
             }.buttonStyle(.plain).accessibilityLabel(Text(GGStrings.Formula1.done))
         }.padding(.horizontal, 20)

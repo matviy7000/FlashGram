@@ -116,7 +116,15 @@ enum HeaderPartState {
 }
 
 final class MultipartUploadManager {
-    let parallelParts: Int
+    private let increaseParallelParts: Bool
+    /// GHOST: how many parts are on the way at once. Upstream sends three of any size; small ones leave the connection
+    /// idle for most of each round trip. 1 MB in flight for small files, 2 MB for big ones.
+    var parallelParts: Int {
+        if self.increaseParallelParts {
+            return 30
+        }
+        return self.bigParts ? 4 : 8
+    }
     var defaultPartSize: Int64
     var bigTotalParts: Int?
     var bigParts: Bool
@@ -153,12 +161,7 @@ final class MultipartUploadManager {
         arc4random_buf(&fileId, 8)
         self.fileId = fileId
         
-        if increaseParallelParts {
-            self.parallelParts = 30
-        } else {
-            self.parallelParts = 3
-        }
-        
+        self.increaseParallelParts = increaseParallelParts
         self.forceNoBigParts = forceNoBigParts
         self.useLargerParts = useLargerParts
         
@@ -195,6 +198,19 @@ final class MultipartUploadManager {
         }
     }
     
+    /// GHOST: upstream cuts every finished file under 10 MB (a photo, a voice message, a round video) into 16 KB parts, so
+    /// a 1 MB photo took over twenty round trips. Here a small one leaves in a single round trip, a larger one in a few.
+    /// The server takes any part that divides 512 KB.
+    static func partSize(forCompleteFileOfSize size: Int64) -> Int64 {
+        if size <= 256 * 1024 {
+            return 32 * 1024
+        } else if size <= 1024 * 1024 {
+            return 64 * 1024
+        } else {
+            return 128 * 1024
+        }
+    }
+
     deinit {
         let uploadingParts = self.uploadingParts
         let dataDisposable = self.dataDisposable
@@ -245,7 +261,7 @@ final class MultipartUploadManager {
                     if self.useLargerParts {
                         self.defaultPartSize = 256 * 1024
                     } else {
-                        self.defaultPartSize = 16 * 1024
+                        self.defaultPartSize = MultipartUploadManager.partSize(forCompleteFileOfSize: resourceData.size)
                     }
                     self.bigTotalParts = nil
                 }

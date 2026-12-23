@@ -88,12 +88,24 @@ public final class GGFlashStormView: UIView {
     }
 
     private let style: GGFlashStormStyle
+    /// The storm as pictures (`GGFlashStormArt`): the sky and the skyline are two images and a strike is one, where the
+    /// layers below them are eleven, with strokes and shadows the render server drew again for every strike, under
+    /// the glass of the bars and through every animation of the screen above. The layers stand in until the pictures of
+    /// this size are ready.
+    private let sky = CALayer()
+    private let skyline = CALayer()
+    private let strikeImage = CALayer()
+    private let companionImage = CALayer()
+    private let cloudArcImage = CALayer()
+    private var art: GGFlashStormArt?
+    private var artKey: GGFlashStormArt.Key?
     private let backdrop = CAGradientLayer()
     private let cloudTexture = CALayer()
     private let clouds = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
     private let cloudGlow = CAGradientLayer()
     private let cloudArcLayer = CALayer()
     private let headerShade = CAGradientLayer()
+    private let footerShade = CAGradientLayer()
     private let strikeGlow = CAGradientLayer()
     private let farBuildings = CAShapeLayer()
     private let farWindows = CAShapeLayer()
@@ -125,6 +137,9 @@ public final class GGFlashStormView: UIView {
         self.backdrop.locations = [0, 0.62, 1]
         self.cloudTexture.contentsGravity = .resizeAspectFill
         self.layer.addSublayer(self.cloudTexture)
+        self.sky.isHidden = true
+        self.sky.isOpaque = true
+        self.layer.addSublayer(self.sky)
         self.cloudGlow.type = .radial
         self.cloudGlow.startPoint = CGPoint(x: 0.5, y: 0.5)
         self.cloudGlow.endPoint = CGPoint(x: 1.0, y: 1.0)
@@ -159,6 +174,11 @@ public final class GGFlashStormView: UIView {
         self.companionBolt.install(in: self.companionLayer, widths: [8.6, 3.3, 1.35])
         self.cloudArc.install(in: self.cloudArcLayer, widths: [7.0, 2.3, 0.72])
         self.flash.install(in: self.strikeLayer, widths: [12.0, 4.1, 1.85])
+        self.strikeLayer.addSublayer(self.strikeImage)
+        self.companionLayer.addSublayer(self.companionImage)
+        self.cloudArcLayer.addSublayer(self.cloudArcImage)
+        self.skyline.isHidden = true
+        self.layer.addSublayer(self.skyline)
         for layer in [self.strikeLayer, self.companionLayer, self.strikeGlow, self.cloudGlow, self.cloudArcLayer] {
             layer.opacity = 0
         }
@@ -170,6 +190,13 @@ public final class GGFlashStormView: UIView {
             self.headerShade.startPoint = CGPoint(x: 0.5, y: 0.0)
             self.headerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
             self.layer.addSublayer(self.headerShade)
+            // The same shade under the tab bar: the skyline sinks into the dark instead of glowing below the last chat.
+            self.footerShade.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.16).cgColor,
+                                       UIColor.black.withAlphaComponent(0.40).cgColor]
+            self.footerShade.locations = [0.48, 0.74, 1]
+            self.footerShade.startPoint = CGPoint(x: 0.5, y: 0.0)
+            self.footerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
+            self.layer.addSublayer(self.footerShade)
         }
         self.isHidden = true
 
@@ -196,6 +223,7 @@ public final class GGFlashStormView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.headerShade.opacity = value
+        self.footerShade.opacity = value
         CATransaction.commit()
     }
 
@@ -225,9 +253,7 @@ public final class GGFlashStormView: UIView {
             self.applyColors(for: variant)
         }
         if cityChanged || variantChanged {
-            for layer in [self.farBuildings, self.farWindows, self.nearBuildings] + self.windows {
-                layer.isHidden = !cityVisible
-            }
+            self.updateArt()
         }
         if self.timer == nil {
             self.stillLayer.opacity = Float(0.26 * intensity)
@@ -243,11 +269,7 @@ public final class GGFlashStormView: UIView {
         case .flash: self.cloudTexture.contents = Self.flashClouds?.cgImage
         case .reverseFlash: self.cloudTexture.contents = Self.reverseFlashClouds?.cgImage
         }
-        switch self.style {
-        case .chatList, .call: self.cloudTexture.opacity = 0.96
-        case .chat: self.cloudTexture.opacity = 0.90
-        case .profile, .settings: self.cloudTexture.opacity = 0.84
-        }
+        self.cloudTexture.opacity = Float(GGFlashStormArt.cloudOpacity)
         let backdrop: [UInt32] = reverse ? [0x251800, 0x261304, 0x0d0703] : [0x250705, 0x4d0b06, 0x110403]
         self.backdrop.colors = backdrop.map { UIColor(rgb: $0).cgColor }
         let glow = UIColor(rgb: reverse ? 0xc58608 : 0xb01d0a)
@@ -283,16 +305,92 @@ public final class GGFlashStormView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let surface = [self.backdrop, self.stillLayer, self.companionLayer, self.strikeLayer, self.cloudArcLayer,
-                       self.headerShade, self.embers, self.farBuildings, self.farWindows, self.nearBuildings]
+                       self.headerShade, self.footerShade, self.embers, self.farBuildings, self.farWindows, self.nearBuildings]
         for layer in surface + self.windows { layer.frame = self.bounds }
         // The cloud drift must keep the gradient covering the viewport on both sides.
         let cloudFrame = self.bounds.insetBy(dx: -self.bounds.width * 0.08, dy: 0)
         self.cloudTexture.frame = cloudFrame
         for cloud in self.clouds { cloud.frame = cloudFrame }
+        self.sky.frame = cloudFrame
         self.rebuildStillLightning()
-        self.rebuildCityAndEmbers()
+        self.updateArt()
         CATransaction.commit()
         self.updateAnimation()
+    }
+
+    /// The pictures for the current size and theme: at once when they are there, otherwise the layers until they are.
+    private func updateArt() {
+        guard let variant = self.variant, variant != .off, self.bounds.width > 1, self.bounds.height > 1 else {
+            return
+        }
+        let key = GGFlashStormArt.Key(variant: variant, size: self.bounds.size, isCall: self.style == .call)
+        self.artKey = key
+        if let art = GGFlashStormArt.cached(key) {
+            self.show(art)
+            return
+        }
+        self.show(nil)
+        self.rebuildCityAndEmbers()
+        guard let geometry = Self.cityGeometryCache.object(forKey: self.cityKey), let clouds = self.cloudTexture.contents else {
+            return
+        }
+        GGFlashStormArt.make(key, clouds: clouds as! CGImage, city: geometry.paths, colors: self.artColors, bolt: { size, seed in
+            var random = SceneRandom(seed: seed)
+            return Self.strikePath(in: size, random: &random)
+        }, arc: { size, seed in
+            var random = SceneRandom(seed: seed)
+            return Self.arcPath(reach: size.width, random: &random)
+        }, completion: { [weak self] art in
+            guard let self, self.artKey == key else {
+                return
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.show(art)
+            CATransaction.commit()
+        })
+    }
+
+    private func show(_ art: GGFlashStormArt?) {
+        self.art = art
+        let hasArt = art != nil
+        self.sky.contents = art?.sky
+        self.skyline.contents = art?.skyline.image
+        if let art {
+            self.skyline.frame = art.skyline.frame
+        }
+        self.sky.isHidden = !hasArt
+        self.skyline.isHidden = !hasArt || !self.cityVisible
+        for layer in [self.backdrop, self.cloudTexture, self.embers] + self.clouds {
+            layer.isHidden = hasArt
+        }
+        for layer in [self.farBuildings, self.farWindows, self.nearBuildings] + self.windows {
+            layer.isHidden = hasArt || !self.cityVisible
+        }
+        for layer in self.flash.layers + self.companionBolt.layers + self.cloudArc.layers {
+            layer.isHidden = hasArt
+        }
+        for layer in [self.strikeImage, self.companionImage, self.cloudArcImage] {
+            layer.isHidden = !hasArt
+        }
+        if hasArt {
+            // Nothing behind them is drawn any more: the shapes' own pictures are let go.
+            for layer in [self.embers, self.farBuildings, self.farWindows, self.nearBuildings] + self.windows {
+                layer.path = nil
+            }
+        }
+    }
+
+    private var artColors: GGFlashStormArt.Colors {
+        func color(_ value: CGColor?) -> CGColor { value ?? UIColor.clear.cgColor }
+        return GGFlashStormArt.Colors(
+            backdrop: self.backdrop.colors as? [CGColor] ?? [],
+            clouds: self.clouds.map { ($0.colors as? [CGColor] ?? [], $0.startPoint, $0.endPoint) },
+            city: [self.farBuildings, self.farWindows, self.nearBuildings].map { color($0.fillColor) } + self.windows.map { color($0.fillColor) },
+            embers: color(self.embers.fillColor),
+            bolt: self.flash.layers.map { (color($0.strokeColor), $0.lineWidth) },
+            arc: self.cloudArc.layers.map { (color($0.strokeColor), $0.lineWidth) }
+        )
     }
 
     private func rebuildStillLightning() {
@@ -301,10 +399,14 @@ public final class GGFlashStormView: UIView {
         let path = CGMutablePath()
         var random = SceneRandom(seed: 531)
         for (start, end, reach) in [(0.03, 0.45, 0.82), (0.94, 0.55, 0.99)] as [(CGFloat, CGFloat, CGFloat)] {
-            self.drawBolt(into: path, from: CGPoint(x: width * start, y: 0),
+            Self.drawBolt(into: path, from: CGPoint(x: width * start, y: 0),
                           to: CGPoint(x: width * end, y: height * reach), width: width, random: &random)
         }
         self.stillBolt.setPath(path, in: self.bounds)
+    }
+
+    private var cityKey: NSString {
+        return "\(self.bounds.width)x\(self.bounds.height):\(self.style == .call)" as NSString
     }
 
     private func rebuildCityAndEmbers() {
@@ -313,7 +415,7 @@ public final class GGFlashStormView: UIView {
         guard width > 1, height > 1 else { return }
         // The skyline is deterministic for a size and the call/non-call geometry.
         // Reuse immutable paths across tabs and profile/settings screens.
-        let key = "\(width)x\(height):\(self.style == .call)" as NSString
+        let key = self.cityKey
         if let cached = Self.cityGeometryCache.object(forKey: key) {
             self.applyCityGeometry(cached)
             return
@@ -371,7 +473,7 @@ public final class GGFlashStormView: UIView {
         for (layer, path) in zip(layers, geometry.paths) { layer.path = path }
     }
 
-    private func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, width: CGFloat,
+    private static func drawBolt(into path: CGMutablePath, from start: CGPoint, to end: CGPoint, width: CGFloat,
                           random: inout SceneRandom) {
         let dx = end.x - start.x
         let dy = end.y - start.y
@@ -386,14 +488,14 @@ public final class GGFlashStormView: UIView {
             path.addLine(to: position)
             if [6, 13, 18, 23].contains(index) {
                 let direction: CGFloat = random.next() < 0.5 ? -1 : 1
-                self.drawFork(into: path, from: position, dx: direction * width * (0.08 + 0.17 * random.next()),
+                Self.drawFork(into: path, from: position, dx: direction * width * (0.08 + 0.17 * random.next()),
                               dy: dy * (0.09 + 0.16 * random.next()), random: &random)
                 path.move(to: position)
             }
         }
     }
 
-    private func drawFork(into path: CGMutablePath, from start: CGPoint, dx: CGFloat, dy: CGFloat,
+    private static func drawFork(into path: CGMutablePath, from start: CGPoint, dx: CGFloat, dy: CGFloat,
                           random: inout SceneRandom) {
         for segment in 1 ... 6 {
             let fraction = CGFloat(segment) / 6
@@ -426,6 +528,7 @@ public final class GGFlashStormView: UIView {
         for layer in [self.strikeLayer, self.companionLayer, self.strikeGlow, self.cloudGlow, self.cloudArcLayer] {
             layer.removeAnimation(forKey: "lightning")
         }
+        self.sky.removeAnimation(forKey: "stormDrift")
         self.cloudTexture.removeAnimation(forKey: "stormDrift")
         for cloud in self.clouds { cloud.removeAnimation(forKey: "stormDrift") }
         self.setStillLightning(visible: true)
@@ -448,12 +551,14 @@ public final class GGFlashStormView: UIView {
               window.windowScene.map({ $0.activationState == .foregroundActive }) ?? (UIApplication.shared.applicationState == .active),
               !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        let driftingCloudLayers: [CALayer] = [self.cloudTexture] + self.clouds
+        let driftingCloudLayers: [CALayer] = [self.sky, self.cloudTexture] + self.clouds
         for (index, cloud) in driftingCloudLayers.enumerated() {
             let drift = CABasicAnimation(keyPath: "transform.translation.x")
             drift.fromValue = 0
-            drift.toValue = self.bounds.width * (index.isMultiple(of: 2) ? 0.052 : -0.045)
-            drift.duration = index == 0 ? 21 : 8 + Double(index) * 2
+            drift.toValue = self.bounds.width * (index < 2 || !index.isMultiple(of: 2) ? 0.052 : -0.045)
+            drift.duration = index < 2 ? 21 : 6 + Double(index) * 2
+            // One point a second. At the display's own rate every frame of it had the bars' glass blur the storm anew.
+            drift.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
             drift.autoreverses = true
             drift.repeatCount = .infinity
             drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -491,12 +596,12 @@ public final class GGFlashStormView: UIView {
         let height = self.bounds.height
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let (start, end) = self.positionStrike(self.flash, onLeft: startsOnLeft, random: &random)
+        let (start, end) = self.positionStrike(self.flash, image: self.strikeImage, onLeft: startsOnLeft, random: &random)
         self.strikeGlow.frame = CGRect(x: (start.x + end.x) * 0.5 - width * 0.42,
                                        y: start.y + (end.y - start.y) * 0.34 - height * 0.21,
                                        width: width * 0.84, height: height * 0.42)
         if showsCompanion {
-            _ = self.positionStrike(self.companionBolt, onLeft: !startsOnLeft, random: &random)
+            _ = self.positionStrike(self.companionBolt, image: self.companionImage, onLeft: !startsOnLeft, random: &random)
         }
         self.positionCloudArc(onLeft: !startsOnLeft, random: &random)
         CATransaction.commit()
@@ -519,17 +624,47 @@ public final class GGFlashStormView: UIView {
         return (interval, 0.72 + variation * 0.23, 0.12, 1.08 + variation * 0.28, 0.27 + variation * 0.14, 0.94 + variation * 0.22)
     }
 
-    private func positionStrike(_ bolt: Bolt, onLeft: Bool, random: inout SceneRandom) -> (CGPoint, CGPoint) {
-        let width = self.bounds.width
-        let height = self.bounds.height
+    /// A strike from the upper left, in a surface of this size.
+    private static func strikePath(in size: CGSize, random: inout SceneRandom) -> (path: CGPath, start: CGPoint, end: CGPoint) {
         let startX = 0.04 + random.next() * 0.31
         let endX = startX + 0.10 + random.next() * 0.24
-        let start = CGPoint(x: width * (onLeft ? startX : 1 - startX), y: height * (-0.04 + 0.23 * random.next()))
-        let end = CGPoint(x: width * (onLeft ? endX : 1 - endX), y: height * (0.66 + 0.33 * random.next()))
+        let start = CGPoint(x: size.width * startX, y: size.height * (-0.04 + 0.23 * random.next()))
+        let end = CGPoint(x: size.width * endX, y: size.height * (0.66 + 0.33 * random.next()))
         let path = CGMutablePath()
-        self.drawBolt(into: path, from: start, to: end, width: width, random: &random)
+        self.drawBolt(into: path, from: start, to: end, width: size.width, random: &random)
+        return (path, start, end)
+    }
+
+    /// An arc between clouds around the origin.
+    private static func arcPath(reach: CGFloat, random: inout SceneRandom) -> CGPath {
+        let path = CGMutablePath()
+        self.drawBolt(into: path, from: CGPoint(x: -reach * 0.55, y: -reach * 0.20), to: CGPoint(x: reach * 0.52, y: reach * 0.33),
+                      width: reach * 1.65, random: &random)
+        return path
+    }
+
+    private func positionStrike(_ bolt: Bolt, image: CALayer, onLeft: Bool, random: inout SceneRandom) -> (CGPoint, CGPoint) {
+        let width = self.bounds.width
+        func side(_ point: CGPoint) -> CGPoint { onLeft ? point : CGPoint(x: width - point.x, y: point.y) }
+        if let art = self.art {
+            var picture = art.strikes[Int(random.next() * 0.999 * CGFloat(art.strikes.count))]
+            if image === self.companionImage, let main = self.strikeImage.contents, (main as! CGImage) === picture.image {
+                picture = art.strikes.first(where: { $0.image !== picture.image }) ?? picture
+            }
+            image.transform = CATransform3DIdentity
+            image.contents = picture.image
+            image.frame = onLeft ? picture.frame : CGRect(origin: CGPoint(x: width - picture.frame.maxX, y: picture.frame.minY), size: picture.frame.size)
+            image.transform = onLeft ? CATransform3DIdentity : CATransform3DMakeScale(-1.0, 1.0, 1.0)
+            return (side(picture.start), side(picture.end))
+        }
+        let strike = Self.strikePath(in: self.bounds.size, random: &random)
+        var path = strike.path
+        if !onLeft {
+            var mirror = CGAffineTransform(a: -1.0, b: 0.0, c: 0.0, d: 1.0, tx: width, ty: 0.0)
+            path = path.copy(using: &mirror) ?? path
+        }
         bolt.setPath(path, in: self.bounds)
-        return (start, end)
+        return (side(strike.start), side(strike.end))
     }
 
     private func positionCloudArc(onLeft: Bool, random: inout SceneRandom) {
@@ -537,12 +672,15 @@ public final class GGFlashStormView: UIView {
         let height = self.bounds.height
         let x = width * (onLeft ? 0.18 + 0.14 * random.next() : 0.73 + 0.13 * random.next())
         let y = height * (onLeft ? 0.24 + 0.16 * random.next() : 0.45 + 0.17 * random.next())
-        let reach = min(94, width * (0.13 + 0.06 * random.next()))
-        let start = CGPoint(x: x - reach * 0.55, y: y - height * 0.018)
-        let end = CGPoint(x: x + reach * 0.52, y: y + height * 0.030)
-        let path = CGMutablePath()
-        self.drawBolt(into: path, from: start, to: end, width: reach * 1.65, random: &random)
-        self.cloudArc.setPath(path, in: self.bounds)
+        if let art = self.art {
+            let picture = art.arcs[Int(random.next() * 0.999 * CGFloat(art.arcs.count))]
+            self.cloudArcImage.contents = picture.image
+            self.cloudArcImage.frame = picture.frame.offsetBy(dx: x, dy: y)
+        } else {
+            var place = CGAffineTransform(translationX: x, y: y)
+            let arc = Self.arcPath(reach: min(94, width * 0.16), random: &random)
+            self.cloudArc.setPath(arc.copy(using: &place) ?? arc, in: self.bounds)
+        }
         self.cloudGlow.frame = CGRect(x: x - width * 0.24, y: y - height * 0.115, width: width * 0.48, height: height * 0.23)
     }
 
@@ -551,6 +689,7 @@ public final class GGFlashStormView: UIView {
         flicker.values = [0, strength, strength * 0.23, strength * secondPeak, strength * 0.11, 0]
         flicker.keyTimes = [0, 0.10, 0.26, 0.44, 0.76, 1]
         flicker.duration = duration
+        flicker.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 60, preferred: 30)
         if delay > 0 {
             flicker.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
         }
