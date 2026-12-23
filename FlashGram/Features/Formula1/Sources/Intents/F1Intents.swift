@@ -52,17 +52,16 @@ public struct F1OpenChampionshipIntent: AppIntent {
     }
 }
 
-@available(iOS 16.0, *)
+/// An app has a single shortcuts provider, so the music commands are listed here as well. They need iOS 17, and
+/// the list cannot hold an `#available`: on iOS 16 the intents are only offered in the Shortcuts app.
+@available(iOS 17.0, *)
 public struct F1Shortcuts: AppShortcutsProvider {
     public static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: F1NextSessionIntent(), phrases: ["Next race in \(.applicationName)", "Next session in \(.applicationName)"], shortTitle: "Next race", systemImageName: "flag.checkered")
         AppShortcut(intent: F1OpenTimingIntent(), phrases: ["Race timing in \(.applicationName)"], shortTitle: "Race timing", systemImageName: "waveform.path")
         AppShortcut(intent: F1OpenChampionshipIntent(), phrases: ["Championship in \(.applicationName)"], shortTitle: "Championship", systemImageName: "trophy")
-        // An app has a single shortcuts provider, so the music commands are listed here as well.
-        if #available(iOS 17.0, *) {
-            AppShortcut(intent: GGMusicPlayIntent(), phrases: ["Play music in \(.applicationName)", "Play \(.applicationName) music", "Play \(\.$playlist) in \(.applicationName)"], shortTitle: "Play music", systemImageName: "music.note.list")
-            AppShortcut(intent: GGMusicNextIntent(), phrases: ["Next song in \(.applicationName)"], shortTitle: "Next song", systemImageName: "forward.end.fill")
-        }
+        AppShortcut(intent: GGMusicPlayIntent(), phrases: ["Play music in \(.applicationName)", "Play \(.applicationName) music", "Play \(\.$playlist) in \(.applicationName)"], shortTitle: "Play music", systemImageName: "music.note.list")
+        AppShortcut(intent: GGMusicNextIntent(), phrases: ["Next song in \(.applicationName)"], shortTitle: "Next song", systemImageName: "forward.end.fill")
     }
 }
 #endif

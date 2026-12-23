@@ -47,7 +47,7 @@ private struct F1CarSceneView: UIViewRepresentable {
             self.car = id
             let ticket = Ticket()
             self.ticket = ticket
-            Self.queue.async { [weak view] in
+            Self.queue.async { [weak self, weak view] in
                 let stage = F1CarLibrary.stage(id) { ticket.isCancelled }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, let view, !ticket.isCancelled else { return }
