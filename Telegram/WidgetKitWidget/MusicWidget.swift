@@ -33,6 +33,7 @@ struct GGMusicWidgetEntry: TimelineEntry {
     /// The one from "Edit Widget".
     let playlist: GGMusicCarPlaylist?
     let cover: UIImage?
+    var look = GGFlashThemeVariant.flash
 }
 
 @available(iOS 17.0, *)
@@ -45,11 +46,21 @@ struct GGMusicWidgetProvider: AppIntentTimelineProvider {
         let cover = state?.cover.flatMap { _ in
             GGMusicWidgetState.sharedDirectory.flatMap { UIImage(contentsOfFile: $0.appendingPathComponent(GGMusicWidgetState.coverName).path) }
         }
-        return GGMusicWidgetEntry(date: date, state: state, playlist: playlist, cover: cover)
+        return GGMusicWidgetEntry(date: date, state: state, playlist: playlist, cover: cover, look: Self.look(configuration.theme, state: state))
+    }
+
+    private static func look(_ theme: GGMusicWidgetTheme, state: GGMusicWidgetState?) -> GGFlashThemeVariant {
+        switch theme {
+        case .app: return state.map { GGFlashThemeVariant(rawValue: $0.look) ?? .off } ?? .flash
+        case .flash: return .flash
+        case .reverseFlash: return .reverseFlash
+        case .cover: return .off
+        }
     }
 
     func placeholder(in context: Context) -> GGMusicWidgetEntry {
-        return GGMusicWidgetEntry(date: Date(), state: nil, playlist: nil, cover: nil)
+        let state = GGMusicWidgetState.read(directory: GGMusicWidgetState.sharedDirectory)
+        return GGMusicWidgetEntry(date: Date(), state: nil, playlist: nil, cover: nil, look: Self.look(.app, state: state))
     }
 
     func snapshot(for configuration: GGMusicWidgetConfigurationIntent, in context: Context) async -> GGMusicWidgetEntry {
@@ -61,7 +72,7 @@ struct GGMusicWidgetProvider: AppIntentTimelineProvider {
         var entries = [entry]
         // The app reloads the widget with every change. This is for an app that iOS has closed in the middle of a song.
         if let end = entry.state?.playingUntil, end > entry.date {
-            entries.append(GGMusicWidgetEntry(date: end, state: entry.state, playlist: entry.playlist, cover: entry.cover))
+            entries.append(GGMusicWidgetEntry(date: end, state: entry.state, playlist: entry.playlist, cover: entry.cover, look: entry.look))
         }
         return Timeline(entries: entries, policy: .never)
     }
@@ -90,8 +101,8 @@ struct GGMusicWidgetLook {
     let logo: String
     let accent: Color
 
-    init(_ state: GGMusicWidgetState?) {
-        switch state.map({ GGFlashThemeVariant(rawValue: $0.look) ?? .off }) ?? .flash {
+    init(_ variant: GGFlashThemeVariant) {
+        switch variant {
         case .flash:
             self.storm = "storm_flash"
             self.logo = "Widget/FlashGramLogo"
@@ -126,7 +137,7 @@ struct GGMusicWidgetContent: View {
         self.isPlain = isPlain
         self.isStill = isStill
         self.margins = margins
-        self.look = GGMusicWidgetLook(entry.state)
+        self.look = GGMusicWidgetLook(entry.look)
         GGLocalization.shared.setTelegramLanguageCode(entry.state?.language ?? Locale.preferredLanguages.first ?? "en")
     }
 

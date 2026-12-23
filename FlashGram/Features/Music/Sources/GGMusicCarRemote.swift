@@ -4,6 +4,7 @@ import UIKit
 import GGCore
 import SwiftSignalKit
 import AccountContext
+import GGAppearanceSettings
 import GGMusicCarCore
 
 /// Starts music when the phone connects to a car: by itself while FlashGram is running, and for
@@ -19,6 +20,7 @@ final class GGMusicCarRemote {
     private var locked: Bool?
     private let sessionChanges = MetaDisposable()
     private let lockChanges = MetaDisposable()
+    private let themeChanges = MetaDisposable()
 
     private var published: GGMusicCarState?
     private var state = GGMusicCarState()
@@ -52,6 +54,13 @@ final class GGMusicCarRemote {
                 MainActor.assumeIsolated { self?.carRouteChanged() }
             })
         }
+        // Another theme redraws the widget at once, not with the next song.
+        self.themeChanges.set((combineLatest(GGMusicAppearance.style.signal, GGMusicAppearance.followsFlash.signal, GGAppearanceSnapshot.signal)
+        |> map { _, _, _ in GGMusicAppearance.widgetVariant }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.schedulePublish()
+        }))
         self.bindSession()
         self.carRouteChanged()
         // Nothing plays yet, whatever the widget has kept from a run that iOS ended.

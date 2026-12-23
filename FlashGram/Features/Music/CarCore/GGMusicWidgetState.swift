@@ -9,7 +9,7 @@ public struct GGMusicWidgetState: Codable, Equatable, Sendable {
     public static let coverName = "flashgram-music-widget-cover.jpg"
 
     public var language: String
-    /// The app's Flash theme: "flash", "reverseFlash" or "off".
+    /// The Flash theme of the app and its player: "flash", "reverseFlash" or "off".
     public var look: String
     /// To choose from in "Edit Widget"; none while FlashGram is locked with its passcode.
     public var playlists: [GGMusicCarPlaylist] = []

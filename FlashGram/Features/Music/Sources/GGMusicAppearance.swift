@@ -160,4 +160,10 @@ enum GGMusicAppearance {
         // itself is in Reverse Flash must still give the Flash music theme.
         return self.style.value
     }
+
+    /// The storm of the music widget: the player's own Flash theme, or else the app's.
+    static var widgetVariant: GGFlashThemeVariant {
+        let variant = self.current.flashVariant
+        return variant == .off ? GGAppearanceSnapshot.current.flashVariant : variant
+    }
 }

@@ -33,7 +33,7 @@ final class GGMusicWidgetPublisher {
         self.cover.set(nil)
         self.coverKey = nil
         self.coverRevision = nil
-        self.publish(GGMusicWidgetState(language: GGLocalization.shared.languageCode, look: GGFlashState.shared.variant.rawValue))
+        self.publish(GGMusicWidgetState(language: GGLocalization.shared.languageCode, look: GGMusicAppearance.widgetVariant.rawValue))
         if let directory = self.directory {
             Self.queue.async { try? FileManager.default.removeItem(at: directory.appendingPathComponent(GGMusicWidgetState.coverName)) }
         }
@@ -43,7 +43,7 @@ final class GGMusicWidgetPublisher {
     /// `session` is `nil` until the account has opened.
     func update(session: GGMusicSession?, playlists: [GGMusicCarPlaylist], locked: Bool) {
         guard self.directory != nil else { return }
-        var state = GGMusicWidgetState(language: GGLocalization.shared.languageCode, look: GGFlashState.shared.variant.rawValue)
+        var state = GGMusicWidgetState(language: GGLocalization.shared.languageCode, look: GGMusicAppearance.widgetVariant.rawValue)
         state.playlists = playlists
         self.place(session, in: &state)
         if let session, let track = session.requestedTrack {
