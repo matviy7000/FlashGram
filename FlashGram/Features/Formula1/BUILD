@@ -54,9 +54,14 @@ swift_test(
 swift_library(
     name = "GGFormula1Intents",
     module_name = "GGFormula1Intents",
-    srcs = glob(["Sources/Intents/*.swift"]),
+    # App Intents metadata comes from one module per bundle: the app's music intents
+    # are therefore compiled into this module too.
+    srcs = glob(["Sources/Intents/*.swift"]) + ["//FlashGram/Features/Music:MusicIntentSources"],
     copts = ["-warnings-as-errors"],
     linkopts = ["-Wl,-framework,AppIntents"],
-    deps = [":GGFormula1Core"],
+    deps = [
+        ":GGFormula1Core",
+        "//FlashGram/Features/Music:GGMusicCarCore",
+    ],
     visibility = ["//visibility:public"],
 )

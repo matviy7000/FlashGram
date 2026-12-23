@@ -205,5 +205,14 @@
   "formula1.reactionTap": "اضغط في أي مكان للبدء",
   "formula1.summary": "ملخص",
   "formula1.story": "قصة السباق",
-  "formula1.strategy": "الاستراتيجية"
+  "formula1.strategy": "الاستراتيجية",
+  "formula1.garage": "المرآب",
+  "formula1.garageInfo": "سيارة كل فريق بتقنية ثلاثية الأبعاد",
+  "formula1.viewHero": "عام",
+  "formula1.viewSide": "جانبي",
+  "formula1.viewFront": "أمامي",
+  "formula1.viewRear": "خلفي",
+  "formula1.viewTop": "علوي",
+  "formula1.modelCredit": "النموذج ثلاثي الأبعاد",
+  "formula1.modelAdapted": "مُكيَّف للتطبيق"
 }

@@ -205,5 +205,14 @@
   "formula1.reactionTap": "Коснись экрана для старта",
   "formula1.summary": "Обзор",
   "formula1.story": "Ход гонки",
-  "formula1.strategy": "Стратегия"
+  "formula1.strategy": "Стратегия",
+  "formula1.garage": "Гараж",
+  "formula1.garageInfo": "Болид каждой команды в 3D",
+  "formula1.viewHero": "Общий вид",
+  "formula1.viewSide": "Сбоку",
+  "formula1.viewFront": "Спереди",
+  "formula1.viewRear": "Сзади",
+  "formula1.viewTop": "Сверху",
+  "formula1.modelCredit": "3D-модель",
+  "formula1.modelAdapted": "адаптировано для приложения"
 }

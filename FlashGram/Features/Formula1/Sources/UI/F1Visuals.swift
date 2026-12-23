@@ -41,11 +41,31 @@ struct F1SectionTitle: View {
     init(_ title: String, detail: String? = nil) { self.title = title; self.detail = detail }
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 29, weight: .black, design: .default)).tracking(-0.65)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .center, spacing: 10) {
+                // A piece of kerb: the mark of every section.
+                F1Kerb().fill(LinearGradient(colors: [.racing(0xff6a3c), .racing(0xe0201b)], startPoint: .top, endPoint: .bottom)).frame(width: 19, height: 22)
+                Text(title).f1Display(23)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let detail { Text(detail).font(.subheadline).foregroundColor(.secondary) }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Two slanted strokes.
+struct F1Kerb: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let stroke = rect.width * 0.30, lean = rect.width * 0.32
+        for x in [rect.minX, rect.minX + rect.width * 0.38] {
+            path.move(to: CGPoint(x: x + lean, y: rect.minY))
+            path.addLine(to: CGPoint(x: x + lean + stroke, y: rect.minY))
+            path.addLine(to: CGPoint(x: x + stroke, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+            path.closeSubpath()
+        }
+        return path
     }
 }
 
@@ -213,6 +233,7 @@ struct F1HeroBackground: View {
         ZStack {
             Color.racing(0x0c0e13)
             LinearGradient(colors: [.black, tint.opacity(0.30), tint.opacity(0.64), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            F1SpeedLines().fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
             RadialGradient(colors: [tint.opacity(0.45), .clear], center: .trailing, startRadius: 5, endRadius: 280)
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
         }
@@ -222,6 +243,9 @@ struct F1HeroBackground: View {
 struct F1StandingRow: View {
     let entry: F1Standing
     let colors: F1Colors
+    /// The leader's points: with them the row draws how close it is.
+    var leader: Double? = nil
+    var year: Int? = nil
     var body: some View {
         let tint = colors.team(entry.team?.id ?? entry.teams.last?.id)
         HStack(spacing: 12) {
@@ -230,10 +254,20 @@ struct F1StandingRow: View {
                 .foregroundColor(colors.secondary).frame(width: 30, alignment: .leading)
             if let driver = entry.driver {
                 F1DriverAvatar(article: driver.infoURL, fallback: driver.initials, tint: tint).frame(width: 38, height: 38)
+            } else if let car = F1CarLibrary.car(entry.team?.id, year: year ?? 0) {
+                F1CarStill(id: car.id, side: 360).frame(width: 84)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry.name).font(.system(size: 18, weight: .bold)).lineLimit(2)
+                Text(entry.name).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
                 if !entry.teams.isEmpty { Text(entry.teams.map(\.name).joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundColor(tint).lineLimit(2) }
+                if let leader, leader > 0, let points = entry.points {
+                    GeometryReader { size in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(colors.subtle)
+                            Capsule().fill(tint).frame(width: max(3, size.size.width * CGFloat(min(1, max(0, points / leader)))))
+                        }
+                    }.frame(height: 3).accessibilityHidden(true)
+                }
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 3) {
@@ -381,6 +415,8 @@ struct F1StandingHero: View {
                 Group {
                     if entry.driver != nil {
                         F1RenderedArtwork(isDriver: true, teamID: entry.teams.last?.id, tint: tint)
+                    } else if let car = F1CarLibrary.car(entry.team?.id, year: year) {
+                        F1CarStill(id: car.id, side: 1536).scaleEffect(1.12)
                     } else {
                         F1RacingPhoto(article: F1PhotoCatalog.carArticle(teamID: entry.team?.id, year: year), isDriver: false, teamID: entry.team?.id, tint: tint)
                     }
@@ -393,8 +429,8 @@ struct F1StandingHero: View {
             VStack(alignment: .leading, spacing: 9) {
                 Text(eyebrow ?? (String(year) + " · " + (entry.driver == nil ? GGStrings.Formula1.teams : GGStrings.Formula1.drivers)))
                     .font(.caption.weight(.bold)).foregroundColor(tint)
-                Text(entry.name).font(.system(size: 27, weight: .black)).lineLimit(2).minimumScaleFactor(0.7)
-                    .frame(maxWidth: 210, alignment: .leading)
+                Text(entry.name).f1Display(24).lineLimit(2).minimumScaleFactor(0.6)
+                    .frame(maxWidth: 220, alignment: .leading)
                 if let team = entry.teams.last { Text(team.name).font(.subheadline.weight(.semibold)).foregroundColor(tint) }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
@@ -427,7 +463,7 @@ struct F1RaceHero: View {
                 Spacer()
                 Text(String(event.year)).font(.caption.monospacedDigit()).foregroundColor(.white.opacity(0.6))
             }
-            Text(event.name).font(.system(size: 31, weight: .black)).tracking(-0.6)
+            Text(event.name).f1Display(27).lineLimit(3).minimumScaleFactor(0.7)
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 9) {
                     Text(event.circuit.locality + " · " + event.circuit.country).font(.subheadline.weight(.semibold)).foregroundColor(tint)

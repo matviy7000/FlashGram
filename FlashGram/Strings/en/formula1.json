@@ -205,5 +205,14 @@
   "formula1.reactionTap": "Tap anywhere to start",
   "formula1.summary": "Summary",
   "formula1.story": "Race story",
-  "formula1.strategy": "Strategy"
+  "formula1.strategy": "Strategy",
+  "formula1.garage": "Garage",
+  "formula1.garageInfo": "Every team’s car in 3D",
+  "formula1.viewHero": "Overview",
+  "formula1.viewSide": "Side",
+  "formula1.viewFront": "Front",
+  "formula1.viewRear": "Rear",
+  "formula1.viewTop": "Top",
+  "formula1.modelCredit": "3D model",
+  "formula1.modelAdapted": "adapted for the app"
 }

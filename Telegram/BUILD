@@ -418,7 +418,13 @@ filegroup(
 
 filegroup(
     name = "Formula1ArtworkResources",
-    srcs = glob(["Telegram-iOS/F1Artwork/*.png", "Telegram-iOS/F1Artwork/*.jpg", "Telegram-iOS/F1Artwork/*.json"]),
+    srcs = glob([
+        "Telegram-iOS/F1Artwork/*.png",
+        "Telegram-iOS/F1Artwork/*.jpg",
+        "Telegram-iOS/F1Artwork/*.heic",
+        "Telegram-iOS/F1Artwork/*.json",
+        "Telegram-iOS/F1Cars/*",
+    ]),
 )
 
 filegroup(

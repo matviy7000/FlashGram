@@ -6644,6 +6644,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.gap")
         }
 
+        /// Garage
+        public static var garage: Swift.String {
+            return GGLocalization.shared.string("formula1.garage")
+        }
+
+        /// Every team’s car in 3D
+        public static var garageInfo: Swift.String {
+            return GGLocalization.shared.string("formula1.garageInfo")
+        }
+
         /// Live gateway (HTTPS)
         public static var gateway: Swift.String {
             return GGLocalization.shared.string("formula1.gateway")
@@ -6757,6 +6767,16 @@ public enum GGStrings {
         /// Minutes before session
         public static var minutes: Swift.String {
             return GGLocalization.shared.string("formula1.minutes")
+        }
+
+        /// adapted for the app
+        public static var modelAdapted: Swift.String {
+            return GGLocalization.shared.string("formula1.modelAdapted")
+        }
+
+        /// 3D model
+        public static var modelCredit: Swift.String {
+            return GGLocalization.shared.string("formula1.modelCredit")
         }
 
         /// Name
@@ -7362,6 +7382,31 @@ public enum GGStrings {
         /// Updated
         public static var updated: Swift.String {
             return GGLocalization.shared.string("formula1.updated")
+        }
+
+        /// Front
+        public static var viewFront: Swift.String {
+            return GGLocalization.shared.string("formula1.viewFront")
+        }
+
+        /// Overview
+        public static var viewHero: Swift.String {
+            return GGLocalization.shared.string("formula1.viewHero")
+        }
+
+        /// Rear
+        public static var viewRear: Swift.String {
+            return GGLocalization.shared.string("formula1.viewRear")
+        }
+
+        /// Side
+        public static var viewSide: Swift.String {
+            return GGLocalization.shared.string("formula1.viewSide")
+        }
+
+        /// Top
+        public static var viewTop: Swift.String {
+            return GGLocalization.shared.string("formula1.viewTop")
         }
 
         /// Weather

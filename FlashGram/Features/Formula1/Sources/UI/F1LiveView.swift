@@ -301,12 +301,24 @@ final class F1LiveModel: ObservableObject {
     func stopAudio() { audio?.stop(); audio = nil; radioPlaying = nil }
 }
 
+/// A breathing dot: the session is on now.
+struct F1LiveDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+    var body: some View {
+        Circle().frame(width: 7, height: 7).opacity(dim ? 0.25 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
+            .onAppear { dim = !reduceMotion }.accessibilityHidden(true)
+    }
+}
+
 struct F1LiveScreen: View {
     @ObservedObject var model: F1CenterModel
     let event: F1Event
     let session: F1Session
     @StateObject private var live: F1LiveModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var section = 0
     @State private var graph = "lap"
     @State private var share: F1ShareImage?
@@ -327,36 +339,75 @@ struct F1LiveScreen: View {
         model.preferences.permits(session: session, now: Date(), live: live.mode == .live || (session.end ?? .distantFuture) > Date())
     }
 
+    private var summary: some View {
+        F1Card(colors: colors) {
+            HStack {
+                Text(event.name).font(.headline)
+                Spacer()
+                HStack(spacing: 6) {
+                    if live.mode == .live { F1LiveDot() }
+                    Text(status).font(.caption.weight(.heavy))
+                }
+                .foregroundColor(live.mode == .live ? .white : colors.accent)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Capsule().fill(live.mode == .live ? Color.racing(0xe0201b) : colors.subtle))
+            }
+            Text(session.title).f1Display(24)
+            if allowed, let snapshot = live.snapshot { lap(snapshot) }
+            if let updated = live.updated {
+                Text(GGStrings.Formula1.updated + " · " + model.date(updated)).font(.caption2).foregroundColor(colors.secondary)
+            }
+            if live.loading { ProgressView().frame(maxWidth: .infinity) }
+            if live.mode == .archive && !model.preferences.gateway.isEmpty { replayAction }
+            if live.failed {
+                Text(GGStrings.Formula1.gatewayInfo).font(.caption).foregroundColor(colors.secondary)
+                F1Action(title: GGStrings.Formula1.retry, symbol: "arrow.clockwise", colors: colors) { reload += 1 }
+                if !model.preferences.gateway.isEmpty { replayAction }
+            }
+        }
+    }
+
+    private var replayAction: some View {
+        F1Action(title: GGStrings.Formula1.testReplay, symbol: "play.circle", colors: colors) { forceGateway = true; reload += 1 }
+    }
+
+    private func lap(_ snapshot: F1TimingSnapshot) -> some View {
+        let laps = snapshot.leaderLap.map(String.init) ?? "—"
+        return HStack {
+            Label(snapshot.trackFlag ?? GGStrings.Formula1.pending, systemImage: "flag.fill").font(.caption)
+            Spacer()
+            Text(GGStrings.Formula1.laps + " " + laps).font(.headline.monospacedDigit())
+        }
+    }
+
+    private static var sectionTitles: [String] { [
+        GGStrings.Formula1.live, GGStrings.Formula1.battle, GGStrings.Formula1.map, GGStrings.Formula1.control,
+        GGStrings.Formula1.tyres, GGStrings.Formula1.weather, GGStrings.Formula1.radio, GGStrings.Formula1.standings
+    ] }
+
+    private var sections: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(0 ..< Self.sectionTitles.count, id: \.self) { index in
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) { section = index; proxy.scrollTo(index, anchor: .center) }
+                        } label: {
+                            Text(Self.sectionTitles[index]).font(.subheadline.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 10)
+                                .background(Capsule().fill(section == index ? colors.accent : colors.panel))
+                                .foregroundColor(section == index ? (colors.dark ? Color.black : Color.white) : colors.primary)
+                        }.buttonStyle(F1PressStyle()).id(index)
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    F1Card(colors: colors) {
-                        HStack {
-                            Text(event.name).font(.headline)
-                            Spacer()
-                            Text(status).font(.caption.weight(.heavy)).foregroundColor(colors.accent)
-                                .padding(8).background(Capsule().fill(colors.subtle))
-                        }
-                        Text(session.title).font(.title2.bold())
-                        if let snapshot = live.snapshot, allowed {
-                            HStack {
-                                Label(snapshot.trackFlag ?? GGStrings.Formula1.pending, systemImage: "flag.fill").font(.caption)
-                                Spacer()
-                                Text(GGStrings.Formula1.laps + " " + (snapshot.leaderLap.map(String.init) ?? "—")).font(.headline.monospacedDigit())
-                            }
-                        }
-                        if let updated = live.updated { Text(GGStrings.Formula1.updated + " · " + model.date(updated)).font(.caption2).foregroundColor(colors.secondary) }
-                        if live.loading { ProgressView().frame(maxWidth: .infinity) }
-                        if live.mode == .archive && !model.preferences.gateway.isEmpty {
-                            F1Action(title: GGStrings.Formula1.testReplay, symbol: "play.circle", colors: colors) { forceGateway = true; reload += 1 }
-                        }
-                        if live.failed {
-                            Text(GGStrings.Formula1.gatewayInfo).font(.caption).foregroundColor(colors.secondary)
-                            F1Action(title: GGStrings.Formula1.retry, symbol: "arrow.clockwise", colors: colors) { reload += 1 }
-                            if !model.preferences.gateway.isEmpty { F1Action(title: GGStrings.Formula1.testReplay, symbol: "play.circle", colors: colors) { forceGateway = true; reload += 1 } }
-                        }
-                    }
+                    summary
                     if allowed, let alertText {
                         F1Card(colors: colors) { Label(alertText, systemImage: "flag.fill").font(.subheadline.weight(.semibold)) }
                     }
@@ -367,17 +418,7 @@ struct F1LiveScreen: View {
                         }
                     } else if live.mode != nil {
                         controls
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(Array([GGStrings.Formula1.live,GGStrings.Formula1.battle,GGStrings.Formula1.map,GGStrings.Formula1.control,GGStrings.Formula1.tyres,GGStrings.Formula1.weather,GGStrings.Formula1.radio,GGStrings.Formula1.standings].enumerated()), id: \.offset) { index, title in
-                                    Button { section = index } label: {
-                                        Text(title).font(.subheadline.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 10)
-                                            .background(Capsule().fill(section == index ? colors.accent : colors.panel))
-                                            .foregroundColor(section == index ? (colors.dark ? Color.black : Color.white) : colors.primary)
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                        }
+                        sections
                         switch section {
                         case 0: tower
                         case 1: compare

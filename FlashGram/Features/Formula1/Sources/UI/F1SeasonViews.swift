@@ -447,7 +447,7 @@ struct F1StandingsView: View {
                 F1Card(colors: colors) {
                     ForEach(entries) { entry in
                         Button { model.push(selected == 0 ? .driver(entry.id) : .team(entry.id)) } label: {
-                            F1StandingRow(entry: entry, colors: colors)
+                            F1StandingRow(entry: entry, colors: colors, leader: entries.first?.points, year: season.year)
                         }.buttonStyle(.plain)
                         Divider().overlay(colors.subtle)
                     }
@@ -564,7 +564,15 @@ struct F1CatalogView: View {
                     F1Card(colors: colors) {
                         HStack {
                             Button { model.push(.team(team.id)) } label: {
-                                F1Row(title: team.name, subtitle: team.nationality, symbol: "flag.2.crossed", chevron: false, colors: colors)
+                                if let car = F1CarLibrary.car(team.id, year: season.year) {
+                                    HStack(spacing: 12) {
+                                        F1CarStill(id: car.id, side: 360).frame(width: 118)
+                                            .background(Capsule().fill(colors.team(team.id).opacity(0.22)).blur(radius: 14))
+                                        F1Row(title: team.name, subtitle: car.chassis, chevron: false, colors: colors)
+                                    }
+                                } else {
+                                    F1Row(title: team.name, subtitle: team.nationality, symbol: "flag.2.crossed", chevron: false, colors: colors)
+                                }
                             }.buttonStyle(.plain)
                             Button { model.toggleTeam(team.id) } label: { Image(systemName: model.preferences.favoritesTeams.contains(team.id) ? "star.fill" : "star").foregroundColor(colors.accent).frame(width: 40, height: 44) }.buttonStyle(.plain)
                         }

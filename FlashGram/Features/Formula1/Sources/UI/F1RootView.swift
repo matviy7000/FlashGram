@@ -10,8 +10,17 @@ struct F1Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 24).fill(colors.panel))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colors.subtle, lineWidth: 1))
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous).fill(colors.panel)
+                    if colors.dark {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(LinearGradient(colors: [.white.opacity(0.055), .clear], startPoint: .top, endPoint: .center))
+                    }
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [colors.primary.opacity(0.16), colors.primary.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
 
@@ -27,9 +36,16 @@ struct F1Action: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 42)
                 .padding(.horizontal, 8)
-                .background(RoundedRectangle(cornerRadius: 16).fill(emphasized ? colors.accent : colors.subtle))
-                .foregroundColor(emphasized ? (colors.dark ? Color.black : Color.white) : colors.primary)
-        }.buttonStyle(.plain)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    if emphasized {
+                        shape.fill(LinearGradient(colors: [.racing(0xff6a3c), .racing(0xe0201b)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    } else {
+                        shape.fill(colors.subtle)
+                    }
+                }
+                .foregroundColor(emphasized ? .white : colors.primary)
+        }.buttonStyle(F1PressStyle())
     }
 }
 
@@ -244,32 +260,6 @@ struct F1HomeView: View {
     }
     var body: some View {
         F1SectionTitle(completedSeason ? GGStrings.Formula1.seasonComplete : GGStrings.Formula1.home, detail: String(model.year) + " · " + GGStrings.Formula1.season)
-        F1QuickGames(model: model)
-        if let season = model.season, model.preferences.permitsSeason(season, now: Date()), !season.driverStandings.isEmpty {
-            if completedSeason, let champion = season.driverStandings.first {
-                F1StandingHero(entry: champion, colors: colors, year: season.year, eyebrow: GGStrings.Formula1.driverChampion) {
-                    model.push(.driver(champion.id))
-                }.frame(height: 298)
-                if let constructor = season.teamStandings.first {
-                    Button { model.push(.team(constructor.id)) } label: {
-                        HStack(spacing: 12) {
-                            Capsule().fill(colors.team(constructor.id)).frame(width: 4, height: 47)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(GGStrings.Formula1.teamChampion).font(.caption.weight(.semibold)).foregroundColor(colors.accent)
-                                Text(constructor.name).font(.title3.bold())
-                            }
-                            Spacer(minLength: 4)
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(f1Points(constructor.points)).font(.system(size: 25, weight: .heavy, design: .monospaced)).foregroundColor(colors.team(constructor.id))
-                                Text(GGStrings.Formula1.points).font(.caption2).foregroundColor(colors.secondary)
-                            }
-                        }.padding(14).background(colors.panel, in: RoundedRectangle(cornerRadius: 18))
-                    }.buttonStyle(.plain)
-                }
-            } else {
-                F1SpotlightCarousel(model: model, season: season)
-            }
-        }
         if let active = model.currentEvents.flatMap({ event in event.sessions.map { (event, $0) } }).first(where: { entry in
             !entry.1.cancelled && entry.1.start <= Date() && (entry.1.end ?? .distantPast) > Date()
         }) {
@@ -311,6 +301,60 @@ struct F1HomeView: View {
                 if model.error { F1Action(title: GGStrings.Formula1.retry, symbol: "arrow.clockwise", colors: colors) { Task { await model.load(force: true) } } }
             }
         }
+        if let season = model.season, model.preferences.permitsSeason(season, now: Date()), !season.driverStandings.isEmpty {
+            if completedSeason, let champion = season.driverStandings.first {
+                F1StandingHero(entry: champion, colors: colors, year: season.year, eyebrow: GGStrings.Formula1.driverChampion) {
+                    model.push(.driver(champion.id))
+                }.frame(height: 298)
+                if let constructor = season.teamStandings.first {
+                    Button { model.push(.team(constructor.id)) } label: {
+                        HStack(spacing: 12) {
+                            Capsule().fill(colors.team(constructor.id)).frame(width: 4, height: 47)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(GGStrings.Formula1.teamChampion).font(.caption.weight(.semibold)).foregroundColor(colors.accent)
+                                Text(constructor.name).font(.title3.bold())
+                            }
+                            Spacer(minLength: 4)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(f1Points(constructor.points)).font(.system(size: 25, weight: .heavy, design: .monospaced)).foregroundColor(colors.team(constructor.id))
+                                Text(GGStrings.Formula1.points).font(.caption2).foregroundColor(colors.secondary)
+                            }
+                        }.padding(14)
+                        .background(alignment: .trailing) {
+                            if let car = F1CarLibrary.car(constructor.id, year: season.year) {
+                                F1CarStill(id: car.id, side: 900).frame(width: 250).opacity(0.32).offset(x: 24)
+                            }
+                        }
+                        .background(colors.panel).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }.buttonStyle(F1PressStyle())
+                }
+            } else {
+                F1SpotlightCarousel(model: model, season: season)
+            }
+        }
+        F1GarageStrip(colors: colors)
+        if let season = model.season {
+            if season.cached || season.partial { Label(season.cached ? GGStrings.Formula1.cached : GGStrings.Formula1.partial, systemImage: "clock").font(.caption).foregroundColor(colors.secondary) }
+            Text(GGStrings.Formula1.updated + " · " + model.date(season.fetchedAt)).font(.caption2).foregroundColor(colors.secondary)
+            if model.preferences.permitsSeason(season, now: Date()) {
+                if completedSeason && (!model.preferences.favoritesDrivers.isEmpty || !model.preferences.favoritesTeams.isEmpty) {
+                    F1SpotlightCarousel(model: model, season: season)
+                }
+                if !season.driverStandings.isEmpty {
+                    F1Card(colors: colors) {
+                        Text(GGStrings.Formula1.standings).font(.headline)
+                        F1PodiumCard(entries: Array(season.driverStandings.prefix(3)), colors: colors) { model.push(.driver($0.id)) }
+                        ForEach(season.driverStandings.dropFirst(3).prefix(2)) { entry in
+                            Button { model.push(.driver(entry.id)) } label: {
+                                F1StandingRow(entry: entry, colors: colors, leader: season.driverStandings.first?.points)
+                            }.buttonStyle(.plain)
+                        }
+                        F1Action(title: GGStrings.Formula1.standings, symbol: "chart.bar.xaxis", colors: colors) { model.push(.standings) }
+                    }
+                }
+            }
+        }
+        F1QuickGames(model: model)
         Button { model.choose(.live) } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -319,29 +363,11 @@ struct F1HomeView: View {
                     Image(systemName: "arrow.up.right").font(.system(size: 18, weight: .semibold)).foregroundColor(colors.accent)
                 }
                 Spacer(minLength: 0)
-                F1RenderedArtwork(isDriver: false, teamID: nil, tint: colors.accent)
-                    .frame(width: 120, height: 136).rotationEffect(.degrees(20))
+                F1CarStill(id: "ferrari", side: 900).frame(width: 214).padding(.trailing, -46).padding(.vertical, -4)
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .background { F1HeroBackground(tint: colors.accent).clipShape(RoundedRectangle(cornerRadius: 24)) }
                 .clipShape(RoundedRectangle(cornerRadius: 24))
         }.buttonStyle(.plain)
-        if let season = model.season {
-            if season.cached || season.partial { Label(season.cached ? GGStrings.Formula1.cached : GGStrings.Formula1.partial, systemImage: "clock").font(.caption).foregroundColor(colors.secondary) }
-            Text(GGStrings.Formula1.updated + " · " + model.date(season.fetchedAt)).font(.caption2).foregroundColor(colors.secondary)
-            if model.preferences.permitsSeason(season, now: Date()) {
-                if completedSeason && (!model.preferences.favoritesDrivers.isEmpty || !model.preferences.favoritesTeams.isEmpty) {
-                    F1SpotlightCarousel(model: model, season: season)
-                }
-                F1Card(colors: colors) {
-                    Text(GGStrings.Formula1.standings).font(.headline)
-                    ForEach(season.driverStandings.prefix(3)) { entry in
-                        Button { model.push(.driver(entry.id)) } label: {
-                            F1StandingRow(entry: entry, colors: colors)
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
         if !model.preferences.onboardingComplete {
             F1Card(colors: colors) {
                 Text(GGStrings.Formula1.favorites).font(.headline)

@@ -106,7 +106,7 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
         lens.frame = tabFrame
         exitGlass.frame = CGRect(x: 0, y: (bounds.height-exitSize)/2, width: exitSize, height: exitSize)
         exitGlass.update(size: exitGlass.bounds.size, cornerRadius: exitSize / 2, isDark: colors.dark, tintColor: .init(kind: .untinted), isInteractive: true, transition: .immediate)
-        boltView.frame = CGRect(x: exitSize*0.19, y: exitSize*0.12, width: exitSize*0.62, height: exitSize*0.76)
+        boltView.frame = exitGlass.bounds.insetBy(dx: exitSize*0.13, dy: exitSize*0.13)
         exitButton.frame = exitGlass.frame
         let inset: CGFloat = 4
         itemWidth = (tabWidth - inset * 2) / CGFloat(items.count)
@@ -167,27 +167,24 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
+/// Icon only: the tab's name is the button's accessibility label.
 private final class F1NativeTabItem: UIView {
     private let image = UIImageView()
-    private let label = UILabel()
+
     init(tab: F1Tab) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        image.contentMode = .scaleAspectFit
-        image.image = UIImage(systemName: tab.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold))?.withRenderingMode(.alwaysTemplate)
-        label.text = tab.title
-        label.font = .systemFont(ofSize: 10, weight: .semibold)
-        label.textAlignment = .center
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.68
+        image.contentMode = .center
+        image.image = UIImage(systemName: tab.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 27, weight: .semibold))?.withRenderingMode(.alwaysTemplate)
         addSubview(image)
-        addSubview(label)
     }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func apply(color: UIColor) { image.tintColor = color; label.textColor = color }
+
+    func apply(color: UIColor) { image.tintColor = color }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        image.frame = CGRect(x: (bounds.width-24)/2, y: 3, width: 24, height: 23)
-        label.frame = CGRect(x: 2, y: 28, width: max(0, bounds.width-4), height: 13)
+        image.frame = bounds
     }
 }

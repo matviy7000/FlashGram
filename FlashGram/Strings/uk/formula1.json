@@ -205,5 +205,14 @@
   "formula1.reactionTap": "Торкнися екрана, щоб почати",
   "formula1.summary": "Огляд",
   "formula1.story": "Хронологія",
-  "formula1.strategy": "Стратегія"
+  "formula1.strategy": "Стратегія",
+  "formula1.garage": "Гараж",
+  "formula1.garageInfo": "Болід кожної команди в 3D",
+  "formula1.viewHero": "Загалом",
+  "formula1.viewSide": "Збоку",
+  "formula1.viewFront": "Спереду",
+  "formula1.viewRear": "Ззаду",
+  "formula1.viewTop": "Зверху",
+  "formula1.modelCredit": "3D-модель",
+  "formula1.modelAdapted": "адаптовано для програми"
 }

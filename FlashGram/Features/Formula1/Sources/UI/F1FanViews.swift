@@ -26,6 +26,7 @@ struct F1ProfileView: View {
         let entry = (driver != nil ? model.season?.driverStandings : model.season?.teamStandings)?.first { $0.id == id }
         let tint = colors.team(team?.id ?? (allowed ? entry?.teams.last?.id : nil))
         let constructor = team?.id ?? (allowed ? entry?.teams.last?.id : nil)
+        let car = F1CarLibrary.car(constructor, year: model.year)
         VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 F1HeroBackground(tint: tint)
@@ -43,11 +44,19 @@ struct F1ProfileView: View {
                         .frame(width: size.size.width * 0.79, height: size.size.height * 0.86)
                         .position(x: size.size.width * 0.64, y: size.size.height * 0.56)
                     } else {
-                        Button { showCar = true } label: {
+                        if let car {
+                            Text(car.chassis).font(.system(size: 104, weight: .black)).italic().lineLimit(1).minimumScaleFactor(0.4)
+                                .foregroundColor(.white.opacity(0.08)).padding(.horizontal, 12)
+                                .position(x: size.size.width * 0.5, y: size.size.height * 0.40)
+                            Button { showCar = true } label: {
+                                F1CarStill(id: car.id, side: 1536).frame(width: size.size.width * 1.04)
+                            }.buttonStyle(F1PressStyle()).position(x: size.size.width * 0.5, y: size.size.height * 0.53)
+                                .accessibilityLabel(Text(GGStrings.Formula1.carModel))
+                        } else {
                             F1RacingPhoto(article: F1PhotoCatalog.carArticle(teamID: constructor, year: model.year), isDriver: false, teamID: constructor, tint: tint)
                                 .frame(width: size.size.width * 0.94, height: size.size.height * 0.53)
-                        }.buttonStyle(.plain).position(x: size.size.width * 0.5, y: size.size.height * 0.57)
-                            .accessibilityLabel(Text(GGStrings.Formula1.carModel))
+                                .position(x: size.size.width * 0.5, y: size.size.height * 0.57)
+                        }
                     }
                 }
                 LinearGradient(colors: [.black.opacity(driver == nil ? 0.3 : 0.76), .black.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
@@ -56,7 +65,7 @@ struct F1ProfileView: View {
                     if let number = driver?.number {
                         Text("#" + number).font(.system(size: 30, weight: .heavy, design: .monospaced)).foregroundColor(tint)
                     }
-                    Text(name).font(.system(size: 33, weight: .black)).lineLimit(2).minimumScaleFactor(0.7)
+                    Text(name).f1Display(28).lineLimit(2).minimumScaleFactor(0.6)
                         .frame(maxWidth: driver == nil ? .infinity : 222, alignment: .leading)
                     if let nationality = driver?.nationality ?? team?.nationality { Text(nationality).font(.subheadline.weight(.semibold)) }
                     Spacer()
@@ -82,7 +91,7 @@ struct F1ProfileView: View {
                               systemImage: showPortrait ? "person.crop.rectangle" : "photo")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
                     }.buttonStyle(.plain)
-                    if constructor != nil {
+                    if car != nil {
                         Button { showCar = true } label: {
                             Label(GGStrings.Formula1.carModel, systemImage: "cube.transparent").font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: 42).f1Glass(interactive: true)
@@ -90,14 +99,12 @@ struct F1ProfileView: View {
                     }
                 }
                 if let birth = driver?.birth { Text(GGStrings.Formula1.born + " " + birth).font(.caption).foregroundColor(colors.secondary) }
-            } else {
+            } else if car != nil {
                 F1Action(title: GGStrings.Formula1.carModel, symbol: "cube.transparent", colors: colors, emphasized: true) { showCar = true }
             }
         }
         .fullScreenCover(isPresented: $showCar) {
-            if let constructor {
-                F1CarViewer(teamID: constructor, name: team?.name ?? entry?.teams.last?.name ?? name, number: driver?.number, colors: colors)
-            }
+            if let car { F1CarViewer(car: car, colors: colors) }
         }
         if let media, let data = media.image, let image = UIImage(data: data) {
             F1Card(colors: colors) {
