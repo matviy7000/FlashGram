@@ -9,6 +9,17 @@ enum GGSigningBundleIdentity {
         SHA256.hash(data: Data(value.lowercased().utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
+    private static func portalSafeSuffix(_ raw: String) -> String? {
+        let normalized = raw.replacingOccurrences(of: "_", with: "-")
+        let parts = normalized.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.allSatisfy({ part in
+            !part.isEmpty && part.utf8.allSatisfy { byte in
+                (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || byte == 45
+            }
+        }) else { return nil }
+        return normalized
+    }
+
     static func rootIdentifier(original: String, namespace: String) -> String {
         self.prefix + self.digest(namespace) + "." + self.digest(original)
     }
@@ -55,15 +66,19 @@ enum GGSigningBundleIdentity {
             guard let parent = applications.filter({ bundle.path.hasPrefix($0.path + "/") }).max(by: { $0.path.count < $1.path.count }),
                   parent.kind == .application, let parentID = identifiers[parent.path] else { throw GGSigningError.invalidApplication }
             let originalPrefix = parent.bundleIdentifier + "."
-            let suffix: String
+            let rawSuffix: String?
             if bundle.bundleIdentifier.hasPrefix(originalPrefix) {
-                suffix = String(bundle.bundleIdentifier.dropFirst(originalPrefix.count))
+                rawSuffix = String(bundle.bundleIdentifier.dropFirst(originalPrefix.count))
+            } else if bundle.bundleIdentifier.lowercased().hasPrefix(originalPrefix.lowercased()) {
+                rawSuffix = String(bundle.bundleIdentifier.dropFirst(originalPrefix.count))
             } else {
-                guard bundle.kind == .application else { throw GGSigningError.invalidApplication }
-                suffix = "app-" + self.digest(bundle.bundleIdentifier)
+                rawSuffix = nil
             }
+            let defaultSuffix = (bundle.kind == .application ? "app-" : "ext-") + self.digest(bundle.bundleIdentifier)
+            let suffix = rawSuffix.flatMap(Self.portalSafeSuffix) ?? defaultSuffix
             let candidate = parentID + "." + suffix
-            identifiers[bundle.path] = candidate.utf8.count <= 255 ? candidate : parentID + ".app-" + self.digest(bundle.bundleIdentifier)
+            let fallbackPrefix = bundle.kind == .application ? ".app-" : ".ext-"
+            identifiers[bundle.path] = candidate.utf8.count <= 255 ? candidate : parentID + fallbackPrefix + self.digest(bundle.bundleIdentifier)
         }
         guard identifiers.values.allSatisfy({ $0.utf8.count <= 255 }), Set(identifiers.values.map { $0.lowercased() }).count == identifiers.count else {
             throw GGSigningError.invalidApplication

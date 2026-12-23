@@ -79,6 +79,16 @@ final class GGSigningCoreTests: XCTestCase {
         let ext = info["NSExtension"] as? [String: Any]
         let attributes = ext?["NSExtensionAttributes"] as? [String: Any]
         XCTAssertEqual(attributes?["WKAppBundleIdentifier"] as? String, root)
+
+        let moddedApp = GGSigningApplication(id: UUID(), importedAt: Date(), originalFilename: "Modded.ipa",
+            archiveBytes: 1, expandedBytes: 1, archiveSHA256: "fixture2", rootBundlePath: mainPath,
+            bundles: [bundle(mainPath, .application, "com.google.ios.youtube"),
+                bundle(mainPath + "/PlugIns/Open.appex", .appExtension, "com.google.ios.YouTube.Open_Extension"),
+                bundle(mainPath + "/PlugIns/Custom.appex", .appExtension, "org.modder.injected.extension")],
+            dynamicLibraries: [], signature: .unknown, installation: .unknown, lastSignedAt: nil)
+        let moddedMapped = try GGSigningBundleIdentity.replacingIdentifiers(in: moddedApp, rootIdentifier: root)
+        XCTAssertEqual(moddedMapped.bundles[1].bundleIdentifier, root + ".Open-Extension")
+        XCTAssertTrue(moddedMapped.bundles[2].bundleIdentifier.hasPrefix(root + ".ext-"))
     }
 
     func testSigningIdentifierIsPersistedAcrossRetries() throws {
@@ -95,6 +105,8 @@ final class GGSigningCoreTests: XCTestCase {
         let reopened = GGSigningStorage(root: store.root)
         XCTAssertEqual(try reopened.signingRootIdentifier(id: id, proposed: second), first)
         XCTAssertEqual(try reopened.signingRootIdentifier(id: id, proposed: nil), first)
+        XCTAssertEqual(try reopened.replaceSigningRootIdentifier(id: id, replacement: second), second)
+        XCTAssertEqual(try GGSigningStorage(root: store.root).signingRootIdentifier(id: id, proposed: nil), second)
         XCTAssertEqual(try reopened.load(), [pending.application])
     }
 

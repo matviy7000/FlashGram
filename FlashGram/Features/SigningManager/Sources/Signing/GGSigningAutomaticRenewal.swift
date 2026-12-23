@@ -186,7 +186,7 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                     let expiry = isCurrent ? currentApplication?.expiresAt : (matchingReceipt?.expiresAt ?? legacyExpiry)
                     guard let expiry, expiry <= deadline else { continue }
                     let bundle = matchingReceipt?.bundleIdentifier ?? revision?.bundleIdentifier ?? app.mainBundle?.bundleIdentifier
-                    let preserve = isCurrent || (matchingReceipt?.revisionID == nil && matchingReceipt != nil)
+                    let preserve = isCurrent
                     candidates.append(Candidate(id: app.id, name: app.mainBundle?.name ?? app.originalFilename,
                         expiry: expiry, bundleIdentifier: bundle, current: isCurrent, preserveIdentity: preserve,
                         revisionExpiry: revision?.expiresAt))

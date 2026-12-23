@@ -274,6 +274,16 @@ final class GGSigningStorage: GGSigningLibraryStore {
         return proposed
     }
 
+    @discardableResult
+    func replaceSigningRootIdentifier(id: UUID, replacement: String) throws -> String {
+        let folder = self.applications.appendingPathComponent(id.uuidString, isDirectory: true)
+        try Self.regularDirectory(folder)
+        guard GGSigningBundleIdentity.isGeneratedRoot(replacement) else { throw GGSigningError.invalidApplication }
+        let file = folder.appendingPathComponent("signing-identifier.json")
+        try JSONEncoder().encode(replacement).write(to: file, options: [.atomic])
+        return replacement
+    }
+
     func createSignedExport(id: UUID, cancellation: GGSigningCancellation) throws -> URL {
         try cancellation.check()
         guard let revision = try self.localRevision(id: id), revision.expiresAt > Date() else { throw GGSigningError.malformedProfile }

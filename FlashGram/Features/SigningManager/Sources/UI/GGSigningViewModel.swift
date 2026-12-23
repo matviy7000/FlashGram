@@ -528,8 +528,8 @@ final class GGSigningViewModel: ObservableObject {
             }
             return
         }
-        let preserveIdentity = (self.applications.first(where: { $0.id == id })
-            .map { self.currentApplication?.matches($0) == true } ?? false) || (self.installationReceipts[id].map { $0.revisionID == nil } ?? false)
+        let preserveIdentity = self.applications.first(where: { $0.id == id })
+            .map { self.currentApplication?.matches($0) == true } ?? false
         let installedExpiry = renew ? (self.installedExpiry(id: id) ?? self.revisions[id]?.expiresAt) : nil
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -674,13 +674,14 @@ final class GGSigningViewModel: ObservableObject {
 
     func renewApplication(id: UUID, deviceUDID: String) {
         let expiry = self.installedExpiry(id: id) ?? self.revisions[id]?.events.map(\.expiresAt).min()
-        let preserve = self.installationReceipts[id].map { $0.revisionID == nil } ?? false
+        let preserve = self.applications.first(where: { $0.id == id }).map { self.currentApplication?.matches($0) == true } ?? false
         self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: preserve)], deviceUDID: deviceUDID, batch: true)
     }
 
     func renewExpiringSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.expiringApplications.map { app in
-            LocalSigningRequest(id: app.id, expiry: app.expiry, preserveInstalledIdentity: self.installationReceipts[app.id].map { $0.revisionID == nil } ?? false)
+            let preserve = self.applications.first(where: { $0.id == app.id }).map { self.currentApplication?.matches($0) == true } ?? false
+            return LocalSigningRequest(id: app.id, expiry: app.expiry, preserveInstalledIdentity: preserve)
         }
         self.signLocally(requests, includeCurrent: self.currentApplicationNeedsRenewal, deviceUDID: deviceUDID, batch: true, revokeCertificateID: revokeCertificateID)
     }
@@ -688,7 +689,8 @@ final class GGSigningViewModel: ObservableObject {
     func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
         let requests = self.listedApplications.map { application -> LocalSigningRequest in
             let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt
-            return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: self.installationReceipts[application.id].map { $0.revisionID == nil } ?? false)
+            let preserve = self.currentApplication?.matches(application) == true
+            return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: preserve)
         }
         if requests.isEmpty, self.currentApplication != nil {
             let trimmed = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -823,6 +825,13 @@ final class GGSigningViewModel: ObservableObject {
                 var failures = 0
                 var firstError: Error?
                 let step = (1.0 - baseProgress) / Double(max(1, resolvedRequests.count))
+                let canRetryProvisioningPerItem: Bool
+                switch provisioningFailure as? GGSigningProvisioningError {
+                case nil, .bundleIdentifierUnavailable?, .invalidBundleIdentifier?:
+                    canRetryProvisioningPerItem = true
+                default:
+                    canRetryProvisioningPerItem = false
+                }
                 for (index, request) in resolvedRequests.enumerated() {
                     guard (try? cancellation.check()) != nil else { break }
                     do {
@@ -834,7 +843,7 @@ final class GGSigningViewModel: ObservableObject {
                             deviceName: deviceName, isIPad: isIPad, cancellation: cancellation,
                             progressStart: baseProgress + Double(index) * step, progressRange: step,
                             revokeCertificateID: revokeCertificateID,
-                            allowProvisioningRecovery: provisioningFailure == nil)
+                            allowProvisioningRecovery: canRetryProvisioningPerItem)
                     } catch {
                         guard (try? cancellation.check()) != nil else { break }
                         failures += 1
