@@ -37,6 +37,7 @@ import ComponentDisplayAdapters
 import ChatAvatarNavigationNode
 import MultiScaleTextNode
 import PeerInfoCoverComponent
+import ProfileScreen // GHOST: the gifts' drops (SettingsGiftOrbits)
 import PeerInfoPaneNode
 import MultilineTextComponent
 import PeerInfoRatingComponent
@@ -151,6 +152,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private let bannerBottomFade = CAGradientLayer()
     let backgroundCover = ComponentView<Empty>()
     let giftsCover = ComponentView<Empty>()
+    /// GHOST: the Settings tab's gifts float around the avatar in drops, as on profile v2, instead of on `giftsCover`.
+    let settingsGiftOrbits: SettingsGiftOrbits?
     var didSetupBackgroundCover = false
     let buttonsContainerNode: SparseNode
     let buttonsBackgroundNode: NavigationBackgroundNode
@@ -374,6 +377,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.usernameNode = MultiScaleTextNode(stateKeys: [TitleNodeStateRegular, TitleNodeStateExpanded])
         self.usernameNode.displaysAsynchronously = false
         
+        self.settingsGiftOrbits = isSettings ? SettingsGiftOrbits(context: context) : nil
+
         self.backgroundBannerView = UIView()
         self.backgroundBannerView.clipsToBounds = true
         self.backgroundBannerView.isUserInteractionEnabled = false
@@ -435,7 +440,20 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.regularContentNode.addSubnode(self.usernameNodeContainer)
         self.regularContentNode.addSubnode(self.usernameNodeRawContainer)
         
+        // GHOST: a drop passes behind the avatar and in front of it.
+        if let settingsGiftOrbits = self.settingsGiftOrbits {
+            self.view.addSubview(settingsGiftOrbits.backView)
+        }
         self.addSubnode(self.regularContentNode)
+        if let settingsGiftOrbits = self.settingsGiftOrbits {
+            self.view.addSubview(settingsGiftOrbits.frontView)
+            settingsGiftOrbits.openGift = { [weak self] id in
+                guard let self else {
+                    return
+                }
+                self.openUniqueGift?(self.view, id)
+            }
+        }
         
         if !isMediaOnly {
             self.regularContentNode.addSubnode(self.buttonsContainerNode)
@@ -501,7 +519,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             guard var elements = super.accessibilityElements else {
                 return nil
             }
-            if let giftsCoverView = self.giftsCover.view, let index = elements.firstIndex(where: { ($0 as AnyObject) === giftsCoverView }) {
+            if let giftsCoverView = self.settingsGiftOrbits?.frontView ?? self.giftsCover.view, let index = elements.firstIndex(where: { ($0 as AnyObject) === giftsCoverView }) {
                 elements.append(elements.remove(at: index))
             }
             return elements
@@ -2562,7 +2580,24 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
-        if let profileGiftsContext, let peer {
+        if let settingsGiftOrbits = self.settingsGiftOrbits {
+            // GHOST: screen-fixed, over the whole header; the header's pass runs on every scroll.
+            let orbitsFrame = CGRect(origin: CGPoint(), size: CGSize(width: width, height: containerHeight))
+            settingsGiftOrbits.backView.frame = orbitsFrame
+            settingsGiftOrbits.frontView.frame = orbitsFrame
+            if let profileGiftsContext, let peer {
+                let shownAvatarSize = CGSize(width: roundAvatarFrame.width * avatarScale, height: roundAvatarFrame.height * avatarScale)
+                settingsGiftOrbits.update(giftsContext: profileGiftsContext, peerId: peer.id, layout: SettingsGiftOrbits.Layout(
+                    restAvatarFrame: avatarFrame,
+                    avatarFrame: CGRect(origin: CGPoint(x: roundAvatarFrame.midX - shownAvatarSize.width / 2.0, y: roundAvatarFrame.midY - shownAvatarSize.height / 2.0), size: shownAvatarSize),
+                    bounds: CGRect(x: stripLeft, y: 0.0, width: width - stripLeft - stripRight, height: containerHeight),
+                    spinBottom: max(subtitleFrame.maxY, usernameFrame.maxY) + 8.0,
+                    contentOffset: contentOffset,
+                    isAvatarExpanded: self.isAvatarExpanded,
+                    isHidden: state.isEditing || isSearching
+                ), dateTimeFormat: presentationData.dateTimeFormat)
+            }
+        } else if let profileGiftsContext, let peer {
             let giftsCoverSize = self.giftsCover.update(
                 transition: ComponentTransition(transition),
                 component: AnyComponent(PeerInfoGiftsCoverComponent(

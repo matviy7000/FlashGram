@@ -127,6 +127,7 @@ import QrStudioScreen
 import PeerInfoData
 import PeerInfoPanes
 import PeerInfoCommon
+import ProfileScreen // GHOST: SettingsGiftOrbits
 
 public enum PeerInfoAvatarEditingMode {
     case generic
@@ -1405,6 +1406,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.view.addSubview(self.edgeEffectView)
         
         self.addSubnode(self.headerNode)
+        self.headerNode.settingsGiftOrbits?.installGesture(on: self.view, scrollView: self.scrollNode.view) // GHOST
         self.scrollNode.view.isScrollEnabled = !self.isMediaOnly
         
         self.paneContainerNode.chatControllerInteraction = self.chatInterfaceInteraction
@@ -2520,7 +2522,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             var found = false
             if let state = profileGifts.currentState {
                 for gift in state.gifts {
-                    if case let .unique(uniqueGift) = gift.gift, uniqueGift.slug == slug {
+                    // GHOST: a drop in the Settings tab may hold an ordinary gift
+                    if SettingsGiftOrbits.isGift(gift, id: slug) {
                         found = true
                         
                         let controller = GiftViewScreen(
@@ -2579,7 +2582,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }
                 }
             }
-            if !found {
+            if !found, SettingsGiftOrbits.hasLink(id: slug) {
                 self.openUrl(url: "https://t.me/nft/\(slug)", concealed: false, external: false)
             }
         }

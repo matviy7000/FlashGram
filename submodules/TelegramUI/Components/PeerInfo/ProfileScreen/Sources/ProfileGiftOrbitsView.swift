@@ -74,10 +74,17 @@ final class ProfileGiftOrbitsView {
     /// A container of drops: it renders nothing of its own and takes no touches (the page's recognizer does, Task 4).
     final class ContainerView: UIView {
         var accessibilityProvider: (() -> [Any])?
+        /// GHOST: the container came on screen or left it (`SettingsGiftOrbits`).
+        var windowUpdated: (() -> Void)?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             self.isUserInteractionEnabled = false
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            self.windowUpdated?()
         }
 
         required init?(coder: NSCoder) {

@@ -392,6 +392,21 @@ Pinned collectibles, as in Telegram; a profile with none of them (or only the wo
 gifts, collectibles first, an ordinary gift once for all its copies (`profileOrbitGifts`, `profileOrbitGiftId`). Gifts the
 owner hid never orbit. A profile with no gifts, a group and a bot have no drops.
 
+## The drops on today's Settings tab (2026-12-24)
+
+The Settings tab is today's `PeerInfoScreen` (Settings v2 lacks FlashGram's rows), so `SettingsGiftOrbits`
+(`Settings/SettingsGiftOrbits.swift`) brings profile v2's drops into its header, in place of the flat cover
+(`PeerInfoGiftsCoverComponent`, kept for the old profile). `PeerInfoHeaderNode` owns it when `isSettings`: the back
+container under `regularContentNode`, the front one over it, both screen-fixed, fed on every header pass.
+- It has its own `ProfileMotion` and driver. The old header's photo opens as a flag, so its `.expand` runs here; the pull
+  moves the old avatar the whole way and a drop 0.6 of it, so the orbits' centre takes the other 0.4.
+- The clock stops when the containers leave the window (another tab, a chat on top), when the drops are drawn in, and
+  while editing or searching.
+- `ggSettingsTabRefreshing` makes a new gifts context, empty until loaded: the drops stay until it is `.ready`.
+- The gesture sits on the screen's view, and `interactiveTransitionGestureRecognizerTest` keeps the swipe between tabs
+  off the rings; from the rows tabs swipe as before.
+- `PeerInfoScreen` depends on `ProfileScreen` for it: never the other way round.
+
 ## Gifts on open, and the glass-morph menus (2026-11-17)
 
 **The gifts spring in with the open.**
