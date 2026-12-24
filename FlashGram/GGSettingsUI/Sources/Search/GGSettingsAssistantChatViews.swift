@@ -665,13 +665,17 @@ final class GGAssistantThinkingCell: UITableViewCell {
     }
 }
 
-/// What an empty chat shows: who this is and four things to try.
+/// What an empty chat shows: who this is, what it is for and four things to try.
 final class GGAssistantWelcomeCell: UITableViewCell {
+    typealias Ability = (symbol: String, title: String, detail: String)
     static let identifier = "welcome"
     private let halo = CAGradientLayer()
     private let emblem = UIImageView()
     private let title = ggAssistantLabel(.title1, weight: .heavy)
     private let body = ggAssistantLabel(.body)
+    private let plate = GGAssistantPlate()
+    private let abilities = UIStackView()
+    private let start = ggAssistantLabel(.headline)
     private let note = ggAssistantLabel(.caption1)
     private let grid = UIStackView()
 
@@ -685,13 +689,23 @@ final class GGAssistantWelcomeCell: UITableViewCell {
         self.contentView.layer.addSublayer(self.halo)
         self.emblem.contentMode = .scaleAspectFit
         for label in [self.title, self.body, self.note] { label.textAlignment = .center }
+        self.start.accessibilityTraits = .header
         self.grid.axis = .vertical
         self.grid.spacing = 10
-        let stack = UIStackView(arrangedSubviews: [self.emblem, self.title, self.body, self.grid, self.note])
+        self.abilities.axis = .vertical
+        self.abilities.spacing = 16
+        let card = UIView()
+        for view in [self.plate, self.abilities] as [UIView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(view)
+        }
+        let stack = UIStackView(arrangedSubviews: [self.emblem, self.title, self.body, card, self.start, self.grid, self.note])
         stack.axis = .vertical
         stack.spacing = 8
         stack.setCustomSpacing(14, after: self.emblem)
-        stack.setCustomSpacing(26, after: self.body)
+        stack.setCustomSpacing(20, after: self.body)
+        stack.setCustomSpacing(24, after: card)
+        stack.setCustomSpacing(12, after: self.start)
         stack.setCustomSpacing(18, after: self.grid)
         stack.translatesAutoresizingMaskIntoConstraints = false
         self.contentView.addSubview(stack)
@@ -700,17 +714,26 @@ final class GGAssistantWelcomeCell: UITableViewCell {
             stack.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -16),
             stack.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -20),
-            self.emblem.heightAnchor.constraint(equalToConstant: 104)
+            self.emblem.heightAnchor.constraint(equalToConstant: 104),
+            self.plate.topAnchor.constraint(equalTo: card.topAnchor), self.plate.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            self.plate.leadingAnchor.constraint(equalTo: card.leadingAnchor), self.plate.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            self.abilities.topAnchor.constraint(equalTo: card.topAnchor, constant: 16), self.abilities.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            self.abilities.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14), self.abilities.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14)
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(title: String, body: String, note: String, suggestions: [GGAssistantButton], style: GGAssistantStyle) {
+    func update(title: String, body: String, abilities: [Ability], start: String, note: String, suggestions: [GGAssistantButton], style: GGAssistantStyle) {
         self.title.text = title
         self.title.textColor = style.text
         self.body.text = body
         self.body.textColor = style.secondary
+        self.plate.update(fill: [style.card], edge: style.border, radius: 22)
+        for view in self.abilities.arrangedSubviews { view.removeFromSuperview() }
+        for ability in abilities { self.abilities.addArrangedSubview(Self.row(ability, style: style)) }
+        self.start.text = start
+        self.start.textColor = style.text
         self.note.text = note
         self.note.textColor = style.secondary
         self.emblem.image = style.emblem ?? ggAssistantImage("bolt.fill", 76, .bold)
@@ -734,6 +757,31 @@ final class GGAssistantWelcomeCell: UITableViewCell {
         breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         breathe.isRemovedOnCompletion = false
         self.halo.add(breathe, forKey: "breathe")
+    }
+
+    private static func row(_ ability: Ability, style: GGAssistantStyle) -> UIView {
+        let icon = UIImageView(image: ggAssistantImage(ability.symbol, 17))
+        icon.tintColor = style.accent
+        icon.contentMode = .center
+        icon.backgroundColor = style.accent.withAlphaComponent(0.16)
+        icon.layer.cornerRadius = 11
+        icon.layer.cornerCurve = .continuous
+        let title = ggAssistantLabel(.subheadline, weight: .semibold)
+        title.text = ability.title
+        title.textColor = style.text
+        let detail = ggAssistantLabel(.footnote)
+        detail.text = ability.detail
+        detail.textColor = style.secondary
+        let words = UIStackView(arrangedSubviews: [title, detail])
+        words.axis = .vertical
+        words.spacing = 2
+        let row = UIStackView(arrangedSubviews: [icon, words])
+        row.alignment = .center
+        row.spacing = 12
+        NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: 38), icon.heightAnchor.constraint(equalToConstant: 38)])
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = ability.title + ". " + ability.detail
+        return row
     }
 
     override func layoutSubviews() {

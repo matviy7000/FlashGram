@@ -805,7 +805,12 @@ final class GGSettingsAssistantChatController: ViewController, UITableViewDataSo
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let style = self.style
         if self.messages.isEmpty, let cell = tableView.dequeueReusableCell(withIdentifier: GGAssistantWelcomeCell.identifier, for: indexPath) as? GGAssistantWelcomeCell {
-            cell.update(title: GGStrings.Menu.Assistant.title, body: GGStrings.Menu.Assistant.prompt, note: GGStrings.Menu.Assistant.historyRetention, suggestions: self.suggestionButtons, style: style)
+            cell.update(title: GGStrings.Menu.Assistant.title, body: GGStrings.Menu.Assistant.prompt, abilities: [
+                ("slider.horizontal.3", GGStrings.Menu.Assistant.aboutSettings, GGStrings.Menu.Assistant.aboutSettingsInfo),
+                ("music.note", GGStrings.Menu.Assistant.aboutMusic, GGStrings.Menu.Assistant.aboutMusicInfo),
+                ("bubble.left.and.bubble.right.fill", GGStrings.Menu.Assistant.aboutChats, GGStrings.Menu.Assistant.aboutChatsInfo),
+                ("flag.checkered", GGStrings.Menu.Assistant.aboutRace, GGStrings.Menu.Assistant.aboutRaceInfo)
+            ], start: GGStrings.Menu.Assistant.aboutStart, note: GGStrings.Menu.Assistant.historyRetention, suggestions: self.suggestionButtons, style: style)
             return cell
         }
         if !self.messages.indices.contains(indexPath.row), let cell = tableView.dequeueReusableCell(withIdentifier: GGAssistantThinkingCell.identifier, for: indexPath) as? GGAssistantThinkingCell {

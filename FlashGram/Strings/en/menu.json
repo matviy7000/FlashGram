@@ -37,7 +37,7 @@
   "menu.assistant.modelVerifying": "100% · Verifying file…",
   "menu.assistant.noResults": "That is not quite clear. Say it another way, or try one of these.",
   "menu.assistant.placeholder": "Write a message",
-  "menu.assistant.prompt": "I change settings, play music, and open chats and Formula 1. Write as you like.",
+  "menu.assistant.prompt": "I'm the assistant inside FlashGram. Write what you need in your own words, and I'll do it for you.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "Send",
   "menu.assistant.title": "FlashGram AI",
@@ -250,5 +250,14 @@
   "menu.assistant.suggestStorm": "Storm lightning to maximum",
   "menu.assistant.suggestGhost": "Is ghost mode on?",
   "menu.assistant.suggestUndo": "Undo that",
-  "menu.assistant.suggestHelp": "What can you do?"
+  "menu.assistant.suggestHelp": "What can you do?",
+  "menu.assistant.aboutSettings": "Settings",
+  "menu.assistant.aboutSettingsInfo": "I find, turn on or change FlashGram settings. Changes can be undone.",
+  "menu.assistant.aboutMusic": "Music",
+  "menu.assistant.aboutMusicInfo": "I play your songs and playlists, pause and skip.",
+  "menu.assistant.aboutChats": "Chats",
+  "menu.assistant.aboutChatsInfo": "I open the chat you need and prepare the text. You always send it yourself.",
+  "menu.assistant.aboutRace": "Formula 1",
+  "menu.assistant.aboutRaceInfo": "I tell you when the next race is and who leads the championship.",
+  "menu.assistant.aboutStart": "Try it"
 }

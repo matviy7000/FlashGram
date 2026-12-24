@@ -9986,6 +9986,51 @@ public enum GGStrings {
         }
 
         public enum Assistant {
+            /// Chats
+            public static var aboutChats: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutChats")
+            }
+
+            /// I open the chat you need and prepare the text. You always send it yourself.
+            public static var aboutChatsInfo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutChatsInfo")
+            }
+
+            /// Music
+            public static var aboutMusic: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutMusic")
+            }
+
+            /// I play your songs and playlists, pause and skip.
+            public static var aboutMusicInfo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutMusicInfo")
+            }
+
+            /// Formula 1
+            public static var aboutRace: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutRace")
+            }
+
+            /// I tell you when the next race is and who leads the championship.
+            public static var aboutRaceInfo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutRaceInfo")
+            }
+
+            /// Settings
+            public static var aboutSettings: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutSettings")
+            }
+
+            /// I find, turn on or change FlashGram settings. Changes can be undone.
+            public static var aboutSettingsInfo: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutSettingsInfo")
+            }
+
+            /// Try it
+            public static var aboutStart: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.aboutStart")
+            }
+
             /// It is already so.
             public static var already: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.already")
@@ -10206,7 +10251,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.placeholder")
             }
 
-            /// I change settings, play music, and open chats and Formula 1. Write as you like.
+            /// I'm the assistant inside FlashGram. Write what you need in your own words, and I'll do it for you.
             public static var prompt: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.prompt")
             }

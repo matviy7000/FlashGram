@@ -37,7 +37,7 @@
   "menu.assistant.modelVerifying": "100% · Проверка файла…",
   "menu.assistant.noResults": "Не совсем понятно. Скажи иначе или попробуй что-то из этого.",
   "menu.assistant.placeholder": "Напиши сообщение",
-  "menu.assistant.prompt": "Меняю настройки, включаю музыку, открываю чаты и Формулу 1. Пиши как удобно.",
+  "menu.assistant.prompt": "Я помощник во FlashGram. Напиши обычными словами, что нужно, и я сделаю это за тебя.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "Отправить",
   "menu.assistant.title": "FlashGram AI",
@@ -258,5 +258,14 @@
   "menu.assistant.suggestStorm": "Молнии на максимум",
   "menu.assistant.suggestGhost": "Включён ли режим призрака?",
   "menu.assistant.suggestUndo": "Верни как было",
-  "menu.assistant.suggestHelp": "Что ты умеешь?"
+  "menu.assistant.suggestHelp": "Что ты умеешь?",
+  "menu.assistant.aboutSettings": "Настройки",
+  "menu.assistant.aboutSettingsInfo": "Найду, включу или изменю настройки FlashGram. Изменения можно отменить.",
+  "menu.assistant.aboutMusic": "Музыка",
+  "menu.assistant.aboutMusicInfo": "Включу твою песню или плейлист, поставлю на паузу, переключу дальше.",
+  "menu.assistant.aboutChats": "Чаты",
+  "menu.assistant.aboutChatsInfo": "Открою нужный чат и подготовлю текст. Отправляешь всегда ты.",
+  "menu.assistant.aboutRace": "Формула 1",
+  "menu.assistant.aboutRaceInfo": "Подскажу, когда следующая гонка и кто лидирует в чемпионате.",
+  "menu.assistant.aboutStart": "Попробуй"
 }

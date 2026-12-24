@@ -37,7 +37,7 @@
   "menu.assistant.modelVerifying": "100% · جارٍ التحقق من الملف…",
   "menu.assistant.noResults": "الطلب غير واضح تمامًا. أعد صياغته أو جرّب أحد هذه الاقتراحات.",
   "menu.assistant.placeholder": "اكتب رسالة",
-  "menu.assistant.prompt": "أغيّر الإعدادات وأشغّل الموسيقى وأفتح الدردشات والفورمولا 1. اكتب كما تشاء.",
+  "menu.assistant.prompt": "أنا المساعد داخل FlashGram. اكتب ما تحتاجه بكلماتك المعتادة وسأنفّذه عنك.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "إرسال",
   "menu.assistant.title": "FlashGram AI",
@@ -266,5 +266,14 @@
   "menu.assistant.suggestStorm": "البرق إلى الحد الأقصى",
   "menu.assistant.suggestGhost": "هل وضع الشبح مفعّل؟",
   "menu.assistant.suggestUndo": "تراجع",
-  "menu.assistant.suggestHelp": "ماذا يمكنك أن تفعل؟"
+  "menu.assistant.suggestHelp": "ماذا يمكنك أن تفعل؟",
+  "menu.assistant.aboutSettings": "الإعدادات",
+  "menu.assistant.aboutSettingsInfo": "أجد إعدادات FlashGram وأشغّلها أو أغيّرها. ويمكن التراجع عن التغييرات.",
+  "menu.assistant.aboutMusic": "الموسيقى",
+  "menu.assistant.aboutMusicInfo": "أشغّل أغانيك وقوائمك وأوقفها مؤقتًا وأنتقل إلى التالية.",
+  "menu.assistant.aboutChats": "الدردشات",
+  "menu.assistant.aboutChatsInfo": "أفتح الدردشة المطلوبة وأجهّز النص. أنت من يرسله دائمًا.",
+  "menu.assistant.aboutRace": "فورمولا 1",
+  "menu.assistant.aboutRaceInfo": "أخبرك بموعد السباق القادم ومن يتصدّر البطولة.",
+  "menu.assistant.aboutStart": "جرّب"
 }

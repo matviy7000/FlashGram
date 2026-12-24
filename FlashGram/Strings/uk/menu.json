@@ -37,7 +37,7 @@
   "menu.assistant.modelVerifying": "100% · Перевірка файлу…",
   "menu.assistant.noResults": "Не зовсім зрозуміло. Скажи інакше або спробуй щось із цього.",
   "menu.assistant.placeholder": "Напиши повідомлення",
-  "menu.assistant.prompt": "Змінюю налаштування, вмикаю музику, відкриваю чати й Формулу 1. Пиши як зручно.",
+  "menu.assistant.prompt": "Я помічник у FlashGram. Напиши звичайними словами, що потрібно, і я зроблю це за тебе.",
   "menu.assistant.result": "{setting} · {value}",
   "menu.assistant.run": "Надіслати",
   "menu.assistant.title": "FlashGram AI",
@@ -258,5 +258,14 @@
   "menu.assistant.suggestStorm": "Блискавки на максимум",
   "menu.assistant.suggestGhost": "Чи увімкнено режим привида?",
   "menu.assistant.suggestUndo": "Поверни як було",
-  "menu.assistant.suggestHelp": "Що ти вмієш?"
+  "menu.assistant.suggestHelp": "Що ти вмієш?",
+  "menu.assistant.aboutSettings": "Налаштування",
+  "menu.assistant.aboutSettingsInfo": "Знайду, увімкну або зміню налаштування FlashGram. Зміни можна скасувати.",
+  "menu.assistant.aboutMusic": "Музика",
+  "menu.assistant.aboutMusicInfo": "Увімкну твою пісню чи плейлист, поставлю на паузу, перемкну далі.",
+  "menu.assistant.aboutChats": "Чати",
+  "menu.assistant.aboutChatsInfo": "Відкрию потрібний чат і підготую текст. Надсилаєш завжди ти.",
+  "menu.assistant.aboutRace": "Формула 1",
+  "menu.assistant.aboutRaceInfo": "Підкажу, коли наступна гонка й хто лідирує в чемпіонаті.",
+  "menu.assistant.aboutStart": "Спробуй"
 }
