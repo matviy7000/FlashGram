@@ -320,7 +320,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private var appliedBarIconColor: UIColor?
     private var layout: ContainerViewLayout?
     private let subscriptions = DisposableSet()
-    private let variants = MetaDisposable()
+    fileprivate let variants = MetaDisposable()
     fileprivate var musicAccent: UIColor {
         let dark = self.session.context.sharedContext.currentPresentationData.with { $0.theme.overallDarkAppearance }
         return GGMusicAppearance.current.accent(dark: self.isFullPlayer || dark)
@@ -1598,16 +1598,35 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             if started {
                 didStart?()
             } else {
-                self?.offerSimilarRecordings(for: track)
+                self?.offerSimilarRecordings(for: track, mayPresent: mayStart) { [weak self] chosen in
+                    self?.session.playRecording(chosen, next: next, mayStart: mayStart) { [weak self] started in
+                        guard mayStart() else { return }
+                        if started { didStart?() } else { self?.toast(GGStrings.Music.networkAudioUnavailable) }
+                    }
+                }
             }
         }
     }
 
     /// The exact recording could not be found or fetched. The lookup already
     /// falls back to the closest upload of the same song; when even that is
-    /// missing, a short toast says so without stopping the list with a dialog.
-    func offerSimilarRecordings(for track: GGMusicTrack) {
-        self.toast(GGStrings.Music.networkAudioUnavailable)
+    /// missing, the listener chooses among other recordings of it: a live
+    /// version, remix or cover never replaces the named song by itself.
+    /// Without any, a short toast says so.
+    func offerSimilarRecordings(for track: GGMusicTrack, mayPresent: @escaping () -> Bool,
+                                choose: @escaping (GGMusicTrack) -> Void) {
+        self.variants.set((GGMusicYouTubeAudio.suggestions(track) |> deliverOnMainQueue).start(next: { [weak self] rows in
+            guard let self, mayPresent() else { return }
+            guard !rows.isEmpty else {
+                self.toast(GGStrings.Music.networkAudioUnavailable)
+                return
+            }
+            self.presentOptions(title: GGStrings.Music.similarRecordings, options: rows.map { row in
+                let performer = row.performer.hasSuffix(" - Topic") ? String(row.performer.dropLast(8)) : row.performer
+                let details = [performer, Self.playerTime(Double(row.duration))].filter { !$0.isEmpty }.joined(separator: " · ")
+                return GGMusicOption(title: row.title, icon: "music.note", details: details) { choose(row) }
+            })
+        }))
     }
 
     /// A non-blocking message at the bottom of the screen.
@@ -2237,7 +2256,7 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
             self.session.startDownloads([track], action: action) { [weak self] available in
                 guard let self, mayPlay() else { return }
                 if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
-                else { self.offerSimilarRecordings(for: track) }
+                else { self.offerSimilarRecordings(for: track, shuffled: shuffled, mayPlay: mayPlay) }
             }
             return
         }
@@ -2245,7 +2264,32 @@ final class GGMusicPlaylistController: GGMusicScreen, UIDocumentPickerDelegate {
         // the tap: resolve and play this recording directly instead.
         self.session.playRecording(track, mayStart: mayPlay) { [weak self] started in
             guard let self, mayPlay() else { return }
-            if !started { self.offerSimilarRecordings(for: track) }
+            if !started { self.offerSimilarRecordings(for: track, shuffled: shuffled, mayPlay: mayPlay) }
+        }
+    }
+
+    /// The recording chosen here is saved for the playlist's own row, so the row
+    /// plays at once from now on, in the car and from the widget too. "Remove
+    /// downloads" takes it back.
+    private func offerSimilarRecordings(for track: GGMusicTrack, shuffled: Bool, mayPlay: @escaping () -> Bool) {
+        self.offerSimilarRecordings(for: track, mayPresent: mayPlay) { [weak self] chosen in
+            guard let self, mayPlay() else { return }
+            self.session.preview(track)
+            self.variants.set((GGMusicYouTubeAudio.lookup(chosen) |> deliverOnMainQueue).start(next: { [weak self] source in
+                guard let self, mayPlay() else { return }
+                let action = self.session.libraryAction()
+                guard let source, !self.session.isDownloading, self.session.consume(action) else {
+                    self.session.playRecording(chosen, mayStart: mayPlay) { [weak self] started in
+                        if !started, mayPlay() { self?.toast(GGStrings.Music.networkAudioUnavailable) }
+                    }
+                    return
+                }
+                self.session.startDownloads([track], action: action, mode: .direct(source)) { [weak self] available in
+                    guard let self, mayPlay() else { return }
+                    if let available { self.session.play(available, in: self.id, shuffled: shuffled) }
+                    else { self.toast(GGStrings.Music.networkAudioUnavailable) }
+                }
+            }))
         }
     }
 

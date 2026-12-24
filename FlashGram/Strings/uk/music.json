@@ -75,6 +75,7 @@
   "music.serviceImportFailed": "Не вдалося імпортувати треки за цим посиланням.",
   "music.serviceImportLimit": "Відповідь сервісу перевищила обмеження розміру.",
   "music.shuffle": "Перемішати",
+  "music.similarRecordings": "Саме цей запис не знайшовся. Ось схожі:",
   "music.sleepTimer": "Таймер сну",
   "music.songAddedToPlaylist": "Додано до «{name}»",
   "music.songSearchFailed": "Не вдалося знайти пісні. Перевір з’єднання та спробуй ще раз.",

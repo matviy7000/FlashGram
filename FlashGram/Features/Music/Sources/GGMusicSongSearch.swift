@@ -169,11 +169,49 @@ enum GGMusicSongSearch {
     }
 
     private static func fetch(_ request: GGNetworkRequest) -> Signal<Data?, NoError> {
-        return GGNetwork.shared.fetch(request)
-        |> map { $0.data }
-        |> `catch` { _ -> Signal<Data?, NoError> in .single(nil) }
-        |> timeout(7.0, queue: .mainQueue(), alternate: .single(nil))
+        let pause = request.url.host == "music.youtube.com" ? self.musicPause : nil
+        if let pause, pause.isActive { return .single(nil) }
+        let late = Signal<Data?, NoError> { subscriber in
+            pause?.start(seconds: 60)
+            subscriber.putNext(nil)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        let answer = GGNetwork.shared.fetch(request) |> map { $0.data }
+        return answer
+        |> `catch` { error -> Signal<Data?, GGNetworkError> in
+            // A dropped connection gets one more try; an answer that refuses does not.
+            guard error == .network else { return .fail(error) }
+            return answer |> delay(1.0, queue: .mainQueue())
+        }
+        |> `catch` { error -> Signal<Data?, NoError> in
+            if case let .http(code) = error, code == 403 || code == 429 { pause?.start(seconds: 15 * 60) }
+            return .single(nil)
+        }
+        |> timeout(7.0, queue: .mainQueue(), alternate: late)
     }
+
+    /// YouTube Music turns a network away when it has had enough requests from it
+    /// (403 or 429, after several seconds each time). It is then left alone for a
+    /// while and the ordinary search answers at once.
+    final class Pause {
+        private let lock = NSLock()
+        private var end = Date.distantPast
+
+        var isActive: Bool {
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            return Date() < self.end
+        }
+
+        func start(seconds: Double) {
+            self.lock.lock()
+            self.end = max(self.end, Date().addingTimeInterval(seconds))
+            self.lock.unlock()
+        }
+    }
+
+    private static let musicPause = Pause()
 
     static func musicResults(_ data: Data) -> [GGMusicTrack]? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

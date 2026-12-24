@@ -75,6 +75,7 @@
   "music.serviceImportFailed": "Не удалось импортировать треки по этой ссылке.",
   "music.serviceImportLimit": "Ответ сервиса превысил лимит размера.",
   "music.shuffle": "Перемешать",
+  "music.similarRecordings": "Именно эта запись не нашлась. Вот похожие:",
   "music.sleepTimer": "Таймер сна",
   "music.songAddedToPlaylist": "Добавлено в «{name}»",
   "music.songSearchFailed": "Не удалось найти песни. Проверьте подключение и повторите попытку.",

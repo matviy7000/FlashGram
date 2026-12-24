@@ -5,6 +5,8 @@ import Display
 struct GGMusicOption {
     let title: String
     let icon: String
+    /// A smaller second line.
+    var details: String? = nil
     var enabled = true
     var destructive = false
     let action: () -> Void
@@ -43,7 +45,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
             sheet.prefersGrabberVisible = true
             sheet.preferredCornerRadius = 24
             if content == nil, #available(iOS 16.0, *) {
-                let height = CGFloat(options.count + 1) * 58 + 76
+                let height = options.reduce(CGFloat(58 + 76)) { $0 + ($1.details == nil ? 58 : 96) }
                 sheet.detents = [.custom { min(height, $0.maximumDetentValue) }]
             } else {
                 sheet.detents = [.medium(), .large()]
@@ -202,6 +204,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
             configuration.baseBackgroundColor = isConfirmation ? (palette.map { UIColor(rgb: $0.action) } ?? accent) : rowColor
             configuration.baseForegroundColor = isConfirmation ? .white : option.destructive ? .systemRed : textColor
             configuration.title = option.title
+            configuration.subtitle = option.details
             configuration.imagePadding = 14
             configuration.image = UIImage(systemName: option.icon)?.withTintColor(isConfirmation ? .white : option.destructive ? .systemRed : accent, renderingMode: .alwaysOriginal)
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 12)

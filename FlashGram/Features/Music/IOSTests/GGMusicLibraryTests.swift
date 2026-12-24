@@ -464,6 +464,24 @@ final class GGMusicLibraryTests: GGMusicTestCase {
             candidate: .init(track: wrongArtist, description: "", verified: true)))
     }
 
+    func testSimilarRecordingsAreTheSameSongAndTheClosestVersionFirst() {
+        let track = GGMusicTrack(url: "https://open.spotify.com/track/5jtuNQWGByEkBzBUlN4rWS",
+                                 title: "X Gon' Give It To Ya - 1950s Soul", performer: "19s Soulers", duration: 167)
+        func row(_ id: String, _ title: String, _ performer: String, _ duration: Int) -> GGMusicTrack {
+            return GGMusicTrack(url: "https://music.youtube.com/watch?v=\(id)", title: title, performer: performer, duration: duration)
+        }
+        let rows = [
+            row("00000000001", "DMX - X Gon' Give It To Ya", "DMX", 219),
+            row("00000000002", "X Gon Give It To Ya | 1950s Soul Version", "Soul Legends Hip Hop", 300),
+            row("00000000003", "X-Gon' Give It To Ya (1950s Uptempo Soul Version)", "Jukebox Johnny 50s - Topic", 180),
+            row("00000000004", "X Gon\u{2019} Give It To Ya (1950s Soul Version) REACTION", "Somebody", 170),
+            row("00000000005", "X Gon\u{2019} Give It To Ya (1950s Soul Version)", "Soul Legends Reimagined", 391),
+            row("00000000006", "Hustlin' - 1950's Soul Version", "Soul'd Out", 167),
+            row("00000000003", "X-Gon' Give It To Ya (1950s Uptempo Soul Version)", "Jukebox Johnny 50s - Topic", 180),
+        ]
+        XCTAssertEqual(GGMusicYouTubeAudio.similarRecordings(rows, to: track).map(\.duration), [180, 300, 219])
+    }
+
     func testSpotifyPagesKeepUnindexedRowsAndReconcileLaterPositions() {
         let first = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
         let second = "https://open.spotify.com/track/ZYXWVUTSRQPONMLKJIHGFE"

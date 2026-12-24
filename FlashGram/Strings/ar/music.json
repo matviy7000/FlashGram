@@ -75,6 +75,7 @@
   "music.serviceImportFailed": "تعذّر استيراد المقاطع من هذا الرابط.",
   "music.serviceImportLimit": "تجاوز ردّ الخدمة الحد المسموح للحجم.",
   "music.shuffle": "تشغيل عشوائي",
+  "music.similarRecordings": "لم يُعثر على هذا التسجيل تحديدًا. إليك تسجيلات مشابهة:",
   "music.sleepTimer": "مؤقت النوم",
   "music.songAddedToPlaylist": "تمت الإضافة إلى {name}",
   "music.songSearchFailed": "تعذّر البحث عن أغانٍ. تحقّق من الاتصال وحاول مجددًا.",

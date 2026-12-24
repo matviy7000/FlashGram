@@ -162,9 +162,10 @@ enum GGMusicYouTubeAudio {
     private static func bestVideo(_ query: String, matching track: GGMusicTrack) -> Signal<String?, NoError> {
         let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         guard !query.isEmpty else { return .single(nil) }
-        return GGMusicSongSearch.search(query)
+        return GGMusicSongSearch.rawMusicSearch(query)
+        |> mapToSignal { GGMusicSongSearch.resolveDurations($0) }
         |> mapToSignal { rows -> Signal<String?, NoError> in
-            if let videoID = self.closestVideo(rows ?? [], to: track) { return .single(videoID) }
+            if let videoID = self.closestVideo(rows, to: track) { return .single(videoID) }
             // The catalogue answers with the original when it does not know a cover, which is often only a video.
             return GGMusicSongSearch.videoSearch(query) |> map { self.closestVideo($0, to: track) }
         }
@@ -339,42 +340,53 @@ enum GGMusicYouTubeAudio {
         return GGMusicRecordingMatch(sameISRC: false, durationDifference: difference)
     }
 
-    /// Non-exact rows with the same artist or a related title, for the
-    /// "exact recording not found" alert. They are never substituted silently.
+    /// Other recordings of the same song, for the listener to choose from when
+    /// the exact one is not found. They are never substituted silently.
     static func suggestions(_ track: GGMusicTrack) -> Signal<[GGMusicTrack], NoError> {
         guard track.canSearchFullAudio, track.recording != nil else { return .single([]) }
-        let referenceCredits = self.credits(title: track.title, performer: track.performer)
-        return GGMusicSongSearch.rawMusicSearch(track.title + " " + track.performer)
-        |> map { rows -> [GGMusicTrack] in
-            var seen = Set<String>()
-            return rows.filter { row in
-                guard let url = row.externalURL, row.recording != nil,
-                      !self.creditsMatch(track, row), seen.insert(url).inserted else { return false }
-                let candidateCredits = self.credits(title: row.title, performer: row.performer)
-                let sameArtist = !referenceCredits.artists.isDisjoint(with: candidateCredits.artists)
-                let relatedTitle = !candidateCredits.title.isEmpty && !referenceCredits.title.isEmpty && (
-                    candidateCredits.title.contains(referenceCredits.title)
-                    || referenceCredits.title.contains(candidateCredits.title)
-                )
-                return sameArtist || relatedTitle
-            }
-        }
-        |> mapToSignal { rows -> Signal<[GGMusicTrack], NoError> in
-            guard !rows.isEmpty else { return .single([]) }
-            return GGMusicSongSearch.resolveDurations(rows)
-            |> map { rows in
-                rows.filter { row in
-                    guard row.canFindFullAudio else { return false }
-                    return GGMusicRecordingMatch.score(reference: track, recording: row.recording,
-                                                       duration: Double(row.duration), isrc: nil) == nil
-                }
-                .sorted { abs($0.duration - track.duration) < abs($1.duration - track.duration) }
-                .prefix(5).map { $0 }
-            }
-        }
+        let query = String((track.title + " " + track.performer).trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        let catalogue = GGMusicSongSearch.rawMusicSearch(query) |> mapToSignal { GGMusicSongSearch.resolveDurations($0) }
+        return combineLatest(catalogue, GGMusicSongSearch.videoSearch(query))
+        |> map { self.similarRecordings($0 + $1, to: track) }
         |> timeout(11.0, queue: .mainQueue(), alternate: .single([]))
         |> then(.single([]))
         |> take(1)
+    }
+
+    /// The same song comes first by its artist, then by the words that describe
+    /// the version ("1950s Soul"), then by its length.
+    static func similarRecordings(_ rows: [GGMusicTrack], to track: GGMusicTrack) -> [GGMusicTrack] {
+        func words(_ title: String) -> [String] {
+            return self.credits(title: title, performer: "").title.split(separator: " ").map(String.init)
+        }
+        let own = words(track.title)
+        // "Song - 1950s Soul" and "Song (1950s Soul)" both name the song first.
+        var name = own
+        for mark in [" - ", " \u{2013} ", " \u{2014} ", "(", "["] {
+            guard let range = track.title.range(of: mark) else { continue }
+            let start = words(String(track.title[..<range.lowerBound]))
+            if !start.isEmpty, start.count < name.count { name = start }
+        }
+        guard !name.isEmpty else { return [] }
+        let version = Set(own).subtracting(name)
+        let artists = self.credits(title: track.title, performer: track.performer).artists
+        let otherThanSongs = Set(["reaction", "karaoke", "tutorial", "mashup"]).subtracting(own)
+
+        var seen = Set<String>()
+        let similar = rows.enumerated().compactMap { index, row -> (row: GGMusicTrack, score: Int, difference: Int, index: Int)? in
+            guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted, row.duration > 0 else { return nil }
+            let title = words(row.title)
+            guard (" " + title.joined(separator: " ") + " ").contains(" " + name.joined(separator: " ") + " "),
+                  otherThanSongs.isDisjoint(with: title) else { return nil }
+            if track.duration > 0, row.duration * 2 < track.duration || row.duration > track.duration * 2 { return nil }
+            let sameArtist = !artists.isDisjoint(with: self.credits(title: row.title, performer: row.performer).artists)
+            return (row, version.intersection(title).count + (sameArtist ? 2 : 0), abs(row.duration - track.duration), index)
+        }
+        return similar.sorted {
+            if $0.score != $1.score { return $0.score > $1.score }
+            if track.duration > 0, $0.difference != $1.difference { return $0.difference < $1.difference }
+            return $0.index < $1.index
+        }.prefix(5).map(\.row)
     }
 
     /// How strictly to enforce the service row's length against YouTube's own

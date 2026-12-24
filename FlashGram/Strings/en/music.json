@@ -75,6 +75,7 @@
   "music.serviceImportFailed": "Could not import tracks from this link.",
   "music.serviceImportLimit": "The service response exceeded the size limit.",
   "music.shuffle": "Shuffle",
+  "music.similarRecordings": "This exact recording was not found. Here are similar ones:",
   "music.sleepTimer": "Sleep timer",
   "music.songAddedToPlaylist": "Added to {name}",
   "music.songSearchFailed": "Couldn’t search for songs. Check your connection and try again.",
