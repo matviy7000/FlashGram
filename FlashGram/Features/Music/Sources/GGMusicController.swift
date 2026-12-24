@@ -1087,14 +1087,19 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         guard let row = self.row(at: indexPath) else {
             cell.disablesInteractiveTransitionGestureRecognizerNow = nil
+            cell.interactiveTransitionGestureRecognizerTest = nil
             return
         }
         switch row {
         case .track, .queuedTrack:
-            // The navigation container normally gives edge swipes priority.
-            cell.disablesInteractiveTransitionGestureRecognizerNow = { true }
+            // A song goes to the queue; the screen's edge and the gap between two songs lead back.
+            cell.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in self?.leadsBack != true }
+            cell.interactiveTransitionGestureRecognizerTest = { [weak cell] point in
+                return cell.map { !Self.isBackSwipeArea(point, in: $0.bounds.size) } ?? false
+            }
         default:
             cell.disablesInteractiveTransitionGestureRecognizerNow = nil
+            cell.interactiveTransitionGestureRecognizerTest = nil
         }
     }
 
@@ -1281,10 +1286,25 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
     }
 
-    private func playNextSwipeIndexPath(_ gesture: UIPanGestureRecognizer) -> IndexPath? {
+    /// There is a screen under this one.
+    private var leadsBack: Bool {
+        return (self.navigationController?.viewControllers.count ?? 0) > 1
+    }
+
+    /// Where in the row of a song a swipe to the right leads back: at the edge of the screen and around the gap between two
+    /// songs, both as wide as a finger needs.
+    private static func isBackSwipeArea(_ point: CGPoint, in size: CGSize) -> Bool {
+        return point.x < 30 || point.y < 9 || point.y > size.height - 9
+    }
+
+    private func playNextSwipeStart(_ gesture: UIPanGestureRecognizer) -> CGPoint {
         let point = gesture.location(in: self.table)
         let translation = gesture.translation(in: self.table)
-        return self.table.indexPathForRow(at: CGPoint(x: point.x - translation.x, y: point.y - translation.y))
+        return CGPoint(x: point.x - translation.x, y: point.y - translation.y)
+    }
+
+    private func playNextSwipeIndexPath(_ gesture: UIPanGestureRecognizer) -> IndexPath? {
+        return self.table.indexPathForRow(at: self.playNextSwipeStart(gesture))
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1295,6 +1315,8 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             ? translation.x > abs(translation.y) * 1.15
             : velocity.x > abs(velocity.y) * 1.15
         guard horizontal, let indexPath = self.playNextSwipeIndexPath(self.playNextSwipe) else { return false }
+        let row = self.table.rectForRow(at: indexPath), start = self.playNextSwipeStart(self.playNextSwipe)
+        if self.leadsBack, Self.isBackSwipeArea(CGPoint(x: start.x - row.minX, y: start.y - row.minY), in: row.size) { return false }
         return self.playNextTrack(at: indexPath) != nil
     }
 
