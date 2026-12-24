@@ -19,8 +19,8 @@ final class GGTextPipelineTests: XCTestCase {
     // MARK: Order
 
     func testOrderIsFixed() {
-        XCTAssertEqual(GGTextPipeline.order, [.wordReplacement, .antiCaps, .hyperlink])
-        let configuration = GGTextPipelineConfiguration(replacementRules: [GGTextReplacementRule(source: "a", replacement: "b")], antiCaps: true, hyperlink: true)
+        XCTAssertEqual(GGTextPipeline.order, [.wordReplacement, .antiCaps, .cleanLinks, .hyperlink])
+        let configuration = GGTextPipelineConfiguration(replacementRules: [GGTextReplacementRule(source: "a", replacement: "b")], antiCaps: true, hyperlink: true, cleanLinks: true)
         XCTAssertEqual(GGTextPipeline.enabledStages(configuration: configuration, context: self.plain, text: "text"), GGTextPipeline.order)
     }
 

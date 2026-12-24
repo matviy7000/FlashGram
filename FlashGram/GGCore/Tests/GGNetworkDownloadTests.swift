@@ -379,6 +379,8 @@ final class GGNetworkDownloadTests: XCTestCase {
         for directory in [true, false] {
             let data = Data([7, 8, 9])
             let fixture = try Fixture(expected: data)
+            fixture.response()
+            fixture.append(data)
             let moved = fixture.directory.appendingPathComponent("original.partial")
             try FileManager.default.moveItem(at: fixture.path, to: moved)
             let child: URL

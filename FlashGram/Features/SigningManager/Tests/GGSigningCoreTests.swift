@@ -675,7 +675,8 @@ final class GGSigningCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: unknown), Data([7]))
         try FileManager.default.removeItem(at: unknown)
         try store.prepare()
-        XCTAssertEqual(removed, [pending.directory])
+        // By name: the system may list the same folder under /private/var instead of /var.
+        XCTAssertEqual(removed.map { $0.lastPathComponent }, [pending.directory.lastPathComponent])
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
 
