@@ -3,6 +3,7 @@ import AsyncDisplayKit
 import Display
 import GGCore
 import GGAppearanceSettings
+import GGFormula1Core
 import TelegramPresentationData
 import AccountContext
 
@@ -125,12 +126,40 @@ final class GGMusicSettingsController: ViewController {
             GGMusicAppearance.playsInCar.set(!playsInCar)
             self?.refresh()
         }, for: .touchUpInside)
+        var buttons = [autoplay]
+        // The first iOS whose CarPlay shows Live Activities.
+        if #available(iOS 26.0, *) {
+            let showsInCar = GGMusicAppearance.showsInCar.value
+            let card = self.choice(GGStrings.Music.carPlayCard, symbol: "circle", selected: showsInCar,
+                                   accent: accent, fill: surface, text: text)
+            card.addAction(UIAction { [weak self] _ in
+                GGMusicAppearance.showsInCar.set(!showsInCar)
+                self?.refresh()
+            }, for: .touchUpInside)
+            buttons.append(card)
+            if showsInCar {
+                let team = F1TeamCar.car(GGMusicAppearance.carTeam.value) ?? F1TeamCar.all[0]
+                let car = self.choice(team.team + " " + team.chassis, symbol: "flag.checkered", selected: false,
+                                      accent: accent, fill: surface, text: text)
+                car.showsMenuAsPrimaryAction = true
+                car.menu = UIMenu(title: GGStrings.Music.carPlayCar, children: F1TeamCar.all.map { other in
+                    UIAction(title: other.team, subtitle: other.chassis, state: other.id == team.id ? .on : .off) { [weak self] _ in
+                        GGMusicAppearance.carTeam.set(other.id)
+                        self?.refresh()
+                    }
+                })
+                car.accessibilityLabel = GGStrings.Music.carPlayCar
+                car.accessibilityValue = team.team
+                buttons.append(car)
+            }
+        }
         let shortcuts = self.choice(GGStrings.Music.carPlayOpenShortcuts, symbol: "arrow.up.forward.app", selected: false,
                                     accent: accent, fill: surface, text: text)
         shortcuts.addAction(UIAction { _ in
             if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
         }, for: .touchUpInside)
-        for button in [autoplay, shortcuts] {
+        buttons.append(shortcuts)
+        for button in buttons {
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
             self.stack.addArrangedSubview(button)
         }
@@ -139,6 +168,7 @@ final class GGMusicSettingsController: ViewController {
         carPlayInfo.font = .preferredFont(forTextStyle: .footnote)
         carPlayInfo.textColor = data.theme.list.itemSecondaryTextColor
         carPlayInfo.text = GGStrings.Music.carPlayInfo
+        if #available(iOS 26.0, *) { carPlayInfo.text = GGStrings.Music.carPlayInfo + "\n\n" + GGStrings.Music.carPlayCardInfo }
         self.stack.addArrangedSubview(carPlayInfo)
     }
 

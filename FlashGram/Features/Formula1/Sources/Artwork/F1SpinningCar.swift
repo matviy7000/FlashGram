@@ -9,18 +9,20 @@ import UIKit
 public struct F1SpinningCar: View {
     /// Pictures a second. A turn takes ten seconds: the last digit of a clock.
     static let rate = 12
-    private let team: String, height: CGFloat, start: Date
+    private let team: String, height: CGFloat, start: Date, hasStill: Bool
 
-    /// Nothing but the still is drawn without the team's fonts.
-    public init(team: String, height: CGFloat, now: Date = Date()) {
+    /// Nothing but the still is drawn without the team's fonts. A Live Activity with a picture larger than itself may not
+    /// come at all, so there the film goes without one.
+    public init(team: String, height: CGFloat, now: Date = Date(), hasStill: Bool = true) {
         self.team = team
         self.height = height
+        self.hasStill = hasStill
         // In the past, so that every clock counts up.
         self.start = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60 - 120)
     }
 
     /// Another film made in the same way: the storm of the music widget (FlashGram/Features/Music/Tools/StormFilm).
-    public init(film: String, height: CGFloat, now: Date = Date()) { self.init(team: film, height: height, now: now) }
+    public init(film: String, height: CGFloat, now: Date = Date(), hasStill: Bool = true) { self.init(team: film, height: height, now: now, hasStill: hasStill) }
 
     /// The size of a picture for a height.
     public static func size(_ height: CGFloat) -> CGSize { return CGSize(width: height * 2, height: height) }
@@ -42,7 +44,7 @@ public struct F1SpinningCar: View {
         let size = Self.size(self.height)
         ZStack {
             #if canImport(UIKit)
-            if let still = Self.still(self.team, clear: false) { Image(uiImage: still).resizable() }
+            if self.hasStill, let still = Self.still(self.team, clear: false) { Image(uiImage: still).resizable() }
             #endif
             if self.hasFonts {
                 // The end of an odd second, for the instant in which the clocks above change hands.

@@ -42,6 +42,14 @@ public final class GGFlashStormView: UIView {
         }
     }
 
+    static func clouds(for variant: GGFlashThemeVariant) -> UIImage? {
+        switch variant {
+        case .flash: return self.flashClouds
+        case .reverseFlash: return self.reverseFlashClouds
+        case .off: return nil
+        }
+    }
+
     private struct Bolt {
         let bloom = CAShapeLayer()
         let halo = CAShapeLayer()

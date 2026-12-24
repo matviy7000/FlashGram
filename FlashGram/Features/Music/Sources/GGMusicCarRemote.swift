@@ -21,6 +21,8 @@ final class GGMusicCarRemote {
     private let sessionChanges = MetaDisposable()
     private let lockChanges = MetaDisposable()
     private let themeChanges = MetaDisposable()
+    private let cardChanges = MetaDisposable()
+    private let card = GGMusicCarActivity()
 
     private var published: GGMusicCarState?
     private var state = GGMusicCarState()
@@ -61,6 +63,11 @@ final class GGMusicCarRemote {
         |> deliverOnMainQueue).start(next: { [weak self] _ in
             self?.schedulePublish()
         }))
+        self.cardChanges.set((combineLatest(GGMusicAppearance.showsInCar.signal, GGMusicAppearance.carTeam.signal)
+        |> deliverOnMainQueue).start(next: { [weak self] _, _ in
+            self?.card.allowAgain()
+            self?.updateCard()
+        }))
         self.bindSession()
         self.carRouteChanged()
         // Nothing plays yet, whatever the widget has kept from a run that iOS ended.
@@ -73,7 +80,15 @@ final class GGMusicCarRemote {
         return AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
     }
 
+    /// Beside the map: the turning car, and the covers of the player under it.
+    private func updateCard() {
+        let isConnected = Self.isConnectedToCar
+        self.card.update(isConnected: isConnected)
+        GGMusicCarCover.isConnected.set(isConnected)
+    }
+
     private func carRouteChanged() {
+        self.updateCard()
         guard Self.isConnectedToCar else {
             self.startedForConnection = false
             return
@@ -170,6 +185,8 @@ final class GGMusicCarRemote {
         let task = UIApplication.shared.beginBackgroundTask(withName: "FlashGram.Music.Car", expirationHandler: nil)
         let finish: @MainActor (Bool) -> Void = { success in
             self.publish()
+            // Before the intent returns: only until then may an app in the background begin a Live Activity.
+            self.updateCard()
             completion(success)
             if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
         }

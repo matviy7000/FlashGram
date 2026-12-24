@@ -38,6 +38,7 @@ swift_library(
     copts = ["-warnings-as-errors"],
     deps = [
         ":GGMusicCarCore",
+        "//FlashGram/Features/Formula1:GGFormula1Core",
         "//FlashGram/Features/Appearance:GGAppearanceSettings",
         "//FlashGram/Features/Shared:GGFeaturesShared",
         "//FlashGram/GGCore:GGCore",

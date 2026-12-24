@@ -672,7 +672,7 @@ private struct F1KerbMark: Shape {
     }
 }
 
-private struct F1SpeedLines: Shape {
+struct F1SpeedLines: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         for (start, width) in [(0.52, 0.035), (0.6, 0.012), (0.72, 0.09), (0.86, 0.02)] {

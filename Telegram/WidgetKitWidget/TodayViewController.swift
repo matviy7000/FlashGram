@@ -957,6 +957,9 @@ struct AllWidgets: WidgetBundle {
         if #available(iOS 16.2, *) {
             F1LiveActivityWidget()
         }
+        if #available(iOS 18.0, *) {
+            GGCarActivityWidget()
+        }
    }
 }
 

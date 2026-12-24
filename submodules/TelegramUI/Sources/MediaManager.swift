@@ -18,6 +18,8 @@ import DeviceProximity
 import MediaResources
 import PhotoResources
 import PeerMessagesMediaPlaylist
+// GHOST: covers on a car's screen
+import GGMusic
 
 enum SharedMediaPlayerGroup: Int {
     case music = 0
@@ -246,6 +248,8 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     private let globalControlsArtworkDisposable = MetaDisposable()
     private let globalControlsArtwork = Promise<(Account, SharedMediaPlaybackAlbumArt)?>(nil)
     private let globalControlsStatusDisposable = MetaDisposable()
+    // GHOST: covers on a car's screen
+    private let carCoverDisposable = MetaDisposable()
     private let globalAudioSessionForegroundDisposable = MetaDisposable()
 
     private var musicListenTracker: MusicListenTracker?
@@ -307,6 +311,16 @@ public final class MediaManagerImpl: NSObject, MediaManager {
             }
         }
         
+        // GHOST: on a car's screen the cover stands in the storm of the theme (GGMusicCarCover).
+        var nowPlayingCover: UIImage?
+        var carFrame: GGMusicCarFrame?
+        func currentNowPlayingArtwork() -> MPMediaItemArtwork? {
+            if let carFrame {
+                return carFrame.artwork(nowPlayingCover)
+            }
+            return nowPlayingCover.map(makeNowPlayingArtwork)
+        }
+        
         var currentGlobalControlsOptions = GlobalControlOptions()
         
         self.globalControlsDisposable.set((combineLatest(self.globalMediaPlayerState, self.presentationData)
@@ -358,8 +372,14 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     } else if let data = artwork?.resolvedImageData,
                               let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) {
                         // Keep image, title and playback position in the same system update.
-                        nowPlayingInfo[MPMediaItemPropertyArtwork] = makeNowPlayingArtwork(UIImage(cgImage: image))
+                        nowPlayingCover = UIImage(cgImage: image)
+                        nowPlayingInfo[MPMediaItemPropertyArtwork] = currentNowPlayingArtwork()
                         needsArtworkFetch = false
+                    } else {
+                        if artworkChanged {
+                            nowPlayingCover = nil
+                        }
+                        nowPlayingInfo[MPMediaItemPropertyArtwork] = currentNowPlayingArtwork()
                     }
                     nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = state.status.duration as NSNumber
                     nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = state.status.timestamp as NSNumber
@@ -385,6 +405,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                 previousState = nil
                 previousDisplayData = nil
                 requestedArtwork = nil
+                nowPlayingCover = nil
                 globalControlsStatus.set(.single(nil))
                 globalControlsArtwork.set(.single(nil))
                 
@@ -441,7 +462,20 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         } |> deliverOnMainQueue).startStrict(next: { request, image in
             guard requestedArtwork?.0 === request?.0, requestedArtwork?.1 == request?.1, let image else { return }
             if var nowPlayingInfo = baseNowPlayingInfo {
-                nowPlayingInfo[MPMediaItemPropertyArtwork] = makeNowPlayingArtwork(image)
+                nowPlayingCover = image
+                nowPlayingInfo[MPMediaItemPropertyArtwork] = currentNowPlayingArtwork()
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+                baseNowPlayingInfo = nowPlayingInfo
+            }
+        }))
+        
+        // GHOST: the car has come or gone, or the theme is another one.
+        self.carCoverDisposable.set((GGMusicCarCover.frames
+        |> deliverOnMainQueue).startStrict(next: { frame in
+            guard frame !== carFrame else { return }
+            carFrame = frame
+            if var nowPlayingInfo = baseNowPlayingInfo {
+                nowPlayingInfo[MPMediaItemPropertyArtwork] = currentNowPlayingArtwork()
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
                 baseNowPlayingInfo = nowPlayingInfo
             }
@@ -551,6 +585,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.globalControlsDisposable.dispose()
         self.globalControlsArtworkDisposable.dispose()
         self.globalControlsStatusDisposable.dispose()
+        self.carCoverDisposable.dispose()
         self.setPlaylistByTypeDisposables.dispose()
         self.mediaPlaybackStateDisposable.dispose()
         self.musicListenTrackingDisposable.dispose()

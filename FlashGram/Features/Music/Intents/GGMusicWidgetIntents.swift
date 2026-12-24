@@ -34,9 +34,9 @@ public struct GGMusicWidgetConfigurationIntent: WidgetConfigurationIntent {
     public init() {}
 }
 
-/// A button of the music widget.
+/// A button of the music widget. In a car it also brings FlashGram's card beside the map (`GGCarActivityAttributes`).
 @available(iOS 17.0, *)
-public struct GGMusicControlIntent: AudioPlaybackIntent {
+public struct GGMusicControlIntent: AudioPlaybackIntent, LiveActivityIntent {
     public static var title: LocalizedStringResource = "FlashGram Music"
     public static var isDiscoverable = false
 

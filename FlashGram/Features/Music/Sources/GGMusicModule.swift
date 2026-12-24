@@ -12,6 +12,8 @@ public enum GGMusicModule {
         let _ = GGMusicAppearance.followsFlash
         let _ = GGMusicAppearance.layoutMode
         let _ = GGMusicAppearance.playsInCar
+        let _ = GGMusicAppearance.showsInCar
+        let _ = GGMusicAppearance.carTeam
         self.registerAppearanceSettings()
         MainActor.assumeIsolated { GGMusicCarRemote.shared.start() }
         GGAccountHooks.accountWillBeRemoved.register { id in

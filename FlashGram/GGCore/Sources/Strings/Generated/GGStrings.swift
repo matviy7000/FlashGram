@@ -11408,6 +11408,21 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.carPlayAutoplay")
         }
 
+        /// Car in CarPlay
+        public static var carPlayCar: Swift.String {
+            return GGLocalization.shared.string("music.carPlayCar")
+        }
+
+        /// Car beside the map
+        public static var carPlayCard: Swift.String {
+            return GGLocalization.shared.string("music.carPlayCard")
+        }
+
+        /// On the screen with the map (iOS 26 and later) a FlashGram card with a turning Formula 1 car appears on the right, and the player shows the cover in the Flash...
+        public static var carPlayCardInfo: Swift.String {
+            return GGLocalization.shared.string("music.carPlayCardInfo")
+        }
+
         /// {count} offline
         public static func carPlayDownloadedCount(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.format("music.carPlayDownloadedCount", [("count", Swift.String(count))])
