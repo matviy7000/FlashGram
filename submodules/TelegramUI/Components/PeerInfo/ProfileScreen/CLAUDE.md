@@ -386,6 +386,12 @@ a smooth minimum of the island's capsule and the avatar, the darkening over the 
   photo's circle while it closes (`suctionCircle`) and the suction's visibility are inputs set at every step, a
   bake's included. Its share of a bake: about 3 µs a vertex at `-Onone`.
 
+## Which gifts orbit (2026-12-24)
+
+Pinned collectibles, as in Telegram; a profile with none of them (or only the worn one) shows up to three of its other
+gifts, collectibles first, an ordinary gift once for all its copies (`profileOrbitGifts`, `profileOrbitGiftId`). Gifts the
+owner hid never orbit. A profile with no gifts, a group and a bot have no drops.
+
 ## Gifts on open, and the glass-morph menus (2026-11-17)
 
 **The gifts spring in with the open.**

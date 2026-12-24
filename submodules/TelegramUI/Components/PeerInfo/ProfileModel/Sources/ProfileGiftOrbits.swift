@@ -1,8 +1,8 @@
 import Foundation
 import CoreGraphics
 
-/// A gift the profile's gifts list holds, as the orbits choose from it (slice 8a): its slug, whether it is pinned to the
-/// top, and its collectible's id (nil for a gift that is not a collectible).
+/// A gift the profile's gifts list holds, as the orbits choose from it (slice 8a): its slug (an ordinary gift's own id,
+/// the same for every copy), whether it is pinned to the top, and its collectible's id (nil for an ordinary gift).
 public struct ProfileOrbitGiftCandidate: Equatable {
     public let id: String
     public let isPinned: Bool
@@ -17,6 +17,8 @@ public struct ProfileOrbitGiftCandidate: Equatable {
 
 /// The gifts on the orbits (today's cover, P §1.1): pinned collectibles in pin order, without the one the peer wears as
 /// its emoji status (a user's or a channel's, P §5 #6 fixed), at most `limit` (`stargifts_pinned_to_top_limit`).
+/// GHOST: a profile with none of those shows its other gifts, collectibles first, each kind once, at most
+/// `profileOrbitOtherGiftsLimit` (Telegram shows none; the user, 2026-12-24).
 public func profileOrbitGifts(_ candidates: [ProfileOrbitGiftCandidate], wornGiftId: Int64?, limit: Int) -> [String] {
     guard limit > 0 else {
         return []
@@ -34,8 +36,27 @@ public func profileOrbitGifts(_ candidates: [ProfileOrbitGiftCandidate], wornGif
             break
         }
     }
+    if !result.isEmpty {
+        return result
+    }
+    for collectibles in [true, false] {
+        for candidate in candidates where (candidate.uniqueId != nil) == collectibles {
+            if result.count >= min(limit, profileOrbitOtherGiftsLimit) {
+                return result
+            }
+            if let uniqueId = candidate.uniqueId, uniqueId == wornGiftId {
+                continue
+            }
+            if !candidate.id.isEmpty && !result.contains(candidate.id) {
+                result.append(candidate.id)
+            }
+        }
+    }
     return result
 }
+
+/// How many of its gifts a profile without pinned collectibles has on its orbits.
+public let profileOrbitOtherGiftsLimit = 3
 
 /// The profiles that draw gifts on orbits (P §0).
 public enum ProfileGiftOrbitsKind: Equatable {

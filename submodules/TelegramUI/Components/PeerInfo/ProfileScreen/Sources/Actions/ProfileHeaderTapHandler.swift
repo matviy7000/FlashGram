@@ -143,7 +143,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         })
     }
 
-    /// The gift from the profile's gifts, else its t.me/nft page.
+    /// The gift from the profile's gifts, else its t.me/nft page (an ordinary gift on the orbits has none).
     private func openUniqueGift(slug: String) {
         let environment = self.environment
         let context = environment.context
@@ -152,7 +152,11 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         }
         if let profileGifts = environment.data?.profileGiftsContext, let state = profileGifts.currentState {
             for gift in state.gifts {
-                guard case let .unique(uniqueGift) = gift.gift, uniqueGift.slug == slug else {
+                guard profileOrbitGiftId(gift.gift) == slug else {
+                    continue
+                }
+                // Of an ordinary gift's copies, one the profile shows.
+                if case .generic = gift.gift, !gift.pinnedToTop && !gift.savedToProfile {
                     continue
                 }
                 let giftController = GiftViewScreen(
@@ -190,6 +194,9 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                 environment.push(giftController)
                 return
             }
+        }
+        if slug.hasPrefix(profileOrbitOrdinaryGiftPrefix) {
+            return
         }
         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: "https://t.me/nft/\(slug)", forceExternal: false, presentationData: environment.presentationData, navigationController: environment.navigationController, dismissInput: { [weak environment] in
             environment?.viewController?.view.endEditing(true)

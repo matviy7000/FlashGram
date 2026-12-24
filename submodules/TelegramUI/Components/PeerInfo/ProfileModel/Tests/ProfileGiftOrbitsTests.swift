@@ -34,6 +34,24 @@ final class ProfileGiftOrbitsTests: XCTestCase {
         XCTAssertEqual(profileOrbitGifts(candidates, wornGiftId: 8, limit: 6), ["x"])
     }
 
+    /// Without a pinned collectible to show, the other gifts orbit: collectibles first, each kind once, three at most.
+    func test_orbitGifts_otherGifts() {
+        let candidates = [
+            self.candidate("bear", unique: nil),
+            self.candidate("bear", pinned: false, unique: nil),
+            self.candidate("heart", pinned: false, unique: nil),
+            self.candidate("worn", unique: 3),
+            self.candidate("cap", pinned: false, unique: 4),
+            self.candidate("", pinned: false, unique: nil),
+            self.candidate("rocket", pinned: false, unique: nil)
+        ]
+        XCTAssertEqual(profileOrbitGifts(candidates, wornGiftId: 3, limit: 6), ["cap", "bear", "heart"])
+        XCTAssertEqual(profileOrbitGifts(candidates, wornGiftId: 3, limit: 2), ["cap", "bear"])
+        XCTAssertEqual(profileOrbitGifts(candidates, wornGiftId: nil, limit: 6), ["worn"])
+        XCTAssertEqual(profileOrbitGifts(candidates, wornGiftId: 3, limit: 0), [])
+        XCTAssertEqual(profileOrbitGifts([], wornGiftId: nil, limit: 6), [])
+    }
+
     /// Users, secret chats, My Profile and channels have gifts on orbits; bots, groups and Saved Messages none (P §0).
     func test_showsGiftOrbits_kinds() {
         XCTAssertTrue(profileShowsGiftOrbits(kind: .user))

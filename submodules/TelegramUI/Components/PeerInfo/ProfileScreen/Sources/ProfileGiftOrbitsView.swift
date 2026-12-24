@@ -20,10 +20,11 @@ let profileGiftsLogEnabled: Bool = ProcessInfo.processInfo.environment["TG_PROFI
 final class ProfileGiftOrbitsView {
     /// A gift on the orbits: today's cover's (P §1.1, §1.3).
     struct Gift: Equatable {
-        /// The collectible's slug.
+        /// The collectible's slug, or an ordinary gift's id (`profileOrbitGiftId`).
         let id: String
         let title: String
-        let number: Int32
+        /// Nil for an ordinary gift.
+        let number: Int32?
         let model: TelegramMediaFile
         let pattern: TelegramMediaFile?
         /// The backdrop's inner colour.
@@ -1188,7 +1189,11 @@ final class ProfileGiftOrbitsView {
             }
             let element = self.elements[gift.id] ?? GiftElement(accessibilityContainer: self.frontContainer)
             self.elements[gift.id] = element
-            element.accessibilityLabel = "\(gift.title) #\(formatCollectibleNumber(gift.number, dateTimeFormat: dateTimeFormat))"
+            if let number = gift.number {
+                element.accessibilityLabel = "\(gift.title) #\(formatCollectibleNumber(number, dateTimeFormat: dateTimeFormat))"
+            } else {
+                element.accessibilityLabel = gift.title
+            }
             element.accessibilityTraits = .button
             let radius = placement?.radius ?? drop.dropRadius
             let center = placement?.position ?? drop.center
