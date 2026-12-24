@@ -9,11 +9,11 @@ typealias UIColor = NSColor
 
 let teams: [(id: String, rgb: UInt32)] = [("mclaren", 0xff8000), ("ferrari", 0xe80020), ("red_bull", 0x3671c6), ("mercedes", 0x27f4d2), ("aston_martin", 0x229971), ("williams", 0x64a4ff),
                                           ("alpine", 0xff87bc), ("haas", 0xb6babd), ("rb", 0x6692ff), ("audi", 0xf50537), ("cadillac", 0xc8ccd4)]
-/// Twelve pictures a second, ten seconds for a turn.
-let rate = 12, turn = 10, width = 600, height = 300
+/// Sixty pictures a second, ten seconds for a turn.
+let rate = 60, turn = 10, width = 600, height = 300
 /// The widget's own background: the edges of a picture must not show.
 let ground: (CGFloat, CGFloat, CGFloat) = (11, 13, 18)
-let quality = 0.46
+let quality = 0.4
 
 func bitmap(_ w: Int, _ h: Int, alpha: Bool = true) -> CGContext {
     return CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -134,11 +134,13 @@ for team in teams where wanted.isEmpty || wanted.contains(team.id) {
     try autoreleasepool {
         let film = try Film(folder, team)
         let frames = (0 ..< rate * turn).map { index in autoreleasepool { bare(encode(film.frame(Double(index) / Double(rate * turn)), "public.jpeg", quality)) } }
-        let total = try PictureFont.write(film: team.id, frames: frames, rate: rate, width: width, height: height, to: out)
+        let total = try PictureFont.writeTenths(film: team.id, frames: frames, rate: rate, width: width, height: height, to: out)
         try encode(film.frame(0, clear: true, scale: 2), "public.heic", 0.8).write(to: out.appendingPathComponent("F1Spin-\(team.id).heic"))
         try encode(film.frame(0), "public.jpeg", 0.85).write(to: out.appendingPathComponent("F1Spin-\(team.id).jpg"))
         print(team.id, total / 1024, "KB")
     }
 }
-// Shown in the odd seconds: lets the second half through.
+// Shown in the odd seconds, or tenths: lets the second half through.
 try PictureFont(name: "F1Spin-Blink", width: width, height: height, pictures: [], blocks: [1, 3, 5, 7, 9]).data().write(to: out.appendingPathComponent("F1Spin-Blink.ttf"))
+try PictureFont(name: "F1Spin-BlinkTenths", width: width, height: height, pictures: Array(repeating: nil, count: 100), blocks: Set((0 ..< 100).filter { $0 % 2 == 1 })).data()
+    .write(to: out.appendingPathComponent("F1Spin-BlinkTenths.ttf"))

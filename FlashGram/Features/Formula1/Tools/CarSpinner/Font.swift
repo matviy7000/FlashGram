@@ -1,15 +1,16 @@
 import Foundation
 import ImageIO
 
-/// Writes a TrueType font whose last digit is a picture. The digits themselves are empty: only the
-/// substitution of the last one brings a picture, so whatever fails, nothing wrong is drawn.
+/// Writes a TrueType font in which the end of a clock's text is a picture. The digits themselves are empty: only the
+/// substitution of the last one, or of the last two with the point between them, brings a picture. So whatever fails,
+/// nothing wrong is drawn.
 struct PictureFont {
     let name: String
     /// The size of a picture in pixels. Its height is one em.
     let width: Int, height: Int
-    /// A JPEG for each digit, or nothing.
+    /// A JPEG for each last digit, or nothing. A hundred of them: for the seconds and tenths of "1:23.4", from 0.0 to 9.9.
     let pictures: [Data?]
-    /// Instead of pictures, a solid block for these digits.
+    /// Instead of pictures, a solid block for these.
     var blocks: Set<Int> = []
 
     private static let em = 1000
@@ -23,8 +24,9 @@ struct PictureFont {
         mutating func pad(_ n: Int) { while self.data.count % n != 0 { self.data.append(0) } }
     }
 
-    // Glyphs: 0 nothing, 1 colon and other signs, 2–11 digits, 12–21 the last digit.
-    private static let sign = 1, digit = 2, last = 12, count = 22
+    // Glyphs: 0 nothing, 1 colon and other signs, 2–11 digits, 12 the decimal point, 13 and on the pictures.
+    private static let sign = 1, digit = 2, point = 12, last = 13
+    private var count: Int { return Self.last + self.pictures.count }
 
     /// Ten seconds of pictures as the fonts that `F1SpinningCar` plays. Returns their size.
     static func write(film: String, frames: [Data], rate: Int, width: Int, height: Int, to out: URL) throws -> Int {
@@ -41,12 +43,26 @@ struct PictureFont {
         return total
     }
 
+    /// The same for clocks with tenths of a second: `rate` is ten times the number of clocks in a half.
+    static func writeTenths(film: String, frames: [Data], rate: Int, width: Int, height: Int, to out: URL) throws -> Int {
+        var total = 0
+        for phase in 0 ..< rate / 10 {
+            for half in 0 ..< 2 {
+                let name = "F1Spin-\(film)-\(phase)\(half == 0 ? "a" : "b")"
+                let font = PictureFont(name: name, width: width, height: height, pictures: (0 ..< 100).map { $0 % 2 == half ? frames[$0 * rate / 10 + phase] : nil }).data()
+                total += font.count
+                try font.write(to: out.appendingPathComponent(name + ".ttf"))
+            }
+        }
+        return total
+    }
+
     func data() -> Data {
         let advance = self.width * Self.em / self.height
         var tables: [(String, Data)] = []
 
         var glyf = Bytes(), loca = Bytes()
-        for glyph in 0 ..< Self.count {
+        for glyph in 0 ..< self.count {
             loca.u32(glyf.data.count)
             guard glyph >= Self.last, self.blocks.contains(glyph - Self.last) else { continue }
             glyf.u16(1); for v in [0, 0, advance, Self.em] { glyf.u16(v) }
@@ -66,14 +82,14 @@ struct PictureFont {
 
         var hhea = Bytes()
         hhea.u32(0x10000)
-        for v in [Self.em, 0, 0, advance, 0, 0, advance, 1, 0, 0, 0, 0, 0, 0, 0, Self.count] { hhea.u16(v) }
+        for v in [Self.em, 0, 0, advance, 0, 0, advance, 1, 0, 0, 0, 0, 0, 0, 0, self.count] { hhea.u16(v) }
 
         var hmtx = Bytes()
-        for glyph in 0 ..< Self.count { hmtx.u16(glyph >= Self.last ? advance : 0); hmtx.u16(0) }
+        for glyph in 0 ..< self.count { hmtx.u16(glyph >= Self.last ? advance : 0); hmtx.u16(0) }
 
         var maxp = Bytes()
         maxp.u32(0x10000)
-        for v in [Self.count, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] { maxp.u16(v) }
+        for v in [self.count, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] { maxp.u16(v) }
 
         var os2 = Bytes()
         for v in [4, advance, 400, 5, 0, 650, 600, 0, 75, 650, 600, 0, 350, 50, 300, 0] { os2.u16(v) }
@@ -99,7 +115,7 @@ struct PictureFont {
         for _ in 0 ..< 4 { post.u32(0) }
 
         // Characters: western and both kinds of Arabic digits, and the signs of a clock.
-        var groups = [0x20, 0x2C, 0x2D, 0x2E, 0x3A, 0x2026, 0x202F, 0xA0, 0x2212, 0x200E, 0x200F].map { ($0, $0, Self.sign) } + [0x30, 0x660, 0x6F0].map { ($0, $0 + 9, Self.digit) }
+        var groups = [0x20, 0x2D, 0x3A, 0x2026, 0x202F, 0xA0, 0x2212, 0x200E, 0x200F].map { ($0, $0, Self.sign) } + [0x2C, 0x2E, 0x66B].map { ($0, $0, Self.point) } + [0x30, 0x660, 0x6F0].map { ($0, $0 + 9, Self.digit) }
         groups.sort { $0.0 < $1.0 }
         var cmap = Bytes(), short = Bytes()
         let segments = groups.map { ($0.0, $0.1, ($0.2 - $0.0) & 0xffff) } + [(0xffff, 0xffff, 1)]
@@ -114,7 +130,7 @@ struct PictureFont {
         cmap.u32(12)
         cmap.data.append(short.data)
 
-        tables = [("GSUB", Self.substitution()), ("OS/2", os2.data), ("cmap", cmap.data), ("glyf", glyf.data), ("head", head.data), ("hhea", hhea.data), ("hmtx", hmtx.data),
+        tables = [("GSUB", self.pictures.count == 100 ? self.ligatures() : self.substitution()), ("OS/2", os2.data), ("cmap", cmap.data), ("glyf", glyf.data), ("head", head.data), ("hhea", hhea.data), ("hmtx", hmtx.data),
                   ("loca", loca.data), ("maxp", maxp.data), ("name", name.data), ("post", post.data)]
         if self.blocks.isEmpty { tables.append(("sbix", self.bitmaps())) }
         return Self.file(tables)
@@ -123,8 +139,8 @@ struct PictureFont {
     private func bitmaps() -> Data {
         var strike = Bytes(), body = Bytes()
         strike.u16(self.height); strike.u16(72)
-        let start = 4 + (Self.count + 1) * 4
-        for glyph in 0 ..< Self.count {
+        let start = 4 + (self.count + 1) * 4
+        for glyph in 0 ..< self.count {
             strike.u32(start + body.data.count)
             guard glyph >= Self.last, let picture = self.pictures[glyph - Self.last] else { continue }
             body.u16(0); body.u16(0); body.tag("jpg ")
@@ -139,24 +155,45 @@ struct PictureFont {
         return table.data
     }
 
-    /// `ccmp`: a digit with no digit or sign behind it becomes a picture.
-    private static func substitution() -> Data {
-        func coverage(_ range: ClosedRange<Int>) -> Bytes {
-            var b = Bytes()
-            for v in [2, 1, range.lowerBound, range.upperBound, 0] { b.u16(v) }
-            return b
+    private static func coverage(_ range: ClosedRange<Int>) -> Bytes {
+        var b = Bytes()
+        for v in [2, 1, range.lowerBound, range.upperBound, 0] { b.u16(v) }
+        return b
+    }
+
+    /// A digit, the point and a digit become one picture.
+    private func ligatures() -> Data {
+        var sets = Bytes(), offsets: [Int] = []
+        for second in 0 ..< 10 {
+            offsets.append(6 + 10 * 2 + sets.data.count)
+            sets.u16(10)
+            for tenth in 0 ..< 10 { sets.u16(2 + 10 * 2 + tenth * 8) }
+            for tenth in 0 ..< 10 { for v in [Self.last + second * 10 + tenth, 3, Self.point, Self.digit + tenth] { sets.u16(v) } }
         }
+        var table = Bytes()
+        table.u16(1); table.u16(6 + 10 * 2 + sets.data.count); table.u16(10)
+        for offset in offsets { table.u16(offset) }
+        table.data.append(sets.data)
+        table.data.append(Self.coverage(Self.digit ... Self.digit + 9).data)
+        var lookups = Bytes()
+        for v in [1, 4, 4, 0, 1, 8] { lookups.u16(v) }
+        lookups.data.append(table.data)
+        return Self.composition(lookups)
+    }
+
+    /// A digit with no digit or sign behind it becomes a picture.
+    private func substitution() -> Data {
         // First subtable: a digit that something follows. It stays.
         var stay = Bytes()
         for v in [3, 0, 1, 14, 1, 24, 0] { stay.u16(v) }
-        stay.data.append(coverage(self.digit ... self.digit + 9).data)
-        stay.data.append(coverage(self.sign ... self.count - 1).data)
+        stay.data.append(Self.coverage(Self.digit ... Self.digit + 9).data)
+        stay.data.append(Self.coverage(Self.sign ... self.count - 1).data)
         var change = Bytes()
         for v in [3, 0, 1, 16, 0, 1, 0, 1] { change.u16(v) }
-        change.data.append(coverage(self.digit ... self.digit + 9).data)
+        change.data.append(Self.coverage(Self.digit ... Self.digit + 9).data)
         var single = Bytes()
-        for v in [1, 6, self.last - self.digit] { single.u16(v) }
-        single.data.append(coverage(self.digit ... self.digit + 9).data)
+        for v in [1, 6, Self.last - Self.digit] { single.u16(v) }
+        single.data.append(Self.coverage(Self.digit ... Self.digit + 9).data)
 
         var chain = Bytes()
         for v in [6, 0, 2, 10, 10 + stay.data.count] { chain.u16(v) }
@@ -167,7 +204,11 @@ struct PictureFont {
         var lookups = Bytes()
         for v in [2, 6, 6 + chain.data.count] { lookups.u16(v) }
         lookups.data.append(chain.data); lookups.data.append(plain.data)
+        return Self.composition(lookups)
+    }
 
+    /// `ccmp`, the feature that is always on, with the first of the lookups.
+    private static func composition(_ lookups: Bytes) -> Data {
         var scripts = Bytes()
         let tags = ["DFLT", "arab", "latn"]
         scripts.u16(tags.count)
