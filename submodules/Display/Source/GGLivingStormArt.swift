@@ -399,19 +399,6 @@ final class GGLivingStormArt {
         }
     }
 
-    /// Lightning from point to point, for a picture (`GGStormPicture`).
-    static func bolts(_ variant: GGFlashThemeVariant, size: CGSize, scale: CGFloat, lines: [(start: CGPoint, end: CGPoint)]) -> CGImage? {
-        var random = Random(seed: 27)
-        let palette = self.palette(variant)
-        return self.drawing(size, scale: scale, { context in
-            context.setBlendMode(.plusLighter)
-            for line in lines {
-                let channels = self.channels(from: line.start, to: line.end, width: 1.7, rough: 0.17, forks: 4, depth: 2, random: &random)
-                self.stroke(channels, palette, in: context, scale: scale, glow: 0.5)
-            }
-        })?.makeImage()
-    }
-
     /// From a cloud to the city.
     private static func strike(_ size: CGSize, _ palette: Palette, seed: UInt64, scale: CGFloat) -> Strike? {
         var random = Random(seed: seed)

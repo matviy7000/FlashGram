@@ -1,8 +1,8 @@
 import Foundation
 import GGFormula1Core
 
-/// What the music widget shows. The app writes it to the App Group; a sideload may come without one, and
-/// then the widget still has its buttons, which run in the app.
+/// What the music widget shows. The app writes it to the App Group. A sideload may come without one, and then the app and
+/// its extension have a folder each, and the extension asks the app for the files (`GGMusicWidgetLink`).
 public struct GGMusicWidgetState: Codable, Equatable, Sendable {
     public static let kind = "FlashGram.Music"
     public static let fileName = "flashgram-music-widget-v1.json"
@@ -38,10 +38,22 @@ public struct GGMusicWidgetState: Codable, Equatable, Sendable {
 
     /// The same place for the app and its extension, whatever a sideloader has called the group.
     #if os(iOS)
-    public static let sharedDirectory: URL? = F1WidgetState.sharedContainer(isExtension: Bundle.main.bundleURL.pathExtension == "appex")
+    private static let group: URL? = F1WidgetState.sharedContainer(isExtension: Bundle.main.bundleURL.pathExtension == "appex")
     #else
-    public static let sharedDirectory: URL? = nil
+    private static let group: URL? = nil
     #endif
+
+    /// Set when the folder below is not a common one.
+    public static let link: GGMusicWidgetLink? = group == nil ? GGMusicWidgetLink(key: GGMusicWidgetLink.key()) : nil
+
+    /// Where the files are for this process.
+    public static let directory: URL? = {
+        if let group { return group }
+        guard let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
+        let own = support.appendingPathComponent("FlashGramMusicWidget", isDirectory: true)
+        try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        return own
+    }()
 
     public func write(directory: URL) throws {
         // CarPlay draws its widgets while the phone is locked.

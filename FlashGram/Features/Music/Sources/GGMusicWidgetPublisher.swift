@@ -11,7 +11,9 @@ import SwiftSignalKit
 final class GGMusicWidgetPublisher {
     private nonisolated static let queue = DispatchQueue(label: "GGMusicWidget", qos: .utility)
 
-    private let directory = GGMusicWidgetState.sharedDirectory
+    private let directory = GGMusicWidgetState.directory
+    /// Keeps the app awake until the widget has asked for a change (`GGMusicWidgetLink`): a pause lets it fall asleep.
+    private var answering = UIBackgroundTaskIdentifier.invalid
     private var published: GGMusicWidgetState?
     /// The last one, also while the passcode hides it.
     private var song: (playlistID: String?, trackID: String, title: String, performer: String)?
@@ -25,6 +27,7 @@ final class GGMusicWidgetPublisher {
         if let published = self.published, let trackID = published.trackID, let title = published.title {
             self.song = (published.playlistID, trackID, title, published.performer ?? "")
         }
+        if let directory = self.directory { GGMusicWidgetState.link?.serve(directory: directory) }
     }
 
     /// Signed out: the names and the song belong to that account.
@@ -102,7 +105,27 @@ final class GGMusicWidgetPublisher {
         guard same != state else { return }
         self.published = state
         try? state.write(directory: directory)
+        if let link = GGMusicWidgetState.link {
+            link.serve(directory: directory)
+            self.stayAwake()
+        }
         WidgetCenter.shared.reloadTimelines(ofKind: GGMusicWidgetState.kind)
+    }
+
+    private func stayAwake() {
+        guard self.answering == .invalid else { return }
+        self.answering = UIApplication.shared.beginBackgroundTask(withName: "FlashGram.Music.Widget", expirationHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.fallAsleep() }
+        })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+            MainActor.assumeIsolated { self?.fallAsleep() }
+        }
+    }
+
+    private func fallAsleep() {
+        guard self.answering != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(self.answering)
+        self.answering = .invalid
     }
 
     private func loadCover(_ track: GGMusicTrack, session: GGMusicSession) {

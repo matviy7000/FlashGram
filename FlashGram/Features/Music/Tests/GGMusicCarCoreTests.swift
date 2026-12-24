@@ -15,6 +15,28 @@ final class GGMusicCarCoreTests: XCTestCase {
         XCTAssertEqual(GGMusicCarState.read(directory: directory), state)
     }
 
+    func testLinkBringsTheWidgetItsFilesFromTheAppOnly() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let app = root.appendingPathComponent("app", isDirectory: true), widget = root.appendingPathComponent("widget", isDirectory: true)
+        for folder in [app, widget] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        var state = GGMusicWidgetState(language: "uk", look: "flash")
+        state.title = "Нічна дорога"
+        try state.write(directory: app)
+        let cover = Data((0 ..< 90_000).map { UInt8(truncatingIfNeeded: $0) })
+        try cover.write(to: app.appendingPathComponent(GGMusicWidgetState.coverName))
+
+        let port = UInt16.random(in: 49_200 ... 60_000), key = Data(repeating: 7, count: 32)
+        let server = GGMusicWidgetLink(key: key, port: port)
+        server.serve(directory: app)
+        defer { server.stop() }
+        await GGMusicWidgetLink(key: Data(repeating: 8, count: 32), port: port).refresh(directory: widget)
+        XCTAssertNil(GGMusicWidgetState.read(directory: widget))
+        await GGMusicWidgetLink(key: key, port: port).refresh(directory: widget)
+        XCTAssertEqual(GGMusicWidgetState.read(directory: widget), state)
+        XCTAssertEqual(try Data(contentsOf: widget.appendingPathComponent(GGMusicWidgetState.coverName)), cover)
+    }
+
     func testCommandReachesTheHandlerOnceAndReturnsItsResult() async {
         var received: [GGMusicCarCommand] = []
         let observer = GGMusicCarBus.observe { command, completion in

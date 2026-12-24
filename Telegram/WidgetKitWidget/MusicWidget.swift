@@ -28,7 +28,7 @@ struct GGMusicWidget: Widget {
 @available(iOS 17.0, *)
 struct GGMusicWidgetEntry: TimelineEntry {
     let date: Date
-    /// `nil` when the app has nothing to share it with: a sideload may come without the App Group.
+    /// `nil` until the app has written the first one.
     let state: GGMusicWidgetState?
     /// The one from "Edit Widget".
     let playlist: GGMusicCarPlaylist?
@@ -39,12 +39,12 @@ struct GGMusicWidgetEntry: TimelineEntry {
 @available(iOS 17.0, *)
 struct GGMusicWidgetProvider: AppIntentTimelineProvider {
     private func entry(_ configuration: GGMusicWidgetConfigurationIntent, date: Date) -> GGMusicWidgetEntry {
-        let state = GGMusicWidgetState.read(directory: GGMusicWidgetState.sharedDirectory)
+        let state = GGMusicWidgetState.read(directory: GGMusicWidgetState.directory)
         let playlist = configuration.playlist.map { chosen in
             state?.playlists.first { $0.id == chosen.id } ?? GGMusicCarPlaylist(id: chosen.id, title: chosen.title, detail: chosen.detail)
         }
         let cover = state?.cover.flatMap { _ in
-            GGMusicWidgetState.sharedDirectory.flatMap { UIImage(contentsOfFile: $0.appendingPathComponent(GGMusicWidgetState.coverName).path) }
+            GGMusicWidgetState.directory.flatMap { UIImage(contentsOfFile: $0.appendingPathComponent(GGMusicWidgetState.coverName).path) }
         }
         return GGMusicWidgetEntry(date: date, state: state, playlist: playlist, cover: cover, look: Self.look(configuration.theme, state: state))
     }
@@ -59,15 +59,23 @@ struct GGMusicWidgetProvider: AppIntentTimelineProvider {
     }
 
     func placeholder(in context: Context) -> GGMusicWidgetEntry {
-        let state = GGMusicWidgetState.read(directory: GGMusicWidgetState.sharedDirectory)
+        let state = GGMusicWidgetState.read(directory: GGMusicWidgetState.directory)
         return GGMusicWidgetEntry(date: Date(), state: nil, playlist: nil, cover: nil, look: Self.look(.app, state: state))
     }
 
     func snapshot(for configuration: GGMusicWidgetConfigurationIntent, in context: Context) async -> GGMusicWidgetEntry {
+        await self.refresh()
         return self.entry(configuration, date: Date())
     }
 
+    /// Only for a sideload without the App Group.
+    private func refresh() async {
+        guard let link = GGMusicWidgetState.link, let directory = GGMusicWidgetState.directory else { return }
+        await link.refresh(directory: directory)
+    }
+
     func timeline(for configuration: GGMusicWidgetConfigurationIntent, in context: Context) async -> Timeline<GGMusicWidgetEntry> {
+        await self.refresh()
         let entry = self.entry(configuration, date: Date())
         var entries = [entry]
         // The app reloads the widget with every change. This is for an app that iOS has closed in the middle of a song.
@@ -339,21 +347,20 @@ struct GGMusicWidgetContent: View {
         return GGMusicControlIntent(.play(playlistID: playlistID, shuffled: false))
     }
 
+    private var playOrPause: GGMusicControlIntent {
+        // Until the app has told whether music plays, it decides.
+        guard self.entry.state != nil else { return GGMusicControlIntent(.toggle(playlistID: self.playlistID)) }
+        return self.command(self.isPlaying ? .pause : .play(playlistID: nil, shuffled: false))
+    }
+
     /// The bare white signs of Apple Music. What is tapped is larger than what is seen: this is for a car too.
     private func buttons(_ height: CGFloat, unit: CGFloat) -> some View {
         HStack(spacing: 0) {
             Button(intent: self.command(.previous)) { self.sign("backward.fill", 20 * unit, height) }
                 .accessibilityLabel(GGStrings.Music.previous)
-            Group {
-                if self.entry.state == nil {
-                    // Nobody tells whether music plays.
-                    Button(intent: GGMusicControlIntent(.toggle(playlistID: self.playlistID))) { self.sign("playpause.fill", 23 * unit, height) }
-                } else {
-                    // A toggle changes its sign at once, before the player has answered.
-                    Toggle(isOn: self.isPlaying, intent: self.command(self.isPlaying ? .pause : .play(playlistID: nil, shuffled: false))) { EmptyView() }
-                        .toggleStyle(GGMusicPlayStyle { self.sign($0 ? "pause.fill" : "play.fill", 32 * unit, height) })
-                }
-            }
+            // One button for both. A toggle changes its sign at once, before the player has answered.
+            Toggle(isOn: self.isPlaying, intent: self.playOrPause) { EmptyView() }
+                .toggleStyle(GGMusicPlayStyle { self.sign($0 ? "pause.fill" : "play.fill", 32 * unit, height) })
             .shadow(color: self.isPlain ? .clear : self.look.accent.opacity(0.85), radius: 7)
             .accessibilityLabel(self.isPlaying ? GGStrings.Music.pause : GGStrings.Music.play)
             Button(intent: self.command(.next)) { self.sign("forward.fill", 20 * unit, height) }

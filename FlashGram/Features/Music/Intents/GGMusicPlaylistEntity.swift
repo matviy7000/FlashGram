@@ -40,7 +40,7 @@ public struct GGMusicPlaylistQuery: EntityStringQuery {
     private var playlists: [GGMusicPlaylistEntity] {
         // "Edit Widget" asks in the extension, which has only what the app shares with it.
         let playlists = GGMusicCarState.read(directory: GGMusicCarState.defaultDirectory)?.playlists
-            ?? GGMusicWidgetState.read(directory: GGMusicWidgetState.sharedDirectory)?.playlists ?? []
+            ?? GGMusicWidgetState.read(directory: GGMusicWidgetState.directory)?.playlists ?? []
         return playlists.map(GGMusicPlaylistEntity.init)
     }
 

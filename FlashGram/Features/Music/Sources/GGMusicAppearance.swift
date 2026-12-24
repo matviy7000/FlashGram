@@ -140,7 +140,7 @@ enum GGMusicAppearance {
     static let layoutMode = GGSetting<GGMusicPlaylistLayout>("music.playlistLayoutMode", default: .grid)
     /// Continues the last playlist when the phone connects to CarPlay.
     static let playsInCar = GGSetting<Bool>("music.playsInCar", default: true)
-    /// FlashGram beside the map of CarPlay: the turning car of `carTeam`, and the covers in the storm of the theme.
+    /// FlashGram beside the map of CarPlay: the turning car of `carTeam`.
     static let showsInCar = GGSetting<Bool>("music.showsInCar", default: true)
     static let carTeam = GGSetting<String>("music.carTeam", default: "red_bull")
 

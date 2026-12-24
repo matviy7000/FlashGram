@@ -80,11 +80,9 @@ final class GGMusicCarRemote {
         return AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
     }
 
-    /// Beside the map: the turning car, and the covers of the player under it.
+    /// The turning car beside the map.
     private func updateCard() {
-        let isConnected = Self.isConnectedToCar
-        self.card.update(isConnected: isConnected)
-        GGMusicCarCover.isConnected.set(isConnected)
+        self.card.update(isConnected: Self.isConnectedToCar)
     }
 
     private func carRouteChanged() {

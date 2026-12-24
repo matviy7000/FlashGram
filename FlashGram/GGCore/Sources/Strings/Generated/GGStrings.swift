@@ -11418,7 +11418,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.carPlayCard")
         }
 
-        /// On the screen with the map (iOS 26 and later) a FlashGram card with a turning Formula 1 car appears on the right, and the player shows the cover in the Flash...
+        /// On the screen with the map (iOS 26 and later) a FlashGram card with a turning Formula 1 car appears on the right. Open FlashGram while the phone is connected...
         public static var carPlayCardInfo: Swift.String {
             return GGLocalization.shared.string("music.carPlayCardInfo")
         }
