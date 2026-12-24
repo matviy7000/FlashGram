@@ -85,7 +85,7 @@ The adapter installs both alongside animations and completion before starting. U
 
 ### Runtime identifiers
 
-Private class and selector names, including selectors implemented by the adapter, are encoded in `Bridge/Sources/Identifiers.inc`. All adapter methods are registered dynamically, so conventional Objective-C method metadata does not reintroduce those names. A no-inline decoder reads volatile bytes to prevent compiler constant folding. The development-only `prototypes/ContextMenuMorph/Tools/runtime_identifiers.py` contains the readable mapping, regenerates the table with `--write`, and checks compiled artifacts with `--binary PATH`. It is not bundled in either app.
+Private class and selector names, including selectors implemented by the adapter, are encoded in `Bridge/Sources/Identifiers.inc`. All adapter methods are registered dynamically, so conventional Objective-C method metadata does not reintroduce those names. A no-inline decoder reads volatile bytes to prevent compiler constant folding. The development-only `tools/runtime_identifiers.py` contains the readable mapping, regenerates the table with `--write`, and checks compiled artifacts with `--binary PATH`. It is not bundled in either app.
 
 The optimized simulator framework and arm64 device object were checked for all mapped identifiers and old Swift morph symbols; neither contained them. `nm -u` on the device object shows only public UIKit/Foundation and Objective-C runtime imports. This removes static plaintext references; the identifiers necessarily exist at runtime after decoding.
 
@@ -97,7 +97,7 @@ Telegram accepts an optional `ContextControllerReferenceViewInfo.sourcePath` in 
 - All eight also pass with actual Reduce Motion enabled on iOS 26.0 and 27.0; logs confirm the setting and original preferences were restored.
 - The bridge compiles for arm64 iOS devices. Physical-device runtime behavior has not been exercised.
 - Full Telegram simulator build passes. All 26 production gallery checks pass on each of iOS 26.0, 26.5, and 27.0, including composite profile sources and repeated navigation-button menus.
-- The iOS 27 [production recording frames](../prototypes/ContextMenuMorph/Evidence/objc-adapter-ios27.png) show the glass/content morph and composite source return. The new build is installed and running on the requested iPhone 18 Pro, with app data preserved and the installed TelegramUI framework hash verified.
+- The iOS 27 production recording frames show the glass/content morph and composite source return. The new build is installed and running on the requested iPhone 18 Pro, with app data preserved and the installed TelegramUI framework hash verified.
 - The packaged TelegramUI framework contains neither the old morph Swift symbols nor the new coordinator class/initializer names as plaintext.
 
 ## Earlier animation validation
@@ -109,7 +109,7 @@ Telegram accepts an optional `ContextControllerReferenceViewInfo.sourcePath` in 
 - iOS 26.5 screen recording inspected as a contact sheet: expanding circular intermediate geometry, text deformation, glass refraction and return to the source are present.
 - Full Telegram debug simulator build passed using the repository-required Make.py/Bazel workflow.
 - Production Telegram gallery: **14 checks on iOS 26.0, 26.5 and 27.0**, including source removal, menu resize, rotated/scaled and off-center cropped buttons, and six dismissals requested during presentation; all passed.
-- Production recordings inspected on all three OS versions: the glass backdrop and content morph together, with lensing and a reverse transition. See [iOS 26.0 frames](../prototypes/ContextMenuMorph/Evidence/ios26.0.png), [cropped/transformed iOS 27 frames](../prototypes/ContextMenuMorph/Evidence/cropped-ios27.png), [iOS 26.5 frames](../prototypes/ContextMenuMorph/Evidence/ios26.5.png) and [iOS 27 frames](../prototypes/ContextMenuMorph/Evidence/ios27.png).
+- Production recordings inspected on all three OS versions: the glass backdrop and content morph together, with lensing and a reverse transition.
 
 The minimum requested version (iOS 26.0) is now exercised directly, as are iOS 26.5 and 27.0. UIKit chooses its native implementation through the checked Objective-C coordinator interface, without an OS minor-version dispatch table. Physical-device and untested OS-release behavior remain outside this simulator validation; private API stability is not guaranteed by a version check.
 

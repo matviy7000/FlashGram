@@ -191,7 +191,7 @@ def main():
     print('No Telegram/device installation or manual acceptance; iOS runners install simulator test bundles.', flush=True)
     code = run_plan(build_plan(args, output), ROOT, output)
     print('Results: {}'.format(output / 'summary.json'))
-    print('Review logs before sharing. Follow docs/macbook-acceptance.md for manual acceptance.')
+    print('Review logs before sharing. Check the app itself on a device or a simulator afterwards.')
     return code
 
 

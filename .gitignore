@@ -4,3 +4,6 @@ build/
 # libvpx keeps its configure scripts and Makefile in this source directory.
 !/third-party/libvpx/libvpx/build/
 *.xcuserdata
+# Exported chat sessions and local notes.
+/session-*.md
+/codex-session-*.md

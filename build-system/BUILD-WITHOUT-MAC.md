@@ -16,4 +16,23 @@ Workflow додає API-дані зі секретів до тимчасовог
 
 Підпиши `FlashGram.ipa` у своєму інсталяторі для сайдлоаду й встанови його на iPhone. Для наступного оновлення поверх використовуй той самий Bundle ID і ту саму команду Apple. Якщо інсталятор підтримує **Refresh**, підпис можна поновлювати через нього.
 
+### Підписання на Mac
+
+`FlashGramResign.py` готує підписаний IPA на Mac із Command Line Tools. Він вибирає сертифікат із ключем і профілі для пристрою, підписує застосунок із розширеннями та перевіряє результат. Оригінальний IPA лишається без змін.
+
+```sh
+python3 build-system/FlashGramResign.py FlashGram.ipa FlashGram-signed.ipa \
+  --device DEVICE_UDID --profile Development.mobileprovision
+```
+
+`--profile` можна повторити для розширень або опустити, щоб узяти профілі з папок Xcode. `--bundle-id` задає інший зареєстрований ідентифікатор.
+
+## Перевірка збірки в Xcode Cloud
+
+`FlashGram_Xcode.xcodeproj` містить лише схему **FlashGram Compile** для Xcode Cloud. Вона запускає ту саму збірку Bazel і перевіряє, чи код компілюється. IPA для встановлення вона не створює.
+
+1. Відкрий `FlashGram_Xcode.xcodeproj` у повному Xcode, створи workflow у розділі **Xcode Cloud** і дай йому доступ до репозиторію. Вибери версію Xcode з `versions.json`.
+2. Вибери **Build → iOS → FlashGram Compile** і гілку `main`.
+3. Додай у середовище workflow `TELEGRAM_API_ID` і `TELEGRAM_API_HASH`.
+
 Команди для локальної збірки є в [README](../README.uk.md).

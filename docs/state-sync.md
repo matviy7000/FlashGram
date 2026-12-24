@@ -2857,7 +2857,7 @@ seed gets a shrunk test before its fix. The comparison with master, and every mo
 - `docs/state-sync-audit-2026-10.md`: the dated audit (issue ids, the original cost model).
 - `docs/superpowers/specs/2026-10-14-state-sync-refactor-design.md` (design, Constraints) and
   `docs/superpowers/specs/2026-10-15-difference-too-long-design.md` (the differenceTooLong rules).
-- `docs/superpowers/plans/`: the stage plans, kept as history.
+- `docs/superpowers/plans/`: the stage plans the code and these notes refer to, with their run scripts.
 - `docs/superpowers/plans/2026-10-14-state-sync-foundation/followups.md`: what each stage parked.
 
 The layer 234 integration keeps `updateChannelTooLong`'s last-message raise (Recovery requests) and the forum-topic
