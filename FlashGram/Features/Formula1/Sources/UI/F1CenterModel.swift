@@ -111,7 +111,8 @@ final class F1CenterModel: ObservableObject {
     let colors: F1Colors
     private let store: F1FanStore
     @Published private(set) var fan: F1FanState
-    @Published var tab: F1Tab = .home
+    @Published private(set) var tab: F1Tab = .home
+    let turn = F1TabMotion(count: F1Tab.allCases.count)
     @Published var path: [F1Route] = []
     @Published var year: Int
     @Published var years: [Int] = []
@@ -173,7 +174,9 @@ final class F1CenterModel: ObservableObject {
     }
     func choose(_ tab: F1Tab) {
         if self.tab == tab && path.isEmpty { topRequest += 1; return }
-        navigate { self.tab = tab; path = [] }
+        // The strip moves by itself: a SwiftUI animation around it would move it twice.
+        turn.show(F1Tab.allCases.firstIndex(of: tab) ?? 0, animated: path.isEmpty)
+        if path.isEmpty { self.tab = tab } else { navigate { self.tab = tab; path = [] } }
     }
 
     /// A published change announces itself before it is made. When something else was published without an

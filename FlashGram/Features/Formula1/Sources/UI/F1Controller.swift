@@ -80,6 +80,8 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     private let model: F1CenterModel
     private let motion: F1PageMotion
     private var isPullingPage = false
+    private var isTurningTab = false
+    private var scrollsUnderFinger: [UIScrollView] = []
     private lazy var host = UIHostingController(rootView: F1RootView(model: model, motion: motion, returnToFlashGram: { [weak self] in
         guard let self, let navigation = self.navigationController as? NavigationController else { return }
         navigation.filterController(self, animated: true)
@@ -127,9 +129,10 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         swipe.maximumNumberOfTouches = 1
         swipe.delegate = self
         self.host.view.addGestureRecognizer(swipe)
+        self.model.turn.prepare(after: 1.2)
     }
 
-    /// Across an open page the finger pulls it back; across a tab it turns to the next one.
+    /// Across an open page the finger pulls it back; across a tab it turns to the one beside it.
     @objc private func swipe(_ gesture: UIPanGestureRecognizer) {
         guard let view = gesture.view else { return }
         let side: CGFloat = GGLocalization.shared.languageCode == "ar" ? -1 : 1
@@ -137,9 +140,25 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         switch gesture.state {
         case .began:
             isPullingPage = model.route != nil && !motion.isSettling
+            isTurningTab = model.route == nil
             motion.width = max(1, view.bounds.width)
+            if isTurningTab {
+                gesture.setTranslation(.zero, in: view)
+                model.turn.width = motion.width
+                model.turn.grab()
+                var hit = view.hitTest(gesture.location(in: view), with: nil)
+                while let subview = hit, subview !== view {
+                    if let scroll = subview as? UIScrollView { scrollsUnderFinger.append(scroll) }
+                    hit = subview.superview
+                }
+                holdScrolls()
+            }
         case .changed:
             if isPullingPage { motion.offset = max(0, x) }
+            if isTurningTab {
+                holdScrolls()
+                model.turn.drag(x)
+            }
         case .ended, .cancelled, .failed:
             if isPullingPage {
                 isPullingPage = false
@@ -151,14 +170,26 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
                 }
                 return
             }
-            guard gesture.state == .ended, model.route == nil, abs(x) > 55, abs(x) > abs(movement.y) * 1.35,
-                  let index = F1Tab.allCases.firstIndex(of: model.tab) else { return }
-            let next = index + (x < 0 ? 1 : -1)
-            guard F1Tab.allCases.indices.contains(next) else { return }
+            guard isTurningTab else { return }
+            isTurningTab = false
+            scrollsUnderFinger = []
+            let next = F1Tab.allCases[model.turn.release(speed: gesture.state == .ended ? speed : nil)]
+            guard next != model.tab, model.route == nil else { return }
             UISelectionFeedbackGenerator().selectionChanged()
-            model.choose(F1Tab.allCases[next])
+            model.choose(next)
         default:
             break
+        }
+    }
+
+    /// A page that is being turned does not scroll as well. Its scroll takes the touch first, so that the button under
+    /// the finger is let go, and only then loses it.
+    private func holdScrolls() {
+        for scroll in scrollsUnderFinger {
+            let pan = scroll.panGestureRecognizer
+            guard pan.state == .began || pan.state == .changed else { continue }
+            pan.isEnabled = false
+            pan.isEnabled = true
         }
     }
 
@@ -188,6 +219,7 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         super.containerLayoutUpdated(layout, transition: transition)
         let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
         motion.width = max(1, layout.size.width - layout.safeInsets.left - layout.safeInsets.right)
+        model.turn.width = motion.width
         host.view.frame = CGRect(x: layout.safeInsets.left, y: top,
                                  width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
                                  height: max(0, layout.size.height - top - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))

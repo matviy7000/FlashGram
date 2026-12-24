@@ -94,7 +94,6 @@ struct F1RootView: View {
     var fullScreen: F1FullScreen?
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentSearch = ""
-    @State private var visitedTabs: Set<F1Tab> = [.home]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var colors: F1Colors { model.colors }
 
@@ -132,7 +131,6 @@ struct F1RootView: View {
         .environment(\.layoutDirection, GGLocalization.shared.languageCode == "ar" ? .rightToLeft : .leftToRight)
         .task(id: model.year) { await model.load() }
         .task { await model.loadYears() }
-        .onChange(of: model.tab) { tab in visitedTabs.insert(tab) }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.load() } }
         }
@@ -172,12 +170,10 @@ struct F1RootView: View {
         }.padding(.horizontal, 18)
     }
 
-    /// The tabs stay where they were scrolled to; the chosen one slides in from its side of the bar.
     private var tabs: some View {
-        let selected = F1Tab.allCases.firstIndex(of: model.tab) ?? 0
-        return ZStack {
+        ZStack {
             ForEach(Array(F1Tab.allCases.enumerated()), id: \.element) { index, tab in
-                if visitedTabs.contains(tab) || model.tab == tab {
+                F1TabSlot(motion: model.turn, index: index) {
                     F1TabPage(isOpen: model.tab == tab, topRequest: model.topRequest) {
                         switch tab {
                         case .home: F1HomeView(model: model)
@@ -188,8 +184,6 @@ struct F1RootView: View {
                         }
                     }
                     .refreshable { await model.load(force: true) }
-                    .opacity(model.tab == tab ? 1 : 0)
-                    .offset(x: reduceMotion ? 0 : CGFloat((index - selected).signum()) * (GGLocalization.shared.languageCode == "ar" ? -44 : 44))
                     .allowsHitTesting(model.tab == tab)
                     .accessibilityHidden(model.tab != tab)
                 }
@@ -198,7 +192,7 @@ struct F1RootView: View {
     }
 
     private var navigationBar: some View {
-        F1NativeNavigationBar(selection: model.tab, colors: colors, reduceMotion: reduceMotion, select: { tab in
+        F1NativeNavigationBar(selection: model.tab, turn: model.turn, colors: colors, reduceMotion: reduceMotion, select: { tab in
             model.choose(tab)
         }, exit: returnToFlashGram)
         .frame(height: 54)

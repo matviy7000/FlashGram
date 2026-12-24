@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import ComponentFlow
@@ -8,6 +9,7 @@ import GGCore
 /// Uses the same UIKit glass background and moving lens as FlashGram's main tab bar.
 struct F1NativeNavigationBar: UIViewRepresentable {
     let selection: F1Tab
+    let turn: F1TabMotion
     let colors: F1Colors
     let reduceMotion: Bool
     let select: (F1Tab) -> Void
@@ -18,6 +20,7 @@ struct F1NativeNavigationBar: UIViewRepresentable {
     }
 
     func updateUIView(_ view: F1NativeNavigationView, context: Context) {
+        view.follow(turn)
         view.update(selection: selection, colors: colors, reduceMotion: reduceMotion, select: select, exit: exit)
     }
 }
@@ -36,6 +39,10 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
     private var select: ((F1Tab) -> Void)?
     private var exit: (() -> Void)?
     private var dragOrigin: CGFloat?
+    /// Where the lens is, in tabs, while a finger turns the pages.
+    private var turned: CGFloat?
+    private weak var turn: F1TabMotion?
+    private var turnSubscription: AnyCancellable?
     private var laidOut = false
     private var needsSelectionAnimation = false
     private var tabFrame = CGRect.zero
@@ -96,6 +103,17 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
         setNeedsLayout()
     }
 
+    /// The lens goes from icon to icon with the pages under the finger.
+    func follow(_ turn: F1TabMotion) {
+        guard self.turn !== turn else { return }
+        self.turn = turn
+        turnSubscription = turn.$place.sink { [weak self, weak turn] place in
+            guard let self, let turn, turn.followsFinger || turned != nil else { return }
+            turned = turn.followsFinger ? place.index : nil
+            updateLens(transition: .immediate)
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 160, bounds.height > 0 else { return }
@@ -125,8 +143,8 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
     private func updateLens(transition: ComponentTransition) {
         guard itemWidth > 0 else { return }
         let index = F1Tab.allCases.firstIndex(of: selection) ?? 0
-        let origin = dragOrigin ?? (4 + CGFloat(index)*itemWidth)
-        lens.update(size: tabFrame.size, selectionOrigin: CGPoint(x: origin, y: 4), selectionSize: CGSize(width: itemWidth, height: tabFrame.height-8), inset: 4, isDark: colors.dark, isLifted: dragOrigin != nil, transition: transition)
+        let origin = dragOrigin ?? (4 + (turned ?? CGFloat(index))*itemWidth)
+        lens.update(size: tabFrame.size, selectionOrigin: CGPoint(x: origin, y: 4), selectionSize: CGSize(width: itemWidth, height: tabFrame.height-8), inset: 4, isDark: colors.dark, isLifted: dragOrigin != nil, transition: turned == nil || dragOrigin != nil ? transition : .immediate)
     }
 
     @objc private func didExit() {
