@@ -13243,6 +13243,36 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.certificateRemovalNotice")
         }
 
+        /// Replace and continue
+        public static var certificateReplaceAction: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceAction")
+        }
+
+        /// Apple does not issue a second certificate for this Apple ID, and the current one belongs to the installer FlashGram came from (such as Sideloadly).⏎⏎FlashGra...
+        public static var certificateReplaceMessage: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceMessage")
+        }
+
+        /// FlashGram is reinstalling itself. Keep it open and leave LocalDevVPN on.
+        public static var certificateReplaceProgress: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceProgress")
+        }
+
+        /// This copy of FlashGram cannot be signed again on the iPhone itself, so the certificate was left as it is. Install FlashGram once more with your original inst...
+        public static var certificateReplaceRefused: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceRefused")
+        }
+
+        /// Replace the certificate?
+        public static var certificateReplaceTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceTitle")
+        }
+
+        /// The old certificate is already revoked, but FlashGram is not reinstalled yet. Do not delete FlashGram, and try again. If it stops opening, install it over th...
+        public static var certificateReplaceUnfinished: Swift.String {
+            return GGLocalization.shared.string("signingManager.certificateReplaceUnfinished")
+        }
+
         /// Apple has not returned the new certificate yet. Retry to recover it with the saved key.
         public static var certificateRetryError: Swift.String {
             return GGLocalization.shared.string("signingManager.certificateRetryError")
@@ -13318,7 +13348,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.currentApplication")
         }
 
-        /// Apple has already issued a development certificate for this Apple ID. FlashGram was signed with it by another installer (such as Sideloadly), and AltStore do...
+        /// Apple does not issue a second certificate for this Apple ID, and the current one belongs to the installer FlashGram came from (such as Sideloadly). Once the ...
         public static var currentApplicationCertificateError: Swift.String {
             return GGLocalization.shared.string("signingManager.currentApplicationCertificateError")
         }
@@ -14238,6 +14268,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.trustNetworkRepair")
         }
 
+        /// Try again
+        public static var tryAgain: Swift.String {
+            return GGLocalization.shared.string("signingManager.tryAgain")
+        }
+
         /// 6-digit code
         public static var twoFactorCodePlaceholder: Swift.String {
             return GGLocalization.shared.string("signingManager.twoFactorCodePlaceholder")
@@ -14291,6 +14326,21 @@ public enum GGStrings {
         /// Profile expiry (unverified): {date}
         public static func unverifiedExpiry(date: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("signingManager.unverifiedExpiry", [("date", date)])
+        }
+
+        /// Update
+        public static var updateAction: Swift.String {
+            return GGLocalization.shared.string("signingManager.updateAction")
+        }
+
+        /// Version {new} will be installed over the current {current}. Chats and settings stay. FlashGram closes at the end.
+        public static func updateMessage(new: Swift.String, current: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.updateMessage", [("new", new), ("current", current)])
+        }
+
+        /// Update FlashGram?
+        public static var updateTitle: Swift.String {
+            return GGLocalization.shared.string("signingManager.updateTitle")
         }
 
         /// Updating local reminders…

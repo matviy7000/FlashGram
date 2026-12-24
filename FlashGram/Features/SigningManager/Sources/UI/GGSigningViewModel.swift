@@ -17,6 +17,7 @@ final class GGSigningViewModel: ObservableObject {
         let icons: [UUID: UIImage]
         let revisions: [UUID: GGSigningLocalRevision]
         let receipts: [UUID: GGSigningInstallationReceipt]
+        let certificateReplacementUnfinished: Bool
     }
 
     // Both dependencies are accessed on the serial worker, including when a test injects a store.
@@ -29,10 +30,18 @@ final class GGSigningViewModel: ObservableObject {
         let id = UUID()
         let certificates: [GGSigningApplePortalCertificate]
         let retry: (String) -> Void
+        /// The only one there is, or the one FlashGram made itself and lost the key of.
+        var suggestedID: String {
+            let own = self.certificates.filter { $0.machineName?.hasPrefix("FlashGram") == true }
+            if let only = self.certificates.first, self.certificates.count == 1 { return only.id }
+            return own.count == 1 ? own[0].id : ""
+        }
     }
 
     enum Operation { case loading, importing, committing, exporting, removing, pairing, installing, provisioning, signing }
-    enum InstallRepair: Equatable { case pairing, connection, account, materials, retry }
+    enum InstallRepair: Equatable { case pairing, connection, account, materials, certificate, retry }
+    /// A step FlashGram takes by itself, but only after the user has agreed to it.
+    enum Offer: Equatable { case certificateReplacement, update(UUID) }
     static let shared = GGSigningViewModel(storage: Result { GGSigningStorage(root: try GGSigningStorage.defaultRoot()) },
                                            currentApplication: GGSigningSelfApplication(bundle: .main),
                                            worker: GGSigningLocations.worker)
@@ -50,6 +59,12 @@ final class GGSigningViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var successMessage: String?
     @Published var certificateRevocationPrompt: CertificateRevocationPrompt?
+    @Published private(set) var offer: Offer?
+    /// The old certificate is gone, and this copy of FlashGram still carries it.
+    @Published private(set) var certificateReplacementUnfinished = false
+    @Published private(set) var isReplacingCertificate = false
+    private var replacementTask = UIBackgroundTaskIdentifier.invalid
+    private var idleTimerWasDisabled = false
     @Published private(set) var hasDevicePairing = false
     @Published private(set) var pairingDeviceID: String?
     @Published private(set) var revisions: [UUID: GGSigningLocalRevision] = [:]
@@ -83,8 +98,20 @@ final class GGSigningViewModel: ObservableObject {
     var listedApplications: [GGSigningApplication] {
         guard let current = self.currentApplication else { return self.applications }
         return self.applications.filter {
-            $0.originalFilename != GGSigningSelfApplication.archiveName || $0.mainBundle?.bundleIdentifier != current.bundleIdentifier
+            if self.replacesCurrentApplication($0) { return !current.hasSameVersion(as: $0) || self.pendingInstallID == $0.id }
+            return $0.originalFilename != GGSigningSelfApplication.archiveName || $0.mainBundle?.bundleIdentifier != current.bundleIdentifier
         }
+    }
+    /// An IPA of FlashGram itself. It is installed only when the user asks for exactly that version.
+    private func replacesCurrentApplication(_ application: GGSigningApplication) -> Bool {
+        guard let current = self.currentApplication, application.originalFilename != GGSigningSelfApplication.archiveName else { return false }
+        return current.isUpdated(by: application) || self.revisions[application.id]?.bundleIdentifier == current.bundleIdentifier
+    }
+    private var renewableApplications: [GGSigningApplication] {
+        return self.listedApplications.filter { !self.replacesCurrentApplication($0) }
+    }
+    var canReplaceCertificate: Bool {
+        return self.currentApplication != nil && self.pairingDeviceID != nil && GGSigningOnDeviceInstaller.isAvailable
     }
     var currentApplicationExpiry: Date? {
         return self.currentApplication?.expiresAt
@@ -128,7 +155,7 @@ final class GGSigningViewModel: ObservableObject {
 
     var expiringApplications: [(id: UUID, expiry: Date)] {
         let cutoff = Date().addingTimeInterval(48 * 3_600)
-        return self.listedApplications.compactMap { application in
+        return self.renewableApplications.compactMap { application in
             let legacyExpiry = self.revisions[application.id]?.events.map(\.expiresAt).min()
             guard let expiry = self.installedExpiry(id: application.id) ?? legacyExpiry ?? application.mainBundle?.profile?.expirationDate,
                   expiry <= cutoff else { return nil }
@@ -275,7 +302,10 @@ final class GGSigningViewModel: ObservableObject {
                     self.automaticImport = false
                     self.remember(application)
                     self.applyRefresh(refresh)
-                    if automatic, self.ready { self.signAndInstall(id: application.id) }
+                    if automatic, self.ready {
+                        if self.currentApplication?.isUpdated(by: application) == true { self.offer = .update(application.id) }
+                        else { self.signAndInstall(id: application.id) }
+                    }
                 case let .failure(error):
                     if automatic { self.selectedIPA = nil; self.automaticImport = false }
                     if (try? cancellation.check()) != nil { self.fail(error) }
@@ -429,7 +459,70 @@ final class GGSigningViewModel: ObservableObject {
         self.signLocally([LocalSigningRequest(id: id, expiry: expiry, preserveInstalledIdentity: preserveIdentity)], deviceUDID: deviceUDID, batch: false, revokeCertificateID: revokeCertificateID)
     }
 
-    func refreshCurrentApplication(install: Bool, deviceUDID: String, revokeCertificateID: String? = nil) {
+    /// Asks before the certificate of another installer is given up: other applications signed with it stop opening.
+    func offerCertificateReplacement() {
+        guard self.canReplaceCertificate, !self.isBusy else { return }
+        self.errorMessage = nil
+        self.successMessage = nil
+        self.offer = .certificateReplacement
+    }
+
+    /// Gives FlashGram its own certificate: revokes the one of the other installer, signs FlashGram again and
+    /// installs it. iOS closes FlashGram at the end, and the pending installation goes on after the next launch.
+    func replaceCertificate() {
+        self.offer = nil
+        guard self.canReplaceCertificate, let device = self.pairingDeviceID else { return }
+        if let id = self.pendingInstallID {
+            GGSigningCertificateReplacement.remember(.init(id: id, requestedAt: Date()))
+        }
+        self.refreshCurrentApplication(install: true, deviceUDID: device, replacingCertificate: true)
+    }
+
+    func dismissMessage() {
+        self.errorMessage = nil
+        self.successMessage = nil
+        self.offer = nil
+    }
+
+    private func beginCertificateReplacement() {
+        self.isReplacingCertificate = true
+        let application = UIApplication.shared
+        // Locking the screen would interrupt the signing half way.
+        self.idleTimerWasDisabled = application.isIdleTimerDisabled
+        application.isIdleTimerDisabled = true
+        self.replacementTask = application.beginBackgroundTask(withName: "FlashGram certificate") { [weak self] in
+            self?.cancellation?.cancel()
+            self?.endCertificateReplacement()
+        }
+    }
+
+    private func endCertificateReplacement() {
+        guard self.isReplacingCertificate else { return }
+        self.isReplacingCertificate = false
+        self.certificateReplacementUnfinished = GGSigningCertificateReplacement.started() != nil
+        UIApplication.shared.isIdleTimerDisabled = self.idleTimerWasDisabled
+        if self.replacementTask != .invalid {
+            UIApplication.shared.endBackgroundTask(self.replacementTask)
+            self.replacementTask = .invalid
+        }
+    }
+
+    private func recordReplacementFailure(_ error: Error) {
+        guard (error as? GGSigningError) != .cancelled else { return }
+        let reason = error is GGSigningOnDeviceInstaller.Failure
+            ? GGSigningUI.deviceErrorText(error, pairing: false) : GGSigningUI.localSigningErrorText(error)
+        if self.pendingInstallID != nil { self.installRepair = .certificate }
+        guard GGSigningCertificateReplacement.started() != nil else {
+            // Nothing has changed yet, so nothing has to go on after the next launch.
+            GGSigningCertificateReplacement.remember(nil)
+            self.errorMessage = reason
+            return
+        }
+        self.certificateReplacementUnfinished = true
+        self.errorMessage = GGStrings.SigningManager.certificateReplaceUnfinished + "\n\n" + reason
+    }
+
+    func refreshCurrentApplication(install: Bool, deviceUDID: String, revokeCertificateID: String? = nil, replacingCertificate: Bool = false) {
         guard self.canChooseFile, let current = self.currentApplication else { return }
         let device = deviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.validDeviceIdentifier(device) else {
@@ -438,10 +531,11 @@ final class GGSigningViewModel: ObservableObject {
         }
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
+        if replacingCertificate { self.beginCertificateReplacement() }
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
-                    self?.refreshCurrentApplication(install: install, deviceUDID: device, revokeCertificateID: chosenID)
+                    self?.refreshCurrentApplication(install: install, deviceUDID: device, revokeCertificateID: chosenID, replacingCertificate: replacingCertificate)
                 }
             },
             perform: { [weak self] cancellation in
@@ -449,11 +543,22 @@ final class GGSigningViewModel: ObservableObject {
                 let prep = try await self.runOnWorker { storage -> (application: GGSigningApplication, root: URL, expiry: Date?) in
                     guard let concrete = storage as? GGSigningStorage else { throw GGSigningError.storage }
                     if install { try Self.checkPairedDevice(device) }
+                    if replacingCertificate {
+                        // Without a working connection FlashGram could not be installed again.
+                        guard try GGSigningOnDeviceInstaller.isInstalled(bundleIdentifier: current.bundleIdentifier, cancellation: cancellation) else {
+                            throw GGSigningOnDeviceInstaller.Failure.missingPairing
+                        }
+                    }
                     let application = try concrete.importInstalledApplication(current, cancellation: cancellation) { fraction in
                         DispatchQueue.main.async {
                             guard self.cancellation === cancellation else { return }
                             self.progress = max(self.progress, fraction * 0.2)
                         }
+                    }
+                    if replacingCertificate {
+                        try concrete.checkInstalledSignature(id: application.id, current: current, deviceUDID: device, cancellation: cancellation)
+                        // Any profile of the new certificate will do, even one that ends sooner.
+                        return (application, concrete.root, nil)
                     }
                     let installedExpiry = application.mainBundle?.profile?.expirationDate ?? current.expiresAt
                     return (application, concrete.root, installedExpiry)
@@ -465,7 +570,8 @@ final class GGSigningViewModel: ObservableObject {
                 let request = LocalSigningRequest(id: prep.application.id, expiry: prep.expiry, preserveInstalledIdentity: true)
                 let revision = try await self.signPrepared(request,
                     root: prep.root, device: device, deviceName: deviceName, isIPad: isIPad, cancellation: cancellation,
-                    progressStart: baseProgress, progressRange: 1.0 - baseProgress, revokeCertificateID: revokeCertificateID)
+                    progressStart: baseProgress, progressRange: 1.0 - baseProgress, revokeCertificateID: revokeCertificateID,
+                    replacingCertificate: replacingCertificate)
                 if install {
                     let installed = await self.installWithRecovery(request, revision: revision, root: prep.root, device: device,
                         deviceName: deviceName, isIPad: isIPad, cancellation: cancellation, revokeCertificateID: revokeCertificateID)
@@ -473,10 +579,21 @@ final class GGSigningViewModel: ObservableObject {
                 }
                 return (prep.application, revision, nil as Result<Void, Error>?)
             },
+            onFailure: replacingCertificate ? { [weak self] error in self?.recordReplacementFailure(error) } : nil,
             completed: { application, revision, installation in
                 self.remember(application)
                 self.revisions[application.id] = revision
-                if let installation {
+                if replacingCertificate, let installation {
+                    switch installation {
+                    case .success:
+                        // iOS normally closes FlashGram before this point.
+                        GGSigningCertificateReplacement.end()
+                        self.certificateReplacementUnfinished = false
+                        self.finishInstallation(installation, id: application.id)
+                        self.resumePendingInstall()
+                    case let .failure(error): self.recordReplacementFailure(error)
+                    }
+                } else if let installation {
                     self.finishInstallation(installation, id: application.id)
                 } else {
                     self.exportOriginal(id: application.id, signed: true)
@@ -500,6 +617,13 @@ final class GGSigningViewModel: ObservableObject {
         if !self.applications.contains(where: { $0.id == application.id }) {
             self.applications.insert(application, at: 0)
         }
+    }
+
+    /// What the buttons of an application call. Another version of FlashGram replaces the running one, so it is confirmed first.
+    func startInstallation(id: UUID, renew: Bool) {
+        guard self.canChooseFile, let application = self.applications.first(where: { $0.id == id }) else { return }
+        if self.replacesCurrentApplication(application) { self.offer = .update(id) }
+        else { self.signAndInstall(id: id, renew: renew) }
     }
 
     func signAndInstall(id: UUID, renew: Bool = false, revokeCertificateID: String? = nil) {
@@ -642,7 +766,14 @@ final class GGSigningViewModel: ObservableObject {
         if let provisioning = error as? GGSigningProvisioningError {
             switch provisioning {
             case .notSignedIn, .unauthorized, .portal(.unauthorized): self.installRepair = .account
-            case .currentApplicationCertificate, .teamMismatch, .material: self.installRepair = .materials
+            case .currentApplicationCertificate:
+                if self.canReplaceCertificate {
+                    self.installRepair = .certificate
+                    self.offer = .certificateReplacement
+                    return
+                }
+                self.installRepair = .materials
+            case .teamMismatch, .material: self.installRepair = .materials
             default: self.installRepair = .retry
             }
         } else if let local = error as? GGSigningLocalError {
@@ -663,6 +794,9 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     private func clearPendingInstall() {
+        if let id = self.pendingInstallID, GGSigningCertificateReplacement.installation()?.id == id {
+            GGSigningCertificateReplacement.remember(nil)
+        }
         self.pendingInstallID = nil
         self.installRepair = nil
         self.pendingRenewal = false
@@ -687,7 +821,7 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func renewAllSignatures(deviceUDID: String, revokeCertificateID: String? = nil) {
-        let requests = self.listedApplications.map { application -> LocalSigningRequest in
+        let requests = self.renewableApplications.map { application -> LocalSigningRequest in
             let expiry = self.installedExpiry(id: application.id) ?? self.revisions[application.id]?.expiresAt
             let preserve = self.currentApplication?.matches(application) == true
             return LocalSigningRequest(id: application.id, expiry: expiry, preserveInstalledIdentity: preserve)
@@ -710,7 +844,7 @@ final class GGSigningViewModel: ObservableObject {
 
     private func signPrepared(_ request: LocalSigningRequest, root: URL, device: String, deviceName: String, isIPad: Bool,
                               cancellation: GGSigningCancellation, progressStart: Double, progressRange: Double,
-                              revokeCertificateID: String? = nil, refreshRejectedSignature: Bool = false,
+                              revokeCertificateID: String? = nil, replacingCertificate: Bool = false, refreshRejectedSignature: Bool = false,
                               allowProvisioningRecovery: Bool = true) async throws -> GGSigningLocalRevision {
         self.operation = .signing
         defer {
@@ -719,7 +853,8 @@ final class GGSigningViewModel: ObservableObject {
         }
         return try await GGSigningProvisioner.signWithRecovery(id: request.id, materialsRoot: root, deviceUDID: device,
             deviceName: deviceName, isIPad: isIPad, laterThan: request.expiry, preservingInstalledIdentity: request.preserveInstalledIdentity,
-            cancellation: cancellation, revokeCertificateID: revokeCertificateID, refreshRejectedSignature: refreshRejectedSignature,
+            cancellation: cancellation, revokeCertificateID: revokeCertificateID, replacingCurrentCertificate: replacingCertificate,
+            refreshRejectedSignature: refreshRejectedSignature,
             allowProvisioningRecovery: allowProvisioningRecovery, onProvisioning: {
                 DispatchQueue.main.async {
                     guard self.cancellation === cancellation else { return }
@@ -900,6 +1035,7 @@ final class GGSigningViewModel: ObservableObject {
                 guard !cancelled else { return }
                 if batch {
                     let summary = GGStrings.SigningManager.localSigningBatchResult(signed: completed.count.formatted(), failed: failures.formatted())
+                    if self.offerReplacement(for: firstError) { return }
                     if let firstError {
                         let detail = firstError is GGSigningOnDeviceInstaller.Failure
                             ? GGSigningUI.deviceErrorText(firstError, pairing: false) : GGSigningUI.localSigningErrorText(firstError)
@@ -912,6 +1048,12 @@ final class GGSigningViewModel: ObservableObject {
                 }
             }
         )
+    }
+
+    private func offerReplacement(for error: Error?) -> Bool {
+        guard case .currentApplicationCertificate? = error as? GGSigningProvisioningError, self.canReplaceCertificate else { return false }
+        self.offer = .certificateReplacement
+        return true
     }
 
     private func maybeProvision(targets: [GGSigningProvisioningBundleTarget],
@@ -970,6 +1112,7 @@ final class GGSigningViewModel: ObservableObject {
         self.errorMessage = nil
         self.successMessage = nil
         self.certificateRevocationPrompt = nil
+        self.offer = nil
         self.progress = 0
         let cancellation = GGSigningCancellation()
         self.cancellation = cancellation
@@ -985,6 +1128,7 @@ final class GGSigningViewModel: ObservableObject {
             self.operation = nil
             self.cancellation = nil
             self.activeTask = nil
+            self.endCertificateReplacement()
             defer { self.reloadIfNeeded() }
             guard self.generation == generation else { return }
             switch result {
@@ -997,7 +1141,7 @@ final class GGSigningViewModel: ObservableObject {
                     return
                 }
                 if let onFailure { onFailure(error) }
-                else {
+                else if !self.offerReplacement(for: error) {
                     self.errorMessage = !(error is GGSigningOnDeviceInstaller.Failure)
                         ? GGSigningUI.localSigningErrorText(error)
                         : GGSigningUI.deviceErrorText(error, pairing: false)
@@ -1087,6 +1231,8 @@ final class GGSigningViewModel: ObservableObject {
     }
 
     func pauseInstallation() {
+        // iOS leaves half a minute in the background, which is worth more than starting over.
+        guard !self.isReplacingCertificate else { return }
         self.cancellation?.cancel()
         self.activeTask?.cancel()
     }
@@ -1094,8 +1240,12 @@ final class GGSigningViewModel: ObservableObject {
     func close() {
         self.generation &+= 1
         self.fileSelection = nil
+        // Leaving the screen does not take back a request that waits for the next launch.
+        let waiting = GGSigningCertificateReplacement.installation()
         self.cancel()
+        if waiting != nil { GGSigningCertificateReplacement.remember(waiting) }
         self.certificateRevocationPrompt = nil
+        self.offer = nil
         self.selectedIPA = nil
         self.automaticImport = false
         self.reloadAfterOperation = false
@@ -1120,6 +1270,11 @@ final class GGSigningViewModel: ObservableObject {
         self.icons = snapshot.icons
         self.revisions = snapshot.revisions
         self.installationReceipts = snapshot.receipts
+        self.certificateReplacementUnfinished = snapshot.certificateReplacementUnfinished
+        if self.pendingInstallID == nil, let waiting = GGSigningCertificateReplacement.installation(),
+           snapshot.applications.contains(where: { $0.id == waiting.id }) {
+            self.pendingInstallID = waiting.id
+        }
         self.ready = true
     }
 
@@ -1155,7 +1310,13 @@ final class GGSigningViewModel: ObservableObject {
                 if let receipt = try? concrete.installationReceipt(id: application.id) { receipts[application.id] = receipt }
             }
         }
-        return Snapshot(applications: applications, icons: self.loadIcons(applications: applications, storage: storage), revisions: revisions, receipts: receipts)
+        var unfinished = false
+        if GGSigningCertificateReplacement.started() != nil, let current = GGSigningSelfApplication(bundle: .main) {
+            let own = (try? GGSigningKeychain().list().map(\.id)) ?? []
+            unfinished = GGSigningCertificateReplacement.unfinished(installedCertificates: current.certificateSHA256, ownCertificates: own) != nil
+        }
+        return Snapshot(applications: applications, icons: self.loadIcons(applications: applications, storage: storage),
+                        revisions: revisions, receipts: receipts, certificateReplacementUnfinished: unfinished)
     }
 
     nonisolated private static func loadIcons(applications: [GGSigningApplication], storage: GGSigningLibraryStore) -> [UUID: UIImage] {

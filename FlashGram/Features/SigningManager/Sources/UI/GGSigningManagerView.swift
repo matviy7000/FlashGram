@@ -77,8 +77,13 @@ struct GGSigningManagerView: View {
                 if let failure = renewal.lastFailure {
                     Section {
                         Label(failure, systemImage: "exclamationmark.circle").font(.subheadline).foregroundColor(.secondary)
-                        Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }
-                            .disabled(!renewal.enabled || renewal.isRenewing || model.isBusy)
+                        if model.canReplaceCertificate, failure.hasSuffix(GGStrings.SigningManager.currentApplicationCertificateError) {
+                            Button(GGStrings.SigningManager.certificateReplaceAction) { model.offerCertificateReplacement() }
+                                .disabled(!model.canChooseFile)
+                        } else {
+                            Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }
+                                .disabled(!renewal.enabled || renewal.isRenewing || model.isBusy)
+                        }
                     }
                 }
                 if let operation = model.operation {
@@ -88,7 +93,10 @@ struct GGSigningManagerView: View {
                                 ProgressView()
                                 Text(GGSigningUI.operationText(operation)).font(.subheadline)
                             }
-                            if operation == .importing || operation == .provisioning || operation == .signing {
+                            if model.isReplacingCertificate {
+                                if operation != .installing { ProgressView(value: model.progress) }
+                                Text(GGStrings.SigningManager.certificateReplaceProgress).font(.footnote).foregroundColor(.secondary)
+                            } else if operation == .importing || operation == .provisioning || operation == .signing {
                                 ProgressView(value: model.progress)
                                 Button(GGStrings.SigningManager.cancel) { model.cancel() }
                             } else if operation == .exporting || operation == .installing {
@@ -202,7 +210,7 @@ struct GGSigningManagerView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(GGStrings.SigningManager.done) {
                         dismiss()
-                    }.disabled(model.isMutating || materials.isMutating)
+                    }.disabled(model.isMutating || materials.isMutating || model.isReplacingCertificate)
                 }
             }
         }
@@ -275,27 +283,21 @@ struct GGSigningManagerView: View {
             GGSigningExportPicker(url: document.url, completion: { model.finishExport(id: document.id) })
                 .interactiveDismissDisabled(true)
         }
-        .alert(model.errorMessage == nil ? GGStrings.SigningManager.title : GGStrings.SigningManager.errorTitle,
-               isPresented: Binding(get: { (model.errorMessage != nil || model.successMessage != nil) && model.selectedIPA == nil && model.export == nil && model.certificateRevocationPrompt == nil },
-                                    set: { if !$0 { model.errorMessage = nil; model.successMessage = nil } })) {
-            if model.errorMessage != nil, model.pendingInstallID != nil {
-                switch model.installRepair {
-                case .pairing: Button(GGStrings.SigningManager.deviceConnection) { model.errorMessage = nil; showPairingHelp = true }
-                case .account: Button(GGStrings.SigningManager.appleAccountTitle) { model.errorMessage = nil; showAccount = true }
-                case .materials: Button(GGStrings.SigningManager.certificateManager) { model.errorMessage = nil; showMaterials = true }
-                case .connection, .retry, .none:
-                    Button(GGStrings.SigningManager.retry) { model.errorMessage = nil; model.resumePendingInstall() }
-                }
-            } else if model.errorMessage == GGStrings.SigningManager.currentApplicationCertificateError {
-                Button(GGStrings.SigningManager.certificateManager) {
-                    model.errorMessage = nil
-                    model.successMessage = nil
-                    showMaterials = true
-                }
+        .alert(self.messageTitle,
+               isPresented: Binding(get: { (model.errorMessage != nil || model.successMessage != nil || model.offer != nil) && model.selectedIPA == nil && model.export == nil && model.certificateRevocationPrompt == nil },
+                                    set: { if !$0 { model.dismissMessage() } })) {
+            switch model.offer {
+            case .certificateReplacement?:
+                Button(GGStrings.SigningManager.certificateReplaceAction, role: .destructive) { model.replaceCertificate() }
+                Button(GGStrings.SigningManager.cancel, role: .cancel) { model.dismissMessage() }
+            case let .update(id)?:
+                Button(GGStrings.SigningManager.updateAction) { model.signAndInstall(id: id) }
+                Button(GGStrings.SigningManager.cancel, role: .cancel) { model.dismissMessage() }
+            case nil:
+                self.messageActions
             }
-            Button(GGStrings.SigningManager.ok, role: .cancel) { model.errorMessage = nil; model.successMessage = nil }
         } message: {
-            Text(model.errorMessage ?? model.successMessage ?? "")
+            Text(self.messageText)
         }
         .confirmationDialog(GGStrings.SigningManager.currentApplicationConfirm, isPresented: $confirmCurrentInstallation, titleVisibility: .visible) {
             Button(GGStrings.SigningManager.currentApplicationRenew) {
@@ -319,16 +321,76 @@ struct GGSigningManagerView: View {
             }
         }
         .onChange(of: model.ready) { ready in
-            if ready, scenePhase == .active, model.pendingInstallID != nil, model.installRepair == nil,
-               model.certificateRevocationPrompt == nil { model.resumePendingInstall() }
+            if ready { self.resumeUnfinishedWork() }
+        }
+        // Both are known a moment after the library, and either can hold the work back.
+        .onChange(of: model.pairingDeviceID) { device in
+            if device != nil { self.resumeUnfinishedWork() }
+        }
+        .onChange(of: renewal.isRenewing) { renewing in
+            if !renewing { self.resumeUnfinishedWork() }
         }
         .onChange(of: accountModel.account) { account in
             if account != nil, showAccount, model.installRepair == .account { showAccount = false }
         }
     }
 
+    /// Goes on with what an earlier launch or a trip to another application interrupted.
+    private func resumeUnfinishedWork() {
+        guard scenePhase == .active, model.canChooseFile, model.errorMessage == nil, model.offer == nil,
+              model.certificateRevocationPrompt == nil else { return }
+        if model.certificateReplacementUnfinished {
+            model.replaceCertificate()
+        } else if model.pendingInstallID != nil, model.installRepair == nil {
+            model.resumePendingInstall()
+        }
+    }
+
+    private var messageTitle: String {
+        switch model.offer {
+        case .certificateReplacement?: return GGStrings.SigningManager.certificateReplaceTitle
+        case .update?: return GGStrings.SigningManager.updateTitle
+        case nil: return model.errorMessage == nil ? GGStrings.SigningManager.title : GGStrings.SigningManager.errorTitle
+        }
+    }
+
+    private var messageText: String {
+        switch model.offer {
+        case .certificateReplacement?: return GGStrings.SigningManager.certificateReplaceMessage
+        case let .update(id)?:
+            func version(_ version: String?, _ build: String?) -> String { "\(version ?? "–") (\(build ?? "–"))" }
+            let main = model.applications.first(where: { $0.id == id })?.mainBundle
+            return GGStrings.SigningManager.updateMessage(new: version(main?.version, main?.build),
+                                                         current: version(model.currentApplication?.version, model.currentApplication?.build))
+        case nil: return model.errorMessage ?? model.successMessage ?? ""
+        }
+    }
+
+    @ViewBuilder
+    private var messageActions: some View {
+        if model.errorMessage != nil, model.certificateReplacementUnfinished {
+            Button(GGStrings.SigningManager.tryAgain) { model.replaceCertificate() }
+        } else if model.errorMessage != nil, model.pendingInstallID != nil {
+            switch model.installRepair {
+            case .pairing: Button(GGStrings.SigningManager.deviceConnection) { model.errorMessage = nil; showPairingHelp = true }
+            case .account: Button(GGStrings.SigningManager.appleAccountTitle) { model.errorMessage = nil; showAccount = true }
+            case .materials: Button(GGStrings.SigningManager.certificateManager) { model.errorMessage = nil; showMaterials = true }
+            case .certificate: Button(GGStrings.SigningManager.tryAgain) { model.replaceCertificate() }
+            case .connection, .retry, .none:
+                Button(GGStrings.SigningManager.tryAgain) { model.errorMessage = nil; model.resumePendingInstall() }
+            }
+        } else if model.errorMessage == GGStrings.SigningManager.currentApplicationCertificateError {
+            Button(GGStrings.SigningManager.certificateManager) {
+                model.dismissMessage()
+                showMaterials = true
+            }
+        }
+        Button(GGStrings.SigningManager.ok, role: .cancel) { model.dismissMessage() }
+    }
+
     private func continueInstallation() {
         switch model.installRepair {
+        case .certificate: model.offerCertificateReplacement()
         case .pairing: showPairingHelp = true
         case .account: showAccount = true
         case .materials: showMaterials = true
@@ -372,7 +434,7 @@ struct GGSigningManagerView: View {
             .buttonStyle(.plain)
             if let expiry {
                 GGSigningInstalledExpiryAction(expiry: expiry) {
-                    model.signAndInstall(id: application.id, renew: model.wasInstalled(id: application.id))
+                    model.startInstallation(id: application.id, renew: model.wasInstalled(id: application.id))
                 }
                 .buttonStyle(.borderless)
                 .disabled(!model.canChooseFile)
@@ -452,7 +514,11 @@ private struct GGSigningSelfApplicationView: View {
                 Section {
                     Text(GGSigningUI.operationText(operation))
                     if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
-                    Button(GGStrings.SigningManager.cancel) { model.cancel() }
+                    if model.isReplacingCertificate {
+                        Text(GGStrings.SigningManager.certificateReplaceProgress).font(.footnote).foregroundColor(.secondary)
+                    } else {
+                        Button(GGStrings.SigningManager.cancel) { model.cancel() }
+                    }
                 }
             }
             Section(footer: Text(GGStrings.SigningManager.currentApplicationNotice)) {
@@ -696,7 +762,7 @@ private struct GGSigningApplicationView: View {
                     Section {
                         Text(GGSigningUI.operationText(operation))
                         if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
-                        Button(GGStrings.SigningManager.cancel) { model.cancel() }
+                        if !model.isReplacingCertificate { Button(GGStrings.SigningManager.cancel) { model.cancel() } }
                     }
                 }
                 Section {
@@ -710,7 +776,7 @@ private struct GGSigningApplicationView: View {
                 }
                 Section {
                     Button {
-                        model.signAndInstall(id: id, renew: model.wasInstalled(id: id))
+                        model.startInstallation(id: id, renew: model.wasInstalled(id: id))
                     } label: {
                         Label(model.wasInstalled(id: id) ? GGStrings.SigningManager.refreshSingleApp : GGStrings.SigningManager.signAndInstall,
                               systemImage: model.wasInstalled(id: id) ? "arrow.clockwise" : "square.and.arrow.down")
@@ -914,7 +980,7 @@ private struct GGSigningCertificateRevocationSheet: View {
     init(prompt: GGSigningViewModel.CertificateRevocationPrompt, onCancel: @escaping () -> Void) {
         self.prompt = prompt
         self.onCancel = onCancel
-        self._selectedID = State(initialValue: "")
+        self._selectedID = State(initialValue: prompt.suggestedID)
     }
 
     var body: some View {

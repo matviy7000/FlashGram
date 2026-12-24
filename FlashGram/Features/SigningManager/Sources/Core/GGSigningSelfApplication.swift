@@ -7,7 +7,9 @@ struct GGSigningSelfApplication: Sendable {
     let bundleIdentifier: String
     let version: String
     let build: String
+    let executable: String
     let expiresAt: Date?
+    let certificateSHA256: [String]
 
     static let archiveName = "Installed-FlashGram.ipa"
 
@@ -15,7 +17,8 @@ struct GGSigningSelfApplication: Sendable {
         guard bundle.object(forInfoDictionaryKey: "FlashGramSideload") as? Bool == true,
               bundle.bundleURL.pathExtension == "app", let identifier = bundle.bundleIdentifier,
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return nil }
+              let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let executable = bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String else { return nil }
         self.bundleURL = bundle.bundleURL.resolvingSymlinksInPath()
         let rawDisplayName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,18 +34,55 @@ struct GGSigningSelfApplication: Sendable {
         self.bundleIdentifier = identifier
         self.version = version
         self.build = build
+        self.executable = executable
         let profileURL = self.bundleURL.appendingPathComponent("embedded.mobileprovision")
         if let size = try? GGSigningStorage.regularFile(profileURL), size <= 4 * 1_024 * 1_024,
            let data = try? Data(contentsOf: profileURL) {
-            self.expiresAt = (try? GGSigningProfileParser.parse(data))?.expirationDate
+            let profile = try? GGSigningProfileParser.parse(data)
+            self.expiresAt = profile?.expirationDate
+            self.certificateSHA256 = profile?.developerCertificateSHA256 ?? []
         } else {
             self.expiresAt = nil
+            self.certificateSHA256 = []
         }
     }
 
     func matches(_ application: GGSigningApplication) -> Bool {
         guard let main = application.mainBundle else { return false }
         return main.bundleIdentifier == self.bundleIdentifier && main.version == self.version && main.build == self.build
+    }
+
+    /// An IPA of FlashGram itself, chosen in Files. It has to replace this copy: signed as any other
+    /// application, it would become a second FlashGram without the chats.
+    func isUpdated(by application: GGSigningApplication) -> Bool {
+        guard application.originalFilename != Self.archiveName, let main = application.mainBundle,
+              main.executable == self.executable else { return false }
+        return GGSigningBundleIdentity.isInstalled(self.bundleIdentifier, original: main.bundleIdentifier)
+    }
+
+    func hasSameVersion(as application: GGSigningApplication) -> Bool {
+        return application.mainBundle?.version == self.version && application.mainBundle?.build == self.build
+    }
+
+    /// The identifiers the previous installer gave to the parts of this copy, by their path inside it.
+    func installedIdentifiers() -> [String: String] {
+        return Self.installedIdentifiers(in: self.bundleURL)
+    }
+
+    static func installedIdentifiers(in bundleURL: URL) -> [String: String] {
+        var result: [String: String] = [:]
+        for (directory, type) in [("PlugIns", "appex"), ("Extensions", "appex"), ("Watch", "app")] {
+            let folder = bundleURL.appendingPathComponent(directory, isDirectory: true)
+            let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            for entry in entries.prefix(128) where (entry as NSString).pathExtension == type {
+                let info = folder.appendingPathComponent(entry).appendingPathComponent("Info.plist")
+                guard let size = try? GGSigningStorage.regularFile(info), size <= 1_024 * 1_024, let data = try? Data(contentsOf: info),
+                      let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                      let identifier = values["CFBundleIdentifier"] as? String else { continue }
+                result[directory + "/" + entry] = identifier
+            }
+        }
+        return result
     }
 
     func package(to destination: URL, limits: GGSigningArchiveLimits, cancellation: GGSigningCancellation,

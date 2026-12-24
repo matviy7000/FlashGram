@@ -69,7 +69,7 @@
   "signingManager.confirmBeforeProcessing": "يُعرض اسم الملف فقط هنا. تسمح «إضافة إلى المكتبة» بتنزيل IPA عند الحاجة وقراءته ونسخه وتحليله.",
   "signingManager.corruptLibraryError": "تحتوي المكتبة على ملفات مفقودة أو غير متسقة. لم تتم إعادة تعيين الملفات الموجودة أو الكتابة فوقها.",
   "signingManager.currentApplication": "FlashGram على هذا الـ iPhone",
-  "signingManager.currentApplicationCertificateError": "أصدرت Apple بالفعل شهادة تطوير لحساب Apple ID هذا. تم توقيع FlashGram بها عبر مُثبّت آخر (مثل Sideloadly)، ولا يملك AltStore مفتاحها الخاص. حد التطبيقات الثلاثة منفصل عن حد الشهادات. استورد الشهادة والمفتاح الخاص المطابق لها (.p12) في قسم الشهادات ثم أعد المحاولة. إذا لم يتوفر المفتاح، فحدّث FlashGram من المثبّت الأصلي حتى تتوفر هوية توقيع مشتركة.",
+  "signingManager.currentApplicationCertificateError": "لا تصدر Apple شهادة ثانية لحساب Apple ID هذا، والشهادة الحالية تخص المُثبّت الذي ثُبّت به FlashGram (مثل Sideloadly). عند توصيل الجهاز في AltStore يستطيع FlashGram استبدال تلك الشهادة بنفسه. والطريقة الأخرى هي استيراد تلك الشهادة مع مفتاحها الخاص (.p12).",
   "signingManager.currentApplicationConfirm": "هل تريد تجديد توقيع FlashGram وإعادة تثبيته على هذا الـ iPhone؟ قد يغلق iOS التطبيق أثناء التحديث.",
   "signingManager.currentApplicationExport": "توقيع IPA الخاص بـ FlashGram وحفظه",
   "signingManager.currentApplicationNotice": "يستخدم مدير التوقيع النسخة المثبتة من FlashGram. لتحديثها، استورد ملفات تعريف أحدث لفريق التوقيع نفسه ومعرّف الحزمة والملحقات نفسها.",
@@ -272,5 +272,15 @@
   "signingManager.technicalDetails": "التفاصيل التقنية",
   "signingManager.advancedActions": "إجراءات متقدمة",
   "signingManager.missingPairingHelp": "لإكمال التثبيت، جهّز اتصال الجهاز مرة واحدة. تم حفظ ملف IPA وسيُستأنف التثبيت بعد الاقتران.",
-  "signingManager.invalidPairingHelp": "هذا الملف ليس سجل Remote Pairing صالحاً. أنشئ ملف RPPairing جديداً لهذا الجهاز واستورده."
+  "signingManager.invalidPairingHelp": "هذا الملف ليس سجل Remote Pairing صالحاً. أنشئ ملف RPPairing جديداً لهذا الجهاز واستورده.",
+  "signingManager.certificateReplaceTitle": "هل تريد استبدال الشهادة؟",
+  "signingManager.certificateReplaceAction": "استبدال ومتابعة",
+  "signingManager.certificateReplaceMessage": "لا تصدر Apple شهادة ثانية لحساب Apple ID هذا، والشهادة الحالية تخص المُثبّت الذي ثُبّت به FlashGram (مثل Sideloadly).\n\nيستطيع FlashGram إنجاز كل شيء بنفسه: إلغاء الشهادة القديمة، وإنشاء شهادته الخاصة، وإعادة توقيع نفسه والتثبيت فوق هذه النسخة. تبقى الدردشات والإعدادات. سيُغلق FlashGram في النهاية. افتحه مجددًا وسيستمر التثبيت تلقائيًا.\n\nالتطبيقات الأخرى التي ثبّتها ذلك المُثبّت بحساب Apple ID هذا ستتوقف عن الفتح حتى تعيد تثبيتها.",
+  "signingManager.certificateReplaceProgress": "يعيد FlashGram تثبيت نفسه. أبقه مفتوحًا واترك LocalDevVPN قيد التشغيل.",
+  "signingManager.certificateReplaceUnfinished": "أُلغيت الشهادة القديمة بالفعل، لكن لم تكتمل إعادة تثبيت FlashGram بعد. لا تحذف FlashGram وحاول مرة أخرى. إذا توقف عن الفتح، فثبّته فوق هذه النسخة عبر Sideloadly. ستبقى دردشاتك محفوظة.",
+  "signingManager.certificateReplaceRefused": "لا يمكن إعادة توقيع هذه النسخة من FlashGram على iPhone نفسه، لذلك بقيت الشهادة كما هي. ثبّت FlashGram مرة أخرى عبر المُثبّت الأصلي.",
+  "signingManager.tryAgain": "حاول مرة أخرى",
+  "signingManager.updateTitle": "هل تريد تحديث FlashGram؟",
+  "signingManager.updateAction": "تحديث",
+  "signingManager.updateMessage": "سيُثبَّت الإصدار {new} فوق الإصدار الحالي {current}. تبقى الدردشات والإعدادات. سيُغلق FlashGram في النهاية."
 }

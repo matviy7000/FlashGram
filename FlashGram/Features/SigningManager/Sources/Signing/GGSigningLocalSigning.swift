@@ -14,6 +14,10 @@ extension GGSigningStorage {
                                        deviceUDID: String, preservingInstalledIdentity: Bool,
                                        cancellation: GGSigningCancellation) throws -> GGSigningApplication {
         guard !preservingInstalledIdentity, let main = application.mainBundle else { return application }
+        if let current = GGSigningSelfApplication(bundle: .main), current.isUpdated(by: application) {
+            return try GGSigningBundleIdentity.updatingInstalled(application, rootIdentifier: current.bundleIdentifier,
+                                                                 installed: current.installedIdentifiers())
+        }
         if let identifier = try self.signingRootIdentifier(id: application.id, proposed: nil) {
             return try GGSigningBundleIdentity.replacingIdentifiers(in: application, rootIdentifier: identifier)
         }
@@ -78,20 +82,72 @@ extension GGSigningStorage {
         return application
     }
 
+    private static func hasInstalledIdentity(_ application: GGSigningApplication,
+                                             inspections: [Data: [GGSigningMachOEntitlementInspection]]) -> Bool {
+        guard let main = application.mainBundle,
+              let slices = inspections[Data((main.path + "/" + main.executable).utf8)], !slices.isEmpty else { return false }
+        return slices.allSatisfy { slice in
+            guard let values = slice.entitlements?.values,
+                  case let .string(appID)? = values[GGSigningProfileCompatibility.applicationIdentifierKey],
+                  case let .string(team)? = values[GGSigningProfileCompatibility.teamIdentifierKey] else { return false }
+            return !team.isEmpty && appID.hasSuffix("." + main.bundleIdentifier)
+        }
+    }
+
+    /// Makes sure FlashGram can be signed again before its certificate is given up: the profiles it was
+    /// installed with have to pass the same check the new profiles of these App IDs will go through.
+    func checkInstalledSignature(id: UUID, current: GGSigningSelfApplication, deviceUDID: String,
+                                 cancellation: GGSigningCancellation) throws {
+        let (application, inspections) = try self.inspectSigningEntitlements(id: id, deviceUDID: deviceUDID,
+            preservingInstalledIdentity: true, cancellation: cancellation)
+        guard Self.hasInstalledIdentity(application, inspections: inspections) else {
+            throw GGSigningProvisioningError.currentApplicationNotRenewable
+        }
+        var selections: [GGSigningBundleProfileSelection] = []
+        var profiles: [GGSigningProfileMetadata] = []
+        for bundle in application.bundles where bundle.kind != .framework {
+            let folder = current.bundleURL.appendingPathComponent(String(bundle.path.dropFirst(application.rootBundlePath.count)))
+            let file = folder.appendingPathComponent("embedded.mobileprovision")
+            guard let size = try? Self.regularFile(file), size <= 4 * 1_024 * 1_024, let data = try? Data(contentsOf: file),
+                  let profile = try? GGSigningProfileParser.parse(data),
+                  let inspected = inspections[Data((bundle.path + "/" + bundle.executable).utf8)]?.first else {
+                throw GGSigningProvisioningError.currentApplicationNotRenewable
+            }
+            profiles.append(profile)
+            selections.append(GGSigningBundleProfileSelection(bundlePath: bundle.path, profileData: data,
+                requestedEntitlements: try inspected.entitlements ?? GGSigningEntitlements(propertyList: [:])))
+        }
+        let certificates = profiles.dropFirst().reduce(Set(profiles.first?.developerCertificateSHA256 ?? [])) {
+            $0.intersection($1.developerCertificateSHA256)
+        }
+        guard let team = profiles.first?.teamIdentifiers.first, let certificate = certificates.sorted().first,
+              let prefix = profiles.first?.applicationIdentifierPrefixes.first else {
+            throw GGSigningProvisioningError.currentApplicationNotRenewable
+        }
+        let context = GGSigningCompatibilityContext(teamIdentifier: team, applicationIdentifierPrefix: prefix,
+            certificateSHA256: certificate, deviceUDID: deviceUDID, now: Date())
+        do {
+            let result = try GGSigningOriginalPreflight.assess(application: application, selections: selections,
+                inspections: inspections, context: context, cancellation: cancellation)
+            guard result.isMetadataCompatible else { throw GGSigningProvisioningError.currentApplicationNotRenewable }
+        } catch {
+            try cancellation.check()
+            throw GGSigningProvisioningError.currentApplicationNotRenewable
+        }
+        // Signing needs one more copy of the archive, its contents and the signed result at the same time.
+        let filesystem = try FileManager.default.attributesOfFileSystem(forPath: self.root.path)
+        guard let free = filesystem[.systemFreeSize] as? NSNumber else { throw GGSigningError.insufficientSpace }
+        try Self.requireCopySpace(archiveBytes: application.archiveBytes * 3, analysisBytes: application.expandedBytes,
+                                  reserveBytes: self.limits.reserveBytes, freeBytes: free.uint64Value)
+    }
+
     func signLocally(id: UUID, deviceUDID: String, laterThan expiry: Date? = nil, preservingInstalledIdentity: Bool = false,
                      cancellation: GGSigningCancellation,
                      progress: (Double) -> Void) throws -> GGSigningLocalRevision {
         return try self.signRevision(id: id, cancellation: cancellation, progress: progress,
                                      allowRepresentationMismatch: !preservingInstalledIdentity) { application, inspections, work, signed in
-            if preservingInstalledIdentity {
-                guard let main = application.mainBundle,
-                      let slices = inspections[Data((main.path + "/" + main.executable).utf8)], !slices.isEmpty,
-                      slices.allSatisfy({ slice in
-                          guard let values = slice.entitlements?.values,
-                                case let .string(appID)? = values["application-identifier"],
-                                case let .string(team)? = values["com.apple.developer.team-identifier"] else { return false }
-                          return !team.isEmpty && appID.hasSuffix("." + main.bundleIdentifier)
-                      }) else { throw GGSigningLocalError.incompatibleMaterials }
+            if preservingInstalledIdentity, !Self.hasInstalledIdentity(application, inspections: inspections) {
+                throw GGSigningLocalError.incompatibleMaterials
             }
             let signingApplication = try self.applicationForSigning(application, inspections: inspections, deviceUDID: deviceUDID,
                 preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation)
@@ -122,6 +178,7 @@ extension GGSigningProvisioner {
                                  isIPad: Bool, laterThan expiry: Date?, preservingInstalledIdentity: Bool,
                                  cancellation: GGSigningCancellation,
                                  revokeCertificateID: String? = nil,
+                                 replacingCurrentCertificate: Bool = false,
                                  refreshRejectedSignature: Bool = false,
                                  allowProvisioningRecovery: Bool = true,
                                  onProvisioning: (@Sendable () -> Void)? = nil,
@@ -177,6 +234,7 @@ extension GGSigningProvisioner {
         do {
             _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
                 minimumExpiry: expiry, forceRefreshProfiles: forceRefresh, revokeCertificateID: revokeCertificateID,
+                replacingCurrentCertificate: replacingCurrentCertificate && preservingInstalledIdentity,
                 materialsRoot: materialsRoot, accountStorage: account,
                 cancellation: cancellation, onMaterialChange: onMaterialChange)
         } catch let error as GGSigningProvisioningError where !preservingInstalledIdentity {
@@ -209,6 +267,7 @@ extension GGSigningProvisioner {
             onProvisioning?()
             _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
                 minimumExpiry: expiry, forceRefreshProfiles: forceRefresh, revokeCertificateID: revokeCertificateID,
+                replacingCurrentCertificate: replacingCurrentCertificate && preservingInstalledIdentity,
                 materialsRoot: materialsRoot, accountStorage: account,
                 cancellation: cancellation, onMaterialChange: onMaterialChange)
         }

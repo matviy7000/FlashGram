@@ -69,7 +69,7 @@
   "signingManager.confirmBeforeProcessing": "Здесь показано только имя файла. «Добавить в библиотеку» разрешает при необходимости загрузить IPA, прочитать, скопировать и проанализировать его.",
   "signingManager.corruptLibraryError": "В библиотеке отсутствуют файлы или данные несогласованы. Существующие файлы не сброшены и не перезаписаны.",
   "signingManager.currentApplication": "FlashGram на этом iPhone",
-  "signingManager.currentApplicationCertificateError": "Apple уже выпустила сертификат разработчика для этого Apple ID. FlashGram подписан им через другой установщик (например, Sideloadly), а AltStore не имеет закрытого ключа. Лимит трёх приложений отличается от лимита сертификатов. Импортируйте соответствующий сертификат с закрытым ключом (.p12) в разделе сертификатов и повторите попытку. Если ключ недоступен, обновляйте FlashGram через исходный установщик до появления общей идентичности подписи.",
+  "signingManager.currentApplicationCertificateError": "Apple не выдаёт второй сертификат для этого Apple ID, а нынешний принадлежит установщику, которым установлен FlashGram (например, Sideloadly). Когда в AltStore подключено устройство, FlashGram может заменить этот сертификат сам. Другой способ: импортируйте этот сертификат с закрытым ключом (.p12).",
   "signingManager.currentApplicationConfirm": "Обновить подпись и переустановить FlashGram на этом iPhone? Во время обновления iOS может закрыть приложение.",
   "signingManager.currentApplicationExport": "Подписать и сохранить FlashGram IPA",
   "signingManager.currentApplicationNotice": "AltStore использует установленную копию FlashGram. Для обновления поверх неё импортируйте более новые профили для той же команды подписания, Bundle ID и расширений.",
@@ -270,5 +270,15 @@
   "signingManager.technicalDetails": "Технические детали",
   "signingManager.advancedActions": "Дополнительные действия",
   "signingManager.missingPairingHelp": "Для установки приложений один раз настрой подключение устройства. IPA сохранён. Установка продолжится после сопряжения.",
-  "signingManager.invalidPairingHelp": "Файл не является действительной записью Remote Pairing. Создай новый RPPairing для этого iPhone и импортируй его."
+  "signingManager.invalidPairingHelp": "Файл не является действительной записью Remote Pairing. Создай новый RPPairing для этого iPhone и импортируй его.",
+  "signingManager.certificateReplaceTitle": "Заменить сертификат?",
+  "signingManager.certificateReplaceAction": "Заменить и продолжить",
+  "signingManager.certificateReplaceMessage": "Apple не выдаёт второй сертификат для этого Apple ID, а нынешний принадлежит установщику, которым установлен FlashGram (например, Sideloadly).\n\nFlashGram может сделать всё сам: отозвать старый сертификат, создать собственный, переподписать себя и установиться поверх. Чаты и настройки останутся. В конце FlashGram закроется. Откройте его снова, и установка продолжится сама.\n\nДругие приложения, установленные тем установщиком с этим Apple ID, перестанут открываться, пока вы их не переустановите.",
+  "signingManager.certificateReplaceProgress": "FlashGram переустанавливает себя. Не закрывайте его и не выключайте LocalDevVPN.",
+  "signingManager.certificateReplaceUnfinished": "Старый сертификат уже отозван, но FlashGram ещё не переустановлен. Не удаляйте FlashGram и повторите попытку. Если он перестанет открываться, установите его поверх через Sideloadly. Чаты сохранятся.",
+  "signingManager.certificateReplaceRefused": "Эту копию FlashGram не получится переподписать на самом iPhone, поэтому сертификат остался без изменений. Установите FlashGram ещё раз через исходный установщик.",
+  "signingManager.tryAgain": "Повторить",
+  "signingManager.updateTitle": "Обновить FlashGram?",
+  "signingManager.updateAction": "Обновить",
+  "signingManager.updateMessage": "Версия {new} установится поверх текущей {current}. Чаты и настройки останутся. В конце FlashGram закроется."
 }

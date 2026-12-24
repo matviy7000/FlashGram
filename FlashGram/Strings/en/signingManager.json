@@ -69,7 +69,7 @@
   "signingManager.confirmBeforeProcessing": "Only the filename is shown here. Add to Library authorizes downloading if needed, reading, copying and analyzing the IPA.",
   "signingManager.corruptLibraryError": "The library contains missing or inconsistent files. Existing files were not reset or overwritten.",
   "signingManager.currentApplication": "FlashGram on This iPhone",
-  "signingManager.currentApplicationCertificateError": "Apple has already issued a development certificate for this Apple ID. FlashGram was signed with it by another installer (such as Sideloadly), and AltStore does not have its private key. The 3-app limit is separate from the certificate limit. Import the matching certificate and private key (.p12) in Certificates, then retry. If it is unavailable, use your original installer to renew FlashGram until a shared signing identity is available.",
+  "signingManager.currentApplicationCertificateError": "Apple does not issue a second certificate for this Apple ID, and the current one belongs to the installer FlashGram came from (such as Sideloadly). Once the device is connected in AltStore, FlashGram can replace that certificate itself. Another way is to import that certificate with its private key (.p12).",
   "signingManager.currentApplicationConfirm": "Renew and reinstall FlashGram on this iPhone? iOS may close the app during the update.",
   "signingManager.currentApplicationExport": "Sign and Save FlashGram IPA",
   "signingManager.currentApplicationNotice": "AltStore uses the installed copy of FlashGram. To update it in place, import newer profiles for the same signing team, bundle ID and extensions.",
@@ -268,5 +268,15 @@
   "signingManager.technicalDetails": "Technical details",
   "signingManager.advancedActions": "Advanced actions",
   "signingManager.missingPairingHelp": "To install apps, set up the device connection once. Your imported IPA is saved and installation will resume after pairing.",
-  "signingManager.invalidPairingHelp": "This file is not a valid Remote Pairing record. Create a new RPPairing file for this iPhone and import it."
+  "signingManager.invalidPairingHelp": "This file is not a valid Remote Pairing record. Create a new RPPairing file for this iPhone and import it.",
+  "signingManager.certificateReplaceTitle": "Replace the certificate?",
+  "signingManager.certificateReplaceAction": "Replace and continue",
+  "signingManager.certificateReplaceMessage": "Apple does not issue a second certificate for this Apple ID, and the current one belongs to the installer FlashGram came from (such as Sideloadly).\n\nFlashGram can do everything itself: revoke the old certificate, create its own, sign itself again and install over this copy. Chats and settings stay. FlashGram closes at the end. Open it again, and the installation goes on by itself.\n\nOther apps installed by that installer with this Apple ID will stop opening until you reinstall them.",
+  "signingManager.certificateReplaceProgress": "FlashGram is reinstalling itself. Keep it open and leave LocalDevVPN on.",
+  "signingManager.certificateReplaceUnfinished": "The old certificate is already revoked, but FlashGram is not reinstalled yet. Do not delete FlashGram, and try again. If it stops opening, install it over this copy with Sideloadly. Your chats will be kept.",
+  "signingManager.certificateReplaceRefused": "This copy of FlashGram cannot be signed again on the iPhone itself, so the certificate was left as it is. Install FlashGram once more with your original installer.",
+  "signingManager.tryAgain": "Try again",
+  "signingManager.updateTitle": "Update FlashGram?",
+  "signingManager.updateAction": "Update",
+  "signingManager.updateMessage": "Version {new} will be installed over the current {current}. Chats and settings stay. FlashGram closes at the end."
 }

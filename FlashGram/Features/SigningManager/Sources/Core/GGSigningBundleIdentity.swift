@@ -32,6 +32,13 @@ enum GGSigningBundleIdentity {
         }
     }
 
+    /// Whether an installer turned `original` into `identifier`: kept as it is, followed by the team, or generated here.
+    static func isInstalled(_ identifier: String, original: String) -> Bool {
+        guard !original.isEmpty else { return false }
+        if identifier == original || identifier.hasPrefix(original + ".") { return true }
+        return self.isGeneratedRoot(identifier) && identifier.hasSuffix("." + self.digest(original))
+    }
+
     /// A saved provisioning profile can recover the generated App ID after
     /// the original IPA has been removed and imported again. The suffix binds
     /// it to the original bundle, including profiles issued before a team was selected.
@@ -59,12 +66,32 @@ enum GGSigningBundleIdentity {
     }
 
     static func replacingIdentifiers(in application: GGSigningApplication, rootIdentifier: String) throws -> GGSigningApplication {
-        guard self.isGeneratedRoot(rootIdentifier), let root = application.mainBundle else { throw GGSigningError.invalidApplication }
+        guard self.isGeneratedRoot(rootIdentifier) else { throw GGSigningError.invalidApplication }
+        return try self.replacingIdentifiers(in: application, root: rootIdentifier, installed: [:])
+    }
+
+    /// The same application under the identifiers of its installed copy, so that iOS updates it in place.
+    static func updatingInstalled(_ application: GGSigningApplication, rootIdentifier: String,
+                                  installed: [String: String]) throws -> GGSigningApplication {
+        guard let main = application.mainBundle, self.isInstalled(rootIdentifier, original: main.bundleIdentifier) else {
+            throw GGSigningError.invalidApplication
+        }
+        return try self.replacingIdentifiers(in: application, root: rootIdentifier, installed: installed)
+    }
+
+    private static func replacingIdentifiers(in application: GGSigningApplication, root rootIdentifier: String,
+                                             installed: [String: String]) throws -> GGSigningApplication {
+        guard let root = application.mainBundle else { throw GGSigningError.invalidApplication }
         var identifiers = [root.path: rootIdentifier]
         let applications = application.bundles.filter { $0.kind != .framework }.sorted { $0.path.count < $1.path.count }
         for bundle in applications where bundle.path != root.path {
             guard let parent = applications.filter({ bundle.path.hasPrefix($0.path + "/") }).max(by: { $0.path.count < $1.path.count }),
                   parent.kind == .application, let parentID = identifiers[parent.path] else { throw GGSigningError.invalidApplication }
+            if let known = installed[String(bundle.path.dropFirst(root.path.count + 1))],
+               known.hasPrefix(parentID + "."), known.utf8.count <= 255 {
+                identifiers[bundle.path] = known
+                continue
+            }
             let originalPrefix = parent.bundleIdentifier + "."
             let rawSuffix: String?
             if bundle.bundleIdentifier.hasPrefix(originalPrefix) {

@@ -91,6 +91,63 @@ final class GGSigningCoreTests: XCTestCase {
         XCTAssertTrue(moddedMapped.bundles[2].bundleIdentifier.hasPrefix(root + ".ext-"))
     }
 
+    func testUpdateOfFlashGramKeepsTheIdentifiersOfItsInstalledCopy() throws {
+        let original = "com.local.telegram"
+        let generated = GGSigningBundleIdentity.rootIdentifier(original: original, namespace: "TEAM1")
+        for identifier in [original, original + ".ABCDE12345", generated] {
+            XCTAssertTrue(GGSigningBundleIdentity.isInstalled(identifier, original: original), identifier)
+        }
+        for identifier in ["com.local.telegram2", "com.example.other"] {
+            XCTAssertFalse(GGSigningBundleIdentity.isInstalled(identifier, original: original), identifier)
+        }
+        XCTAssertFalse(GGSigningBundleIdentity.isInstalled(generated, original: "com.example.other"))
+        XCTAssertFalse(GGSigningBundleIdentity.isInstalled(original, original: ""))
+
+        // What the previous installer called the extensions is read from the installed copy itself.
+        let installed = self.scratch.appendingPathComponent("Installed.app", isDirectory: true)
+        let widget = installed.appendingPathComponent("PlugIns/Widget.appex", isDirectory: true)
+        try FileManager.default.createDirectory(at: widget, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": original + ".TEAM1.Renamed"], format: .binary, options: 0)
+            .write(to: widget.appendingPathComponent("Info.plist"))
+        let identifiers = GGSigningSelfApplication.installedIdentifiers(in: installed)
+        XCTAssertEqual(identifiers, ["PlugIns/Widget.appex": original + ".TEAM1.Renamed"])
+
+        let mainPath = "Payload/Telegram.app"
+        func bundle(_ path: String, _ kind: GGSigningBundleMetadata.Kind, _ identifier: String) -> GGSigningBundleMetadata {
+            GGSigningBundleMetadata(path: path, kind: kind, name: "FlashGram", bundleIdentifier: identifier,
+                version: "2", build: "2", executable: "Telegram", slices: [], profile: nil, hasResourceSeal: false, iconPaths: [])
+        }
+        let update = GGSigningApplication(id: UUID(), importedAt: Date(), originalFilename: "FlashGram.ipa",
+            archiveBytes: 1, expandedBytes: 1, archiveSHA256: "fixture", rootBundlePath: mainPath,
+            bundles: [bundle(mainPath, .application, original),
+                bundle(mainPath + "/PlugIns/Widget.appex", .appExtension, original + ".Widget"),
+                bundle(mainPath + "/PlugIns/Added.appex", .appExtension, original + ".Added")],
+            dynamicLibraries: [], signature: .unknown, installation: .unknown, lastSignedAt: nil)
+        let mapped = try GGSigningBundleIdentity.updatingInstalled(update, rootIdentifier: original + ".TEAM1", installed: identifiers)
+        XCTAssertEqual(mapped.bundles.map(\.bundleIdentifier),
+                       [original + ".TEAM1", original + ".TEAM1.Renamed", original + ".TEAM1.Added"])
+        XCTAssertThrowsError(try GGSigningBundleIdentity.updatingInstalled(update, rootIdentifier: "com.example.other", installed: identifiers))
+    }
+
+    func testCertificateReplacementIsRememberedUntilFlashGramCarriesItsOwnCertificate() throws {
+        let suite = "GGSigningCoreTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertNil(GGSigningCertificateReplacement.unfinished(installedCertificates: ["old"], ownCertificates: ["new"], defaults: defaults))
+        GGSigningCertificateReplacement.begin(at: now, defaults: defaults)
+        XCTAssertEqual(GGSigningCertificateReplacement.unfinished(installedCertificates: ["old"], ownCertificates: ["new"], defaults: defaults), now)
+        XCTAssertEqual(GGSigningCertificateReplacement.unfinished(installedCertificates: ["old"], ownCertificates: [], defaults: defaults), now)
+        XCTAssertNil(GGSigningCertificateReplacement.unfinished(installedCertificates: ["new"], ownCertificates: ["new"], defaults: defaults))
+        XCTAssertNil(GGSigningCertificateReplacement.started(defaults: defaults))
+
+        let waiting = GGSigningCertificateReplacement.Installation(id: UUID(), requestedAt: now)
+        GGSigningCertificateReplacement.remember(waiting, defaults: defaults)
+        XCTAssertEqual(GGSigningCertificateReplacement.installation(now: now.addingTimeInterval(3_600), defaults: defaults), waiting)
+        XCTAssertNil(GGSigningCertificateReplacement.installation(now: now.addingTimeInterval(25 * 3_600), defaults: defaults))
+        XCTAssertNil(GGSigningCertificateReplacement.installation(now: now, defaults: defaults))
+    }
+
     func testSigningIdentifierIsPersistedAcrossRetries() throws {
         let store = try self.store()
         let source = try self.file(try SigningFixture.ipa(), name: "unsigned.ipa")
