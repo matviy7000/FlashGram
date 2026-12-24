@@ -163,31 +163,37 @@ enum GGMusicYouTubeAudio {
         let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         guard !query.isEmpty else { return .single(nil) }
         return GGMusicSongSearch.search(query)
-        |> map { rows -> String? in
-            var seen = Set<String>()
-            var best: (videoID: String, score: Int, difference: Double)?
-            for row in rows ?? [] {
-                guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
-                      let candidate = self.candidateScore(reference: track, candidate: row) else { continue }
-                // A row whose length is outside the tolerance is a different
-                // recording (live, remix, another song with the same title):
-                // it must not be picked just because its title matches best.
-                if track.duration > 0, let difference = candidate.difference,
-                   difference > GGMusicRecordingMatch.durationTolerance(Double(track.duration)) { continue }
-                let score = candidate.title * 2 + candidate.artist
-                let difference = candidate.difference ?? .infinity
-                if let current = best {
-                    if score > current.score || (score == current.score && difference < current.difference) {
-                        best = (videoID, score, difference)
-                    }
-                } else {
-                    best = (videoID, score, difference)
-                }
-            }
-            return best?.videoID
+        |> mapToSignal { rows -> Signal<String?, NoError> in
+            if let videoID = self.closestVideo(rows ?? [], to: track) { return .single(videoID) }
+            // The catalogue answers with the original when it does not know a cover, which is often only a video.
+            return GGMusicSongSearch.videoSearch(query) |> map { self.closestVideo($0, to: track) }
         }
         |> then(.single(nil))
         |> take(1)
+    }
+
+    private static func closestVideo(_ rows: [GGMusicTrack], to track: GGMusicTrack) -> String? {
+        var seen = Set<String>()
+        var best: (videoID: String, score: Int, difference: Double)?
+        for row in rows {
+            guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
+                  let candidate = self.candidateScore(reference: track, candidate: row) else { continue }
+            // A row whose length is outside the tolerance is a different
+            // recording (live, remix, another song with the same title):
+            // it must not be picked just because its title matches best.
+            if track.duration > 0, let difference = candidate.difference,
+               difference > GGMusicRecordingMatch.durationTolerance(Double(track.duration)) { continue }
+            let score = candidate.title * 2 + candidate.artist
+            let difference = candidate.difference ?? .infinity
+            if let current = best {
+                if score > current.score || (score == current.score && difference < current.difference) {
+                    best = (videoID, score, difference)
+                }
+            } else {
+                best = (videoID, score, difference)
+            }
+        }
+        return best?.videoID
     }
 
     private static func candidateScore(reference: GGMusicTrack, candidate: GGMusicTrack)

@@ -357,7 +357,8 @@ final class GGMusicSession {
                 let audio = ServiceAudio(track: track, reference: .message(message: MessageReference(message), media: file))
                 return (audio, String(file.fileId.id), score)
             }
-            return GGMusicRecordingMatch.best(candidates)
+            // The same title, artist and length: several channels have posted this one song.
+            return GGMusicRecordingMatch.best(candidates) ?? candidates.min { $0.score < $1.score }?.value
         }
         |> filter { $0 != nil }
         |> then(.single(nil))
@@ -585,12 +586,13 @@ final class GGMusicSession {
             // The exact YouTube Music rendition is preferred: it is the same
             // recording, while an Audius entry may be a remix or a cover.
             guard let channel else { return download(internet) }
-            guard let internet, let score = internet.match else { return .single(OfflineAudio(track: channel.track, prepared: nil)) }
-            if !score.sameISRC, !channel.score.sameISRC, abs(score.durationDifference - channel.score.durationDifference) < 1 {
-                return .single(nil)
+            let posted = OfflineAudio(track: channel.track, prepared: nil)
+            guard let internet, let score = internet.match, score < channel.score else { return .single(posted) }
+            // Within the rounding of the lengths they are the same recording, and Telegram already has this one.
+            if score.sameISRC == channel.score.sameISRC, channel.score.durationDifference - score.durationDifference < 1 {
+                return .single(posted)
             }
-            if score < channel.score { return download(internet) }
-            return .single(OfflineAudio(track: channel.track, prepared: nil))
+            return download(internet) |> map { $0 ?? posted }
         }
         // Audius is asked only when YouTube Music has no exact rendition, so its
         // lookup never delays a track YouTube Music already answered for.

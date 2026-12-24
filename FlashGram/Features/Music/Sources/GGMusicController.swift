@@ -298,10 +298,10 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private var miniArtworkRequestKey: String?
     private let openPlayerButton = UIButton(type: .system)
     private let rhythm = GGMusicRhythmView(frame: .zero)
-    private let seek = GGMusicSeekSlider()
+    private let seek = GGMusicSeekBar()
     private var seekItemKey: String?
     private var seekDuration: Double = 0
-    private var pendingSeek: (id: UUID, previousSeekId: Int, position: Double)?
+    private var pendingSeek: (id: UUID, previousSeekId: Int, position: Double, sentAt: Double)?
     private let lyricsButton = UIButton(type: .system)
     private let equalizerButton = UIButton(type: .system)
     private let elapsed = UILabel()
@@ -407,11 +407,12 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         self.remaining.textAlignment = .right
         self.openPlayerButton.addTarget(self, action: #selector(self.openNowPlaying), for: .touchUpInside)
-        // Releasing the thumb sends one `.valueChanged` from the slider itself,
-        // whether the finger ends inside or outside the track. Any other
-        // control event would seek twice.
-        self.seek.addTarget(self, action: #selector(self.seekPreviewChanged), for: .valueChanged)
-        self.seek.addTarget(self, action: #selector(self.cancelSeek), for: .touchCancel)
+        self.seek.moved = { [weak self] isFinal in
+            guard let self, self.isFullPlayer else { return }
+            if isFinal { self.seekChanged() }
+            self.updateTimes()
+        }
+        self.seek.released = { [weak self] in self?.updatePlayer() }
         let toolSize = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
         self.lyricsButton.setImage(UIImage(systemName: "quote.bubble", withConfiguration: toolSize), for: .normal)
         self.lyricsButton.addTarget(self, action: #selector(self.showCurrentLyrics), for: .touchUpInside)
@@ -624,10 +625,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.panel.tintColor = foreground
             self.playbackTools.tintColor = secondary
             self.playerMenu.tintColor = secondary
-            self.seek.minimumTrackTintColor = foreground.mixedWith(accent, alpha: 0.52)
-            self.seek.maximumTrackTintColor = foreground.withAlphaComponent(0.22)
-            self.seek.setThumbImage(Self.sliderThumb(color: .clear, diameter: 12), for: .normal)
-            self.seek.setThumbImage(Self.sliderThumb(color: foreground, diameter: 12), for: .highlighted)
+            self.seek.update(foreground: foreground, played: foreground.mixedWith(accent, alpha: 0.52), rest: foreground.withAlphaComponent(0.22))
             self.volumeView.setVolumeThumbImage(Self.sliderThumb(color: foreground, diameter: 8), for: .normal)
             self.volumeView.tintColor = foreground
             self.volumeLow.tintColor = secondary
@@ -789,28 +787,27 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.seekItemKey = seekItemKey
             self.seekDuration = 0
             self.pendingSeek = nil
-            if self.seek.isScrubbing { self.seek.cancelTracking(with: nil) }
+            self.seek.cancel()
         }
         if let duration = state?.status.duration, duration.isFinite, duration > 0 {
             self.seekDuration = duration
         }
+        // A second seek while the first is still under way keeps the first one's number.
         if let pending = self.pendingSeek, let status = state?.status,
-           status.seekId != pending.previousSeekId, abs(status.timestamp - pending.position) < 2.0 {
+           status.seekId != pending.previousSeekId || status.generationTimestamp >= pending.sentAt,
+           abs(status.timestamp - pending.position) < 2.0 {
             self.pendingSeek = nil
         }
         self.seek.isEnabled = seekItemKey != nil && self.seekDuration > 0
         if !self.seek.isScrubbing {
-            self.seek.maximumValue = Float(max(1, self.seekDuration))
-            self.seek.value = Float(self.pendingSeek?.position ?? state?.status.timestamp ?? 0)
+            self.seek.update(value: self.pendingSeek?.position ?? state?.status.timestamp ?? 0, duration: self.seekDuration)
         }
         self.lyricsButton.isEnabled = self.currentTrack?.performer.isEmpty == false
         self.equalizerButton.isEnabled = state != nil
         if self.isFullPlayer {
             self.queueButton.isEnabled = self.session.requestedTrack != nil
             self.playerMenu.isEnabled = state != nil
-            let position = Double(self.seek.value)
-            self.elapsed.text = Self.playerTime(position)
-            self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
+            self.updateTimes()
         }
         let labels = [GGStrings.Music.previous, playing ? GGStrings.Music.pause : GGStrings.Music.play, GGStrings.Music.next]
         let accent = self.musicAccent
@@ -836,11 +833,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.updatePlaybackArtwork()
     }
 
-    @objc private func seekChanged() {
+    private func seekChanged() {
         guard self.seek.isEnabled, let status = self.session.playerState?.status else { return }
-        let position = Double(self.seek.value)
+        let position = self.seek.value
         let id = UUID()
-        self.pendingSeek = (id, status.seekId, position)
+        self.pendingSeek = (id, status.seekId, position, CACurrentMediaTime())
         self.session.control(.seek(position))
         DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
             guard let self, self.pendingSeek?.id == id else { return }
@@ -848,16 +845,11 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             self.updatePlayer()
         }
     }
-    @objc private func cancelSeek() { self.updatePlayer() }
 
-    @objc private func seekPreviewChanged() {
-        guard self.isFullPlayer else { return }
-        // Commit once when the slider finishes tracking (finger release).
-        if self.seek.isCommitting || !self.seek.isScrubbing { self.seekChanged() }
-        // Update labels while scrubbing (from continueTracking) or after release/cancel.
-        let position = Double(self.seek.value)
-        self.elapsed.text = Self.playerTime(position)
-        self.remaining.text = "−" + Self.playerTime(max(0, Double(self.seek.maximumValue) - position))
+    private func updateTimes() {
+        self.elapsed.text = Self.playerTime(self.seek.value)
+        self.remaining.text = "−" + Self.playerTime(self.seek.duration - self.seek.value)
+        self.seek.accessibilityValue = self.elapsed.text
     }
 
     private static func playerTime(_ value: Double) -> String {

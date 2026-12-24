@@ -136,6 +136,11 @@ enum GGMusicSongSearch {
         |> take(1)
     }
 
+    /// Ordinary videos, which YouTube Music leaves out.
+    static func videoSearch(_ query: String) -> Signal<[GGMusicTrack], NoError> {
+        return self.webPage(query) |> map { $0.flatMap(Self.webResults) ?? [] }
+    }
+
     static func searchPlaylists(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
         return self.webPage(query, filter: "EgIQAw==") |> map { $0.flatMap(Self.webPlaylistResults) }
     }

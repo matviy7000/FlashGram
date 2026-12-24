@@ -6,79 +6,127 @@ import GGCore
 import SwiftSignalKit
 import Display
 
-/// Dragging moves the thumb by the finger's horizontal travel, without a jump
-/// at the start of the gesture. A tap on the track seeks to that position.
-/// Each drag value is computed from the start of the gesture so reversing
-/// direction responds immediately, including after reaching either endpoint.
-final class GGMusicSeekSlider: UISlider {
-    private var startValue: Float = 0
-    private var startTouchX: CGFloat = 0
-    private var didDrag = false
+/// The player's progress bar. A drag moves the place by the finger's travel, without a jump at its start; a tap goes to
+/// where it is.
+///
+/// It is not a `UISlider`: other gestures of the sheet could take a drag away from its tracking, and the song then stayed
+/// where it was until the bar was tapped. This recognizer begins with the touch itself, so nothing else gets that finger.
+final class GGMusicSeekBar: UIView {
+    /// The finger has moved the place; `true` once it is lifted, to go there.
+    var moved: ((Bool) -> Void)?
+    /// The place is the player's again.
+    var released: (() -> Void)?
     private(set) var isScrubbing = false
-    /// True only while `endTracking` dispatches the release `.valueChanged`,
-    /// so the owner commits one seek on release and not on every drag update.
-    private(set) var isCommitting = false
+    private(set) var value: Double = 0
+    private(set) var duration: Double = 1
+    private var start: (x: CGFloat, value: Double) = (0, 0)
+    private var didDrag = false
+    private let track = UIView()
+    private let fill = UIView()
+    private let thumb = UIView()
 
-    override func trackRect(forBounds bounds: CGRect) -> CGRect {
-        let track = super.trackRect(forBounds: bounds)
-        return CGRect(x: track.minX, y: track.midY - 2.5, width: track.width, height: 5)
+    var isEnabled = false {
+        didSet { self.accessibilityTraits = self.isEnabled ? .adjustable : [.adjustable, .notEnabled] }
     }
 
-    /// The distance the thumb can travel: the track without the thumb's width
-    /// at either end, so the full range is reachable from the touch position.
-    private var travel: CGFloat {
-        let track = self.trackRect(forBounds: self.bounds)
-        let thumb = self.thumbRect(forBounds: self.bounds, trackRect: track, value: self.value).width
-        return max(1, track.width - thumb)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = [.adjustable, .notEnabled]
+        self.thumb.alpha = 0
+        for view in [self.track, self.fill, self.thumb] {
+            view.isUserInteractionEnabled = false
+            self.addSubview(view)
+        }
+        let touch = UILongPressGestureRecognizer(target: self, action: #selector(self.handle(_:)))
+        touch.minimumPressDuration = 0
+        self.addGestureRecognizer(touch)
     }
 
-    // UISlider's own tracking maps the touch position onto the value, which is
-    // exactly the jump this slider must not do, so none of it is called.
-    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        self.startValue = self.value
-        self.startTouchX = touch.location(in: self).x
-        self.didDrag = false
-        self.isScrubbing = true
-        return true
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(foreground: UIColor, played: UIColor, rest: UIColor) {
+        self.track.backgroundColor = rest
+        self.fill.backgroundColor = played
+        self.thumb.backgroundColor = foreground
     }
 
-    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        guard self.isScrubbing, self.maximumValue > self.minimumValue else { return true }
-        let span = self.maximumValue - self.minimumValue
-        let distance = touch.location(in: self).x - self.startTouchX
-        self.didDrag = self.didDrag || abs(distance) >= 2
-        let value = self.startValue + Float(distance / self.travel) * span
-        self.value = min(self.maximumValue, max(self.minimumValue, value))
-        self.sendActions(for: .valueChanged)
-        return true
+    func update(value: Double, duration: Double) {
+        self.duration = max(1, duration)
+        self.value = min(self.duration, max(0, value))
+        self.setNeedsLayout()
     }
 
-    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+    /// Another song: this drag was for the last one.
+    func cancel() {
         guard self.isScrubbing else { return }
-        if let touch {
-            let distance = touch.location(in: self).x - self.startTouchX
-            let span = self.maximumValue - self.minimumValue
-            if self.didDrag || abs(distance) >= 2 {
-                self.value = min(self.maximumValue, max(self.minimumValue, self.startValue + Float(distance / self.travel) * span))
-            } else {
-                let track = self.trackRect(forBounds: self.bounds)
-                let thumb = self.thumbRect(forBounds: self.bounds, trackRect: track, value: self.value)
-                let fraction = min(1.0, max(0.0, (touch.location(in: self).x - track.minX - thumb.width / 2) / self.travel))
-                self.value = self.minimumValue + Float(fraction) * span
-            }
-        }
-        let moved = self.value != self.startValue
-        if moved {
-            self.isCommitting = true
-            self.sendActions(for: .valueChanged)
-            self.isCommitting = false
-        }
-        self.isScrubbing = false
+        self.setScrubbing(false)
     }
 
-    override func cancelTracking(with event: UIEvent?) {
-        self.isScrubbing = false
-        self.isCommitting = false
+    /// The bar is thin and the finger is not.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return self.bounds.insetBy(dx: -8, dy: -8).contains(point)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let height: CGFloat = self.isScrubbing ? 9 : 5, size: CGFloat = 14
+        let x = self.bounds.width * CGFloat(self.value / self.duration)
+        self.track.frame = CGRect(x: 0, y: self.bounds.midY - height / 2, width: self.bounds.width, height: height)
+        self.fill.frame = CGRect(x: 0, y: self.track.frame.minY, width: x, height: height)
+        self.thumb.frame = CGRect(x: x - size / 2, y: self.bounds.midY - size / 2, width: size, height: size)
+        for view in [self.track, self.fill, self.thumb] { view.layer.cornerRadius = min(view.bounds.width, view.bounds.height) / 2 }
+    }
+
+    @objc private func handle(_ gesture: UIGestureRecognizer) {
+        self.touch(gesture.state, x: gesture.location(in: self).x)
+    }
+
+    func touch(_ state: UIGestureRecognizer.State, x: CGFloat) {
+        switch state {
+        case .began:
+            guard self.isEnabled, self.bounds.width > 0 else { return }
+            self.start = (x, self.value)
+            self.didDrag = false
+            self.setScrubbing(true)
+        case .changed, .ended:
+            guard self.isScrubbing else { return }
+            let distance = x - self.start.x
+            self.didDrag = self.didDrag || abs(distance) >= 3
+            if self.didDrag {
+                self.update(value: self.start.value + Double(distance / self.bounds.width) * self.duration, duration: self.duration)
+            } else if state == .ended {
+                self.update(value: Double(x / self.bounds.width) * self.duration, duration: self.duration)
+            }
+            if state == .ended {
+                self.setScrubbing(false)
+                if self.value == self.start.value { self.released?() } else { self.moved?(true) }
+            } else if self.didDrag {
+                self.moved?(false)
+            }
+        default:
+            guard self.isScrubbing else { return }
+            self.setScrubbing(false)
+            self.released?()
+        }
+    }
+
+    private func setScrubbing(_ value: Bool) {
+        self.isScrubbing = value
+        self.setNeedsLayout()
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+            self.thumb.alpha = value ? 1 : 0
+            self.layoutIfNeeded()
+        })
+    }
+
+    override func accessibilityIncrement() { self.step(10) }
+    override func accessibilityDecrement() { self.step(-10) }
+
+    private func step(_ seconds: Double) {
+        guard self.isEnabled, !self.isScrubbing else { return }
+        self.update(value: self.value + seconds, duration: self.duration)
+        self.moved?(true)
     }
 }
 
