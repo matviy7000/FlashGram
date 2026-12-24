@@ -15,6 +15,9 @@ extension UIColor {
 /// (G's stills: the same screen y has the same colour at scroll 0, 110 and 166), so a pull never uncovers the window.
 final class ProfileBackdropView: UIView {
     private let gradientLayer: CAGradientLayer
+    /// The Flash themes' storm, over the page's colour. In here it fades with the backdrop, as the page opens from a chat
+    /// and as a chat tab's wallpaper is revealed.
+    private var flashStorm: GGFlashStormView?
 
     override init(frame: CGRect) {
         self.gradientLayer = CAGradientLayer()
@@ -29,6 +32,16 @@ final class ProfileBackdropView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateStorm(isShown: Bool, size: CGSize) {
+        if isShown && self.flashStorm == nil {
+            let flashStorm = GGFlashStormView(style: .profile)
+            self.addSubview(flashStorm)
+            self.flashStorm = flashStorm
+        }
+        self.flashStorm?.frame = CGRect(origin: CGPoint(), size: size)
+        self.flashStorm?.configure(active: isShown, animate: GGFlashStormView.isAnimationsEnabled)
     }
 
     /// `pageColor` is used by the standard look. An animated `transition` (the switch between the looks as a coloured

@@ -137,6 +137,17 @@ standard look (`profilePageLook`), so the page turns plain while pinned as a sta
 - **The pattern** behind the avatar is today's cover's in colour and motion (the rings close in on the shrinking avatar
   and fade; no spiral, pull spread or photo scatter).
 
+## The Flash themes' storm (2026-12-24)
+
+With Flash or Reverse Flash on, a page in the standard look (a header-only coloured one included) has the living storm
+(`GGFlashStormView`, in Display) for its backdrop, as the old profile and the Settings tab have.
+- **It is a subview of `ProfileBackdropView`** (`updateStorm`), so it fades with the backdrop, as the page opens from a
+  chat and as a chat tab's wallpaper is revealed; the club light stays above it, and the gifts' lenses refract it.
+- **The tabs draw with `ProfilePaneLook.storm`**: the theme's own colours, only the page's backgrounds clear. The islands'
+  corner masks are clear too while the tabs are pinned (`islandMaskBaseColor`): an opaque one paints corners over the
+  storm.
+- A page coloured whole keeps its gradient, and a bot's widget page its plain background.
+
 ## The page scrolls on CoreList's engine
 
 The page is not a `UIScrollView`. `ProfilePageScroller` (`Sources/ProfilePageScroller.swift`) owns a `PhysicsScrollEngine`

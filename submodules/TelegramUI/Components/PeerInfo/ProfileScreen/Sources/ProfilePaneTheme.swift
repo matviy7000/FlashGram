@@ -9,6 +9,8 @@ import TelegramPresentationData
 enum ProfilePaneLook: Equatable {
     case standard
     case colored(ProfilePaneColors)
+    /// The Flash themes: the theme's own colours over the page's storm, which shows through as a gradient does.
+    case storm
 }
 
 struct ProfilePaneColors: Equatable {
@@ -24,10 +26,21 @@ struct ProfilePaneColors: Equatable {
 }
 
 func profilePanePresentationData(_ base: PresentationData, look: ProfilePaneLook) -> PresentationData {
-    guard case let .colored(colors) = look else {
+    switch look {
+    case .standard:
         return base
+    case let .colored(colors):
+        return base.withUpdated(theme: profilePaneTheme(base: base.theme, colors: colors))
+    case .storm:
+        return base.withUpdated(theme: profileStormPaneTheme(base: base.theme))
     }
-    return base.withUpdated(theme: profilePaneTheme(base: base.theme, colors: colors))
+}
+
+/// The theme with the page's backgrounds clear, and nothing else of it changed.
+func profileStormPaneTheme(base: PresentationTheme) -> PresentationTheme {
+    let list = base.list.withUpdated(blocksBackgroundColor: .clear, plainBackgroundColor: .clear)
+    let chatList = base.chatList.withUpdated(backgroundColor: .clear, itemBackgroundColor: .clear)
+    return PresentationTheme(name: base.name, index: base.index, referenceTheme: base.referenceTheme, overallDarkAppearance: base.overallDarkAppearance, intro: base.intro, passcode: base.passcode, rootController: base.rootController, list: list, chatList: chatList, chat: base.chat, actionSheet: base.actionSheet, contextMenu: base.contextMenu, inAppNotification: base.inAppNotification, chart: base.chart, preview: base.preview)
 }
 
 /// The theme the tabs draw with on a coloured profile: the page's backgrounds clear (lists, the grid's gaps, the month

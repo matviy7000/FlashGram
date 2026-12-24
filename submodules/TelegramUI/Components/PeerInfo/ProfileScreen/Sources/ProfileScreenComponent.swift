@@ -1212,7 +1212,9 @@ final class ProfileScreenComponent: Component {
             // The photo opens into the standard page (a standard profile's, a header-only coloured one's). A page coloured
             // whole keeps today's look over the photo, over its tail into the gradient.
             self.photoOpensIntoStandardPage = pageLook == .standard
-            let pageColor = pageIsPlain ? theme.list.plainBackgroundColor : theme.list.blocksBackgroundColor
+            // The Flash themes: their storm is the standard page's backdrop, as on the Settings tab.
+            let stormColor = pageLook == .standard && theme.overallDarkAppearance ? GGFlashStormView.fallbackColor(for: GGFlashStormView.currentVariant) : nil
+            let pageColor = stormColor ?? (pageIsPlain ? theme.list.plainBackgroundColor : theme.list.blocksBackgroundColor)
             // The header's gradient (its texts, buttons, pills, the pocket under the bar), and the page's.
             let gradient: ProfileGradient?
             if case let .colorful(colors) = look {
@@ -1299,7 +1301,7 @@ final class ProfileScreenComponent: Component {
                         let locations = (0 ... steps).map { ProfileGradient.edgeY * CGFloat($0) / CGFloat(steps) }
                         self.updateIslandSource(look: pageLook, colors: locations.map { _ in theme.list.itemBlocksBackgroundColor }, locations: locations, size: availableSize, transition: transition)
                     }
-                    self.controller?.setPaneLook(.standard)
+                    self.controller?.setPaneLook(stormColor != nil ? .storm : .standard)
                     cardColors = ProfileInfoCardView.Colors(label: theme.list.itemSecondaryTextColor, value: theme.list.itemPrimaryTextColor, extra: theme.list.itemSecondaryTextColor, accentAction: theme.list.itemAccentColor, destructiveAction: theme.list.itemDestructiveColor, icon: theme.list.itemAccentColor, separator: theme.list.itemBlocksSeparatorColor, highlight: theme.list.itemHighlightedBackgroundColor, linkHighlight: theme.list.itemAccentColor.withAlphaComponent(0.2))
                     let cellColor = theme.list.itemBlocksBackgroundColor
                     cardBackground = { _, _ in
@@ -1666,7 +1668,8 @@ final class ProfileScreenComponent: Component {
                     paneContainer.updateIslandBackgroundSource(self.islandSourceView, transition: .immediate)
                     // The islands' corner masks paint the page's colour: plain while a standard profile's tabs are pinned.
                     // They fade with the backdrop as a chat tab's wallpaper is revealed (`applyChatWallpaperReveal`).
-                    self.islandMaskBaseColor = pageIsPlain ? theme.list.plainBackgroundColor : nil
+                    // Over the storm they are clear, as the tabs' own backgrounds are (`ProfilePaneLook.storm`).
+                    self.islandMaskBaseColor = pageIsPlain && stormColor == nil ? theme.list.plainBackgroundColor : nil
                     paneContainer.updateIslandMaskColor(self.islandMaskBaseColor.map { $0.withMultipliedAlpha(1.0 - self.currentChatWallpaperReveal()) }, transition: self.isSwitchingLook ? transition.containedViewLayoutTransition : .immediate)
                     let paneFrame = CGRect(x: 0.0, y: contentBottom, width: availableSize.width, height: max(0.0, availableSize.height - environment.navigationHeight))
                     // The host sits at the content's origin and spans the container, which keeps its page coordinates.
@@ -1757,6 +1760,7 @@ final class ProfileScreenComponent: Component {
             }
             transition.setFrame(view: self.backdropView, frame: CGRect(origin: CGPoint(), size: availableSize))
             self.backdropView.update(size: availableSize, look: pageLook, pageColor: pageColor, transition: self.isSwitchingLook ? transition : .immediate)
+            self.backdropView.updateStorm(isShown: stormColor != nil, size: availableSize)
             // The chat tabs' wallpaper covers the screen under the backdrop while a chat pane exists, ready or loading (one
             // animating out is still loaded); with none left it goes, and the next chat pane makes a new one.
             if let chatWallpaper = self.chatWallpaper {
