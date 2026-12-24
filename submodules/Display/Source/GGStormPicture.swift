@@ -5,6 +5,16 @@ import UIKit
 /// The living storm (`GGLivingStorm`) in the moment of a strike, for a place where nothing can move: behind the cover of
 /// a song on a car's screen.
 public enum GGStormPicture {
+    /// Lightning alone, on nothing. The lines are in shares of the side.
+    public static func bolts(_ variant: GGFlashThemeVariant, side: CGFloat, lines: [(start: CGPoint, end: CGPoint)]) -> UIImage? {
+        guard variant != .off else { return nil }
+        let size = CGSize(width: 400.0, height: 400.0)
+        func point(_ value: CGPoint) -> CGPoint { return CGPoint(x: value.x * size.width, y: value.y * size.height) }
+        return GGLivingStormArt.bolts(variant, size: size, scale: side / size.width, lines: lines.map { (start: point($0.start), end: point($0.end)) }).map {
+            UIImage(cgImage: $0, scale: side / size.width, orientation: .up)
+        }
+    }
+
     /// Takes a while: not for the main thread. The picture has `side` pixels both ways.
     public static func draw(_ variant: GGFlashThemeVariant, side: CGFloat) -> UIImage? {
         guard variant != .off, let clouds = GGFlashStormView.clouds(for: variant)?.cgImage else { return nil }

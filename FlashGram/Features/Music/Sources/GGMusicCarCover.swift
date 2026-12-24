@@ -38,8 +38,14 @@ public enum GGMusicCarCover {
 /// The storm around a cover. Nothing in it has an edge: the cover goes over into the storm, and the storm into the colour of
 /// the player, which is glass over the wallpaper of CarPlay (red for the Flash, brown for the Reverse-Flash).
 public final class GGMusicCarFrame {
-    private static let coverInset: CGFloat = 0.15
+    private static let coverInset: CGFloat = 0.18
     private static let coverRadius: CGFloat = 0.06
+
+    /// From behind the cover to the edges of the picture, all around: no other part of the player is the app's to draw.
+    private static let bolts: [(start: CGPoint, end: CGPoint)] = [
+        (CGPoint(x: 0.38, y: 0.24), CGPoint(x: 0.20, y: 0.05)), (CGPoint(x: 0.72, y: 0.24), CGPoint(x: 0.93, y: 0.09)), (CGPoint(x: 0.77, y: 0.58), CGPoint(x: 0.97, y: 0.70)),
+        (CGPoint(x: 0.56, y: 0.77), CGPoint(x: 0.66, y: 0.96)), (CGPoint(x: 0.25, y: 0.72), CGPoint(x: 0.06, y: 0.90)), (CGPoint(x: 0.23, y: 0.42), CGPoint(x: 0.03, y: 0.36))
+    ]
 
     private let look: GGFlashThemeVariant
     private let side: CGFloat
@@ -59,7 +65,7 @@ public final class GGMusicCarFrame {
         self.side = side
         self.coverMask = Self.mask { distance in Self.step(distance, from: -0.012, to: 0.05) }
         // From the edges of the picture.
-        let stormMask = Self.mask(inset: 0.0, radius: 0.24) { distance in Self.step(distance, from: 0.0, to: 0.13) }
+        let stormMask = Self.mask(inset: 0.0, radius: 0.24) { distance in Self.step(distance, from: 0.0, to: 0.12) }
         let sparksMask = Self.mask { distance in Self.step(distance, from: 0.13, to: 0.0) * Self.step(distance, from: -0.05, to: 0.0) }
         self.sparks = UIGraphicsImageRenderer(bounds: bounds, format: format).image { renderer in
             if let sparksMask { renderer.cgContext.clip(to: bounds, mask: sparksMask) }
@@ -70,6 +76,7 @@ public final class GGMusicCarFrame {
             let context = renderer.cgContext
             UIColor(rgb: isReverse ? 0x2c1a08 : 0x3a0608).setFill()
             context.fill(bounds)
+            context.saveGState()
             if let stormMask { context.clip(to: bounds, mask: stormMask) }
             storm.draw(in: bounds)
             // Bright enough for a screen in daylight.
@@ -78,9 +85,11 @@ public final class GGMusicCarFrame {
             context.fill(bounds)
             context.setBlendMode(.normal)
             // The light of the strikes behind the cover.
-            context.setShadow(offset: .zero, blur: side * 0.12, color: UIColor(rgb: isReverse ? 0xff2a34 : 0xff8a24).cgColor)
+            context.setShadow(offset: .zero, blur: side * 0.09, color: UIColor(rgb: isReverse ? 0xff2a34 : 0xff8a24).cgColor)
             UIColor.black.setFill()
             UIBezierPath(roundedRect: bounds.insetBy(dx: side * (Self.coverInset + 0.03), dy: side * (Self.coverInset + 0.03)), cornerRadius: side * Self.coverRadius).fill()
+            context.restoreGState()
+            GGStormPicture.bolts(look, side: side, lines: Self.bolts)?.draw(in: bounds, blendMode: .plusLighter, alpha: 0.42)
         }
     }
 
@@ -110,7 +119,7 @@ public final class GGMusicCarFrame {
             let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
             picture.draw(in: CGRect(x: place.midX - size.width * 0.5, y: place.midY - size.height * 0.5, width: size.width, height: size.height))
             context.restoreGState()
-            self.sparks.draw(in: bounds, blendMode: .plusLighter, alpha: 0.9)
+            self.sparks.draw(in: bounds, blendMode: .plusLighter, alpha: 0.45)
         }
     }
 
