@@ -84,12 +84,13 @@ struct GGMusicWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.widgetContentMargins) private var margins
+    @Environment(\.showsWidgetContainerBackground) private var hasGround
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
         GGMusicWidgetContent(entry: self.entry, isMedium: self.family == .systemMedium, isPlain: self.mode != .fullColor,
-                             isStill: self.reducesMotion || self.isDimmed, margins: self.margins)
+                             isStill: self.reducesMotion || self.isDimmed, isBare: !self.hasGround, margins: self.margins)
             .containerBackground(for: .widget) { Color.black }
     }
 }
@@ -100,6 +101,8 @@ struct GGMusicWidgetLook {
     let storm: String?
     let logo: String
     let accent: Color
+    /// The light in the clouds.
+    let glow: Color
 
     init(_ variant: GGFlashThemeVariant) {
         switch variant {
@@ -107,14 +110,17 @@ struct GGMusicWidgetLook {
             self.storm = "storm_flash"
             self.logo = "Widget/FlashGramLogo"
             self.accent = Color(red: 1, green: 0.55, blue: 0.16)
+            self.glow = Color(red: 0.62, green: 0.1, blue: 0.02)
         case .reverseFlash:
             self.storm = "storm_reverse"
             self.logo = "Widget/ReverseFlashLogo"
             self.accent = Color(red: 1, green: 0.2, blue: 0.24)
+            self.glow = Color(red: 0.5, green: 0.27, blue: 0.02)
         case .off:
             self.storm = nil
             self.logo = "Widget/FlashGramLogo"
             self.accent = .clear
+            self.glow = .clear
         }
     }
 }
@@ -127,16 +133,21 @@ struct GGMusicWidgetContent: View {
     /// A tinted or clear Home Screen keeps only the shapes.
     let isPlain: Bool
     let isStill: Bool
+    /// CarPlay and StandBy take the ground of a widget away. There the storm is a card of its own, and bright enough for a
+    /// screen in daylight.
+    let isBare: Bool
     let margins: EdgeInsets
 
     private let look: GGMusicWidgetLook
 
-    init(entry: GGMusicWidgetEntry, isMedium: Bool, isPlain: Bool, isStill: Bool, margins: EdgeInsets) {
+    init(entry: GGMusicWidgetEntry, isMedium: Bool, isPlain: Bool, isStill: Bool, isBare: Bool = false, margins: EdgeInsets) {
         self.entry = entry
         self.isMedium = isMedium
         self.isPlain = isPlain
         self.isStill = isStill
-        self.margins = margins
+        self.isBare = isBare
+        let edge: CGFloat = isBare ? 14 : 0
+        self.margins = EdgeInsets(top: max(edge, margins.top), leading: max(edge, margins.leading), bottom: max(edge, margins.bottom), trailing: max(edge, margins.trailing))
         self.look = GGMusicWidgetLook(entry.look)
         GGLocalization.shared.setTelegramLanguageCode(entry.state?.language ?? Locale.preferredLanguages.first ?? "en")
     }
@@ -221,12 +232,17 @@ struct GGMusicWidgetContent: View {
                 } else {
                     LinearGradient(colors: [Color(white: 0.24), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
                 }
+                if self.isBare, self.look.storm != nil {
+                    LinearGradient(colors: [self.look.glow.opacity(0.62), self.look.glow.opacity(0.34), self.look.glow.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .blendMode(.plusLighter)
+                }
                 // For the words, wherever the lightning strikes.
-                LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
-                if !self.isPlaying { Color.black.opacity(0.22) }
+                LinearGradient(colors: [.black.opacity(self.isBare ? 0 : 0.12), .black.opacity(self.isBare ? 0.25 : 0.5)], startPoint: .top, endPoint: .bottom)
+                // Without the app's word nobody knows that it is silent.
+                if self.entry.state != nil, !self.isPlaying { Color.black.opacity(self.isBare ? 0.1 : 0.22) }
             }
             .frame(width: size.width, height: size.height)
-            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: self.isBare ? min(size.width, size.height) * 0.14 : 0, style: .continuous))
             .accessibilityHidden(true)
         }
     }

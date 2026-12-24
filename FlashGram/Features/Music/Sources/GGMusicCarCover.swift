@@ -62,9 +62,14 @@ public final class GGMusicCarFrame {
         return UIGraphicsImageRenderer(bounds: bounds, format: format).image { renderer in
             let context = renderer.cgContext
             self.storm.draw(in: bounds)
-            guard let picture = cover ?? UIImage(named: self.look.emblemImageName, in: .main, compatibleWith: nil), picture.size.width > 0.0, picture.size.height > 0.0 else { return }
-            let place = bounds.insetBy(dx: side * 0.13, dy: side * 0.13), shape = UIBezierPath(roundedRect: place, cornerRadius: side * 0.05)
             let light = UIColor(rgb: self.look == .reverseFlash ? 0xff2a34 : 0xff8a24)
+            // Bright enough for a screen in daylight.
+            UIColor(rgb: self.look == .reverseFlash ? 0x6b3a04 : 0x8a1a04).withAlphaComponent(0.55).setFill()
+            context.setBlendMode(.plusLighter)
+            context.fill(bounds)
+            context.setBlendMode(.normal)
+            guard let picture = cover ?? UIImage(named: self.look.emblemImageName, in: .main, compatibleWith: nil), picture.size.width > 0.0, picture.size.height > 0.0 else { return }
+            let place = bounds.insetBy(dx: side * 0.16, dy: side * 0.16), shape = UIBezierPath(roundedRect: place, cornerRadius: side * 0.05)
             for blur in [0.11, 0.035] as [CGFloat] {
                 context.saveGState()
                 context.setShadow(offset: .zero, blur: side * blur, color: light.cgColor)
