@@ -81,8 +81,7 @@ struct GGCarActivityContent: View {
                 self.turning(height).position(x: size.width - height * 0.94, y: size.height * 0.52)
                 self.words(size)
                     .padding(.leading, self.isSmall ? 11 : 16)
-                    .padding(.top, size.height * 0.13)
-                    .padding(.bottom, size.height * 0.11 + self.kerb)
+                    .padding(.vertical, size.height * 0.13)
                     .frame(width: size.width, height: size.height, alignment: .leading)
             }
             .frame(width: size.width, height: size.height)
@@ -151,14 +150,11 @@ struct GGCarActivityContent: View {
 
     // MARK: Formula 1
 
-    private var kerb: CGFloat { return self.isSmall ? 4 : 5 }
-
     private func track(_ size: CGSize) -> some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             LinearGradient(colors: [Self.red.opacity(0.52), Self.red.opacity(0.14), .clear], startPoint: .topLeading, endPoint: UnitPoint(x: 0.72, y: 0.9))
             RadialGradient(colors: [self.tint.opacity(0.34), .clear], center: UnitPoint(x: 0.98, y: 0.02), startRadius: 0, endRadius: size.width * 0.42)
             F1SpeedLines().fill(LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .topTrailing, endPoint: .bottomLeading))
-            Color.white.overlay { F1KerbStripes().fill(Self.red) }.frame(height: self.kerb)
         }
     }
 
@@ -201,19 +197,6 @@ struct F1Logo: Shape {
         path.addLine(to: point(18, 6))
         path.addLine(to: point(24, 0))
         path.closeSubpath()
-        return path
-    }
-}
-
-/// Every second stripe of a kerb.
-private struct F1KerbStripes: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let stripe = rect.height * 2.6, lean = rect.height
-        for x in stride(from: -lean, to: rect.width, by: stripe * 2) {
-            path.addLines([CGPoint(x: x + lean, y: 0), CGPoint(x: x + lean + stripe, y: 0), CGPoint(x: x + stripe, y: rect.height), CGPoint(x: x, y: rect.height)])
-            path.closeSubpath()
-        }
         return path
     }
 }
