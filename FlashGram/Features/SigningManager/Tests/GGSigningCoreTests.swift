@@ -183,17 +183,37 @@ final class GGSigningCoreTests: XCTestCase {
 
         // Signing a replacement updates the library pointer, but the installed profile still expires at the old time.
         let replacement = GGSigningLocalRevision(id: UUID(), bytes: 1, sha256: String(repeating: "0", count: 64),
-            signedAt: now, expiresAt: now.addingTimeInterval(7 * 86400), earlierEvents: nil, bundleIdentifier: original.bundleIdentifier)
+            signedAt: now, expiresAt: now.addingTimeInterval(7 * 86400), earlierEvents: nil, bundleIdentifier: original.bundleIdentifier, recipe: nil)
         let folder = store.root.appendingPathComponent("Applications").appendingPathComponent(id.uuidString)
         try Data([0]).write(to: folder.appendingPathComponent(replacement.fileName))
         try JSONEncoder().encode(replacement).write(to: folder.appendingPathComponent("signed.json"))
         let reopened = GGSigningStorage(root: store.root)
         XCTAssertEqual(try reopened.localRevision(id: id), replacement)
+        XCTAssertFalse(replacement.isCurrentRecipe, "a copy signed before repairs existed has to be signed again")
         XCTAssertEqual(try reopened.installationReceipt(id: id), original)
         let updated = GGSigningInstallationReceipt(revisionID: replacement.id, bundleIdentifier: original.bundleIdentifier,
             deviceUDID: device, installedAt: now.addingTimeInterval(1), expiresAt: replacement.expiresAt)
         try reopened.recordInstallation(id: id, receipt: updated)
         XCTAssertEqual(try GGSigningStorage(root: store.root).installationReceipt(id: id), updated)
+    }
+
+    func testCopyReplacedByAnotherEntryIsNeverRenewed() {
+        let device = "00001234-000123456789ABCD"
+        let now = Date()
+        func receipt(_ bundle: String, _ age: TimeInterval, _ on: String = "00001234-000123456789abcd") -> GGSigningInstallationReceipt {
+            return GGSigningInstallationReceipt(revisionID: nil, bundleIdentifier: bundle, deviceUDID: on, installedAt: now.addingTimeInterval(-age), expiresAt: nil)
+        }
+        func revision(_ bundle: String?) -> GGSigningLocalRevision {
+            return GGSigningLocalRevision(id: UUID(), bytes: 1, sha256: "", signedAt: now, expiresAt: now.addingTimeInterval(1),
+                earlierEvents: nil, bundleIdentifier: bundle, recipe: nil)
+        }
+        let old = UUID(), new = UUID(), signedOnly = UUID(), other = UUID(), elsewhere = UUID(), unknown = UUID()
+        let receipts = [old: receipt("org.example.video", 100), new: receipt("org.example.video", 10),
+                        other: receipt("org.example.music", 500), elsewhere: receipt("org.example.music", 1, "another-device-000000000")]
+        let revisions = [old: revision("org.example.video"), signedOnly: revision("org.example.video"),
+                         other: revision("org.example.music"), unknown: revision(nil)]
+        XCTAssertEqual(GGSigningInstallationReceipt.replaced(receipts: receipts, revisions: revisions, on: device), [old, signedOnly])
+        XCTAssertEqual(GGSigningInstallationReceipt.replaced(receipts: [:], revisions: revisions, on: device), [])
     }
 
     func testRejectsCaseAndUnicodeAliasesAndFileParents() {

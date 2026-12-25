@@ -112,7 +112,12 @@ final class GGSigningViewModel: ObservableObject {
         return current.isUpdated(by: application) || self.revisions[application.id]?.bundleIdentifier == current.bundleIdentifier
     }
     private var renewableApplications: [GGSigningApplication] {
-        return self.listedApplications.filter { !self.replacesCurrentApplication($0) }
+        let replaced = self.replacedApplications
+        return self.listedApplications.filter { !self.replacesCurrentApplication($0) && !replaced.contains($0.id) }
+    }
+    private var replacedApplications: Set<UUID> {
+        guard let device = self.pairingDeviceID else { return [] }
+        return GGSigningInstallationReceipt.replaced(receipts: self.installationReceipts, revisions: self.revisions, on: device)
     }
     var canReplaceCertificate: Bool {
         return self.currentApplication != nil && self.pairingDeviceID != nil && GGSigningOnDeviceInstaller.isAvailable
@@ -147,6 +152,7 @@ final class GGSigningViewModel: ObservableObject {
             ?? UIImage(named: GGFlashState.shared.variant.emblemImageName)
     }
     func wasInstalled(id: UUID) -> Bool {
+        if self.replacedApplications.contains(id) { return false }
         if self.installedInThisSession.contains(id) { return true }
         guard let receipt = self.installationReceipts[id] else { return false }
         return self.pairingDeviceID?.caseInsensitiveCompare(receipt.deviceUDID) == .orderedSame
@@ -688,7 +694,7 @@ final class GGSigningViewModel: ObservableObject {
                 self.progress = baseProgress
                 let request = LocalSigningRequest(id: id, expiry: installedExpiry, preserveInstalledIdentity: preserveIdentity)
                 let revision: GGSigningLocalRevision
-                if let existing = prep.revision, installedExpiry.map({ existing.expiresAt > $0 }) ?? true {
+                if let existing = prep.revision, existing.isCurrentRecipe, installedExpiry.map({ existing.expiresAt > $0 }) ?? true {
                     revision = existing
                 } else {
                     revision = try await self.signPrepared(request, root: prep.root, device: device, deviceName: deviceName,
@@ -986,7 +992,7 @@ final class GGSigningViewModel: ObservableObject {
                 for (index, request) in resolvedRequests.enumerated() {
                     guard (try? cancellation.check()) != nil else { break }
                     do {
-                        if let expiry = request.expiry, let existing = self.revisions[request.id], existing.expiresAt > max(expiry, Date()) {
+                        if let expiry = request.expiry, let existing = self.revisions[request.id], existing.isCurrentRecipe, existing.expiresAt > max(expiry, Date()) {
                             completed[request.id] = existing
                             continue
                         }

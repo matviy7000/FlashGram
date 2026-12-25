@@ -9,6 +9,9 @@ struct GGSigningLocalRevision: Codable, Equatable {
         let expiresAt: Date
     }
 
+    /// Raised when signing starts to change what is inside the copy: 1 puts shifted executables back in order.
+    static let currentRecipe = 1
+
     let id: UUID
     let bytes: UInt64
     let sha256: String
@@ -16,7 +19,10 @@ struct GGSigningLocalRevision: Codable, Equatable {
     let expiresAt: Date
     let earlierEvents: [Event]?
     let bundleIdentifier: String?
+    let recipe: Int?
 
+    /// A copy signed by an older FlashGram may still carry a fault that signing repairs now.
+    var isCurrentRecipe: Bool { return self.recipe == Self.currentRecipe }
     var fileName: String { return "Signed-\(self.id.uuidString).ipa" }
     var events: [Event] { return [Event(id: self.id, signedAt: self.signedAt, expiresAt: self.expiresAt)] + (self.earlierEvents ?? []) }
 }
@@ -27,6 +33,27 @@ struct GGSigningInstallationReceipt: Codable, Equatable {
     let deviceUDID: String
     let installedAt: Date
     let expiresAt: Date?
+
+    func isFor(_ device: String) -> Bool {
+        return self.deviceUDID.caseInsensitiveCompare(device) == .orderedSame
+    }
+
+    /// Entries of the library whose application has since been installed from another entry. Renewing one of them would
+    /// put its older version back over the newer one.
+    static func replaced(receipts: [UUID: GGSigningInstallationReceipt], revisions: [UUID: GGSigningLocalRevision],
+                         on device: String) -> Set<UUID> {
+        let receipts = receipts.filter { $0.value.isFor(device) }
+        var installed: [String: (id: UUID, date: Date)] = [:]
+        for (id, receipt) in receipts {
+            if let known = installed[receipt.bundleIdentifier], known.date >= receipt.installedAt { continue }
+            installed[receipt.bundleIdentifier] = (id, receipt.installedAt)
+        }
+        return Set(receipts.keys).union(revisions.keys).filter { id in
+            guard let bundle = receipts[id]?.bundleIdentifier ?? revisions[id]?.bundleIdentifier,
+                  let current = installed[bundle] else { return false }
+            return current.id != id
+        }
+    }
 }
 
 /// Worker-confined storage. Entries commit by one directory rename, never by overwriting the
@@ -330,7 +357,8 @@ final class GGSigningStorage: GGSigningLibraryStore {
         guard bytes == copied.bytes, expiry > signedAt else { throw GGSigningError.invalidArchive }
         let history = previous.map { Array($0.events.prefix(19)) }
         let revision = GGSigningLocalRevision(id: jobID, bytes: copied.bytes, sha256: copied.sha256, signedAt: signedAt,
-                                             expiresAt: expiry, earlierEvents: history, bundleIdentifier: result.bundleIdentifier)
+                                             expiresAt: expiry, earlierEvents: history, bundleIdentifier: result.bundleIdentifier,
+                                             recipe: GGSigningLocalRevision.currentRecipe)
         let pointer = folder.appendingPathComponent("signed.json")
         try cancellation.check()
         try JSONEncoder().encode(revision).write(to: pointer, options: [.atomic])

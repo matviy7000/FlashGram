@@ -77,6 +77,7 @@ enum GGSigningLocalPackage {
     static func signCode(_ url: URL, identifier: String, team: String, info: Data?, resources: Data?,
                          entitlements: GGSigningEntitlements?, identity: GGSigningPreparedIdentity,
                          cancellation: GGSigningCancellation, budget: GGSigningCodeDirectoryBudget) throws {
+        try GGSigningMachOShiftRepair.repairIfNeeded(url, cancellation: cancellation)
         let request = GGSigningMachOSigningRequest(url: url, identifier: identifier, teamIdentifier: team,
             infoPlist: info, resourceSeal: resources, entitlements: entitlements)
         try GGSigningMachOWriter.sign(request, identity: identity, cancellation: cancellation)

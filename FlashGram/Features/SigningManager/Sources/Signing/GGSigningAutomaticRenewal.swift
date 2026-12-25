@@ -219,13 +219,21 @@ final class GGSigningAutomaticRenewal: ObservableObject {
                     currentID = imported.id
                 }
                 var candidates: [Candidate] = []
-                for app in try storage.load() {
+                let library = try storage.load()
+                var receipts: [UUID: GGSigningInstallationReceipt] = [:]
+                var revisions: [UUID: GGSigningLocalRevision] = [:]
+                for app in library {
+                    receipts[app.id] = try? storage.installationReceipt(id: app.id)
+                    revisions[app.id] = try? storage.localRevision(id: app.id)
+                }
+                let outlived = GGSigningInstallationReceipt.replaced(receipts: receipts, revisions: revisions, on: device)
+                for app in library {
                     try cancellation.check()
                     let isCurrent = app.id == currentID
+                    if !isCurrent, outlived.contains(app.id) { continue }
                     if !isCurrent, !renewExpiring || app.originalFilename == GGSigningSelfApplication.archiveName { continue }
-                    let revision = try storage.localRevision(id: app.id)
-                    let receipt = try storage.installationReceipt(id: app.id)
-                    let matchingReceipt = receipt.flatMap { $0.deviceUDID.caseInsensitiveCompare(device) == .orderedSame ? $0 : nil }
+                    let revision = revisions[app.id]
+                    let matchingReceipt = receipts[app.id].flatMap { $0.isFor(device) ? $0 : nil }
                     // Before receipts existed, renewal could produce a newer library copy without installing it.
                     // Check the device if an earlier recorded signing event may still be installed.
                     let legacyExpiry = revision?.events.map(\.expiresAt).min()
