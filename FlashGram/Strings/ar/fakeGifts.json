@@ -23,7 +23,7 @@
   "fakeGifts.list.deleteAllConfirm": "حذف الكل",
   "fakeGifts.list.deleteAllText": "سيتم حذف كل الهدايا الوهمية لهذا الحساب من الجهاز.",
   "fakeGifts.list.deleteAllTitle": "حذف الكل؟",
-  "fakeGifts.list.empty": "لا يوجد شيء بعد. افتح أي هدية، واضغط «…» واختر «إضافة إلى ملفي الشخصي».",
+  "fakeGifts.list.empty": "لا يوجد شيء بعد. افتح أي هدية، واضغط «…» واختر «حفظ معاينة محلية».",
   "fakeGifts.list.footer": "الهدايا الوهمية مرئية لك وحدك وعلى هذا الجهاز فقط. لا يُرسل أي شيء إلى الخادم.",
   "fakeGifts.list.giftTitle": "هدية",
   "fakeGifts.list.header": "هدايا هذا الحساب",

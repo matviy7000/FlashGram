@@ -39,7 +39,7 @@ mkdir -p "$framework"
 xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
     -dynamiclib -O2 -Wl,-dead_strip -Wl,-exported_symbol,_gg_device_validate_pairing \
     -Wl,-exported_symbol,_gg_device_install_ipa -Wl,-exported_symbol,_gg_device_is_installed \
-    -Wl,-exported_symbol,_gg_device_resolve_udid \
+    -Wl,-exported_symbol,_gg_device_resolve_udid -Wl,-exported_symbol,_gg_device_tunnel_is_up \
     -install_name @rpath/GGDeviceInstaller.framework/GGDeviceInstaller \
     -I "$work" DeviceInstaller.c "$work/libidevice_ffi.a" \
     -framework Security -framework Foundation -framework CoreFoundation -lz -lresolv \

@@ -81,7 +81,7 @@ struct GGSigningManagerView: View {
                             Button(GGStrings.SigningManager.certificateReplaceAction) { model.offerCertificateReplacement() }
                                 .disabled(!model.canChooseFile)
                         } else {
-                            Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }
+                            Button(GGStrings.SigningManager.retryRenewal) { model.retryAutomaticRenewal() }
                                 .disabled(!renewal.enabled || renewal.isRenewing || model.isBusy)
                         }
                     }
@@ -99,7 +99,7 @@ struct GGSigningManagerView: View {
                             } else if operation == .importing || operation == .provisioning || operation == .signing {
                                 ProgressView(value: model.progress)
                                 Button(GGStrings.SigningManager.cancel) { model.cancel() }
-                            } else if operation == .exporting || operation == .installing {
+                            } else if operation == .exporting || operation == .connecting || operation == .installing {
                                 Button(GGStrings.SigningManager.cancel) { model.cancel() }
                             }
                         }.padding(.vertical, 4)
@@ -339,10 +339,12 @@ struct GGSigningManagerView: View {
     private func resumeUnfinishedWork() {
         guard scenePhase == .active, model.canChooseFile, model.errorMessage == nil, model.offer == nil,
               model.certificateRevocationPrompt == nil else { return }
-        if model.certificateReplacementUnfinished {
-            model.replaceCertificate()
-        } else if model.pendingInstallID != nil, model.installRepair == nil {
-            model.resumePendingInstall()
+        model.resumeByItself {
+            if model.certificateReplacementUnfinished {
+                model.replaceCertificate()
+            } else if model.pendingInstallID != nil, model.installRepair == nil {
+                model.resumePendingInstall()
+            }
         }
     }
 
@@ -510,7 +512,7 @@ private struct GGSigningSelfApplicationView: View {
                 GGSigningField(title: GGStrings.SigningManager.signatureExpiry,
                                value: (model.currentApplicationExpiry ?? current.expiresAt)?.formatted(date: .abbreviated, time: .shortened) ?? GGStrings.SigningManager.unknown)
             }
-            if let operation = model.operation, operation == .provisioning || operation == .signing || operation == .exporting {
+            if let operation = model.operation, operation == .connecting || operation == .provisioning || operation == .signing || operation == .exporting {
                 Section {
                     Text(GGSigningUI.operationText(operation))
                     if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
@@ -758,7 +760,7 @@ private struct GGSigningApplicationView: View {
             if let application {
                 let revision = model.revisions[id]
                 let canUseRevision = (revision?.expiresAt ?? .distantPast) > Date()
-                if let operation = model.operation, operation == .provisioning || operation == .signing || operation == .installing {
+                if let operation = model.operation, operation == .connecting || operation == .provisioning || operation == .signing || operation == .installing {
                     Section {
                         Text(GGSigningUI.operationText(operation))
                         if operation == .provisioning || operation == .signing { ProgressView(value: model.progress) }
@@ -1118,7 +1120,7 @@ private struct GGSigningSettingsView: View {
                 Section(footer: Text(GGStrings.SigningManager.automaticRenewalNotice)) {
                     Toggle(GGStrings.SigningManager.automaticRenewal, isOn: Binding(get: { renewal.enabled }, set: { renewal.setEnabled($0) }))
                     if let failure = renewal.lastFailure { Text(failure).font(.footnote).foregroundColor(.secondary) }
-                    Button(GGStrings.SigningManager.retryRenewal) { renewal.retry() }.disabled(!renewal.enabled || renewal.isRenewing)
+                    Button(GGStrings.SigningManager.retryRenewal) { GGSigningViewModel.shared.retryAutomaticRenewal() }.disabled(!renewal.enabled || renewal.isRenewing)
                 }
             }
             Section(header: Text(GGStrings.SigningManager.expiryReminders), footer: Text(GGStrings.SigningManager.expiryRemindersNotice)) {

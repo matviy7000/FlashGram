@@ -23,7 +23,7 @@
   "fakeGifts.list.deleteAllConfirm": "Delete All",
   "fakeGifts.list.deleteAllText": "All fake gifts of this account will be deleted from the device.",
   "fakeGifts.list.deleteAllTitle": "Delete all?",
-  "fakeGifts.list.empty": "None yet. Open any gift, tap «…» and choose «Add to My Profile».",
+  "fakeGifts.list.empty": "None yet. Open any gift, tap «…» and choose «Save a Local Preview».",
   "fakeGifts.list.footer": "Fake gifts are visible only to you and only on this device. Nothing is sent to the server.",
   "fakeGifts.list.giftTitle": "Gift",
   "fakeGifts.list.header": "Gifts of this account",

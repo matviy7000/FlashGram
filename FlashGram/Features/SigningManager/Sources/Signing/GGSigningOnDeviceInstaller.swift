@@ -7,7 +7,14 @@ enum GGSigningOnDeviceInstaller {
         case unavailable
         case invalidPairing
         case missingPairing
+        /// The iPhone was reached, but the connection broke.
         case connectionUnavailable
+        /// LocalDevVPN is off, or another VPN has taken its place.
+        case tunnelOff
+        /// LocalDevVPN is on, but the iPhone's pairing service does not answer through it.
+        case deviceSilent
+        /// The service answers, but no longer accepts the saved pairing.
+        case pairingRefused
         case uploadFailed
         case installationFailed
         case signatureRejected
@@ -22,6 +29,8 @@ enum GGSigningOnDeviceInstaller {
     ) -> Int32
 
     private typealias ResolveDevice = @convention(c) (UnsafePointer<UInt8>, Int, CheckCancellation, UnsafeMutableRawPointer?, UnsafeMutablePointer<CChar>, Int) -> Int32
+
+    private typealias CheckTunnel = @convention(c) () -> Int32
 
     private typealias QueryInstalled = @convention(c) (UnsafePointer<UInt8>, Int, UnsafePointer<CChar>, CheckCancellation, UnsafeMutableRawPointer?, UnsafeMutablePointer<Int32>) -> Int32
 
@@ -48,6 +57,38 @@ enum GGSigningOnDeviceInstaller {
     }
 
     static var isAvailable: Bool { self.library != nil }
+
+    /// Whether LocalDevVPN, through which the iPhone reaches itself, is on.
+    static var isTunnelUp: Bool {
+        guard let library, let symbol = dlsym(library, "gg_device_tunnel_is_up") else { return false }
+        return unsafeBitCast(symbol, to: CheckTunnel.self)() != 0
+    }
+
+    static var isOnWiFi: Bool {
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0 else { return false }
+        defer { freeifaddrs(interfaces) }
+        return sequence(first: interfaces, next: { $0?.pointee.ifa_next }).contains { entry in
+            guard let entry = entry?.pointee, let address = entry.ifa_addr else { return false }
+            return String(cString: entry.ifa_name) == "en0" && address.pointee.sa_family == sa_family_t(AF_INET)
+                && entry.ifa_flags & UInt32(IFF_UP) != 0
+        }
+    }
+
+    /// The numbers of DeviceInstaller.c.
+    private static func failure(_ result: Int32) -> Error {
+        switch result {
+        case 1: return Failure.invalidPairing
+        case 2: return Failure.connectionUnavailable
+        case 3: return Failure.uploadFailed
+        case 5: return GGSigningError.cancelled
+        case 6: return Failure.signatureRejected
+        case 7: return Failure.tunnelOff
+        case 8: return Failure.deviceSilent
+        case 9: return Failure.pairingRefused
+        default: return Failure.installationFailed
+        }
+    }
 
     static func deviceIdentifier(from bytes: Data) -> String? {
         guard bytes.count <= self.pairingByteLimit,
@@ -144,12 +185,7 @@ enum GGSigningOnDeviceInstaller {
                 }
             }
         }
-        switch result {
-        case 0: break
-        case 1: throw Failure.invalidPairing
-        case 5: throw GGSigningError.cancelled
-        default: throw Failure.connectionUnavailable
-        }
+        guard result == 0 else { throw self.failure(result) }
         let identifier = String(cString: buffer)
         guard var fields = (try? PropertyListSerialization.propertyList(from: pairing, options: [], format: nil)) as? [String: Any] else { throw Failure.invalidPairing }
         fields["UDID"] = identifier
@@ -178,12 +214,8 @@ enum GGSigningOnDeviceInstaller {
                 }
             }
         }
-        switch result {
-        case 0: return installed != 0
-        case 1: throw Failure.invalidPairing
-        case 5: throw GGSigningError.cancelled
-        default: throw Failure.connectionUnavailable
-        }
+        guard result == 0 else { throw self.failure(result) }
+        return installed != 0
     }
 
     static func installLibraryRevision(id: UUID, storage: GGSigningStorage, cancellation: GGSigningCancellation) throws {
@@ -239,14 +271,6 @@ enum GGSigningOnDeviceInstaller {
             }
         }
         NSLog("[FlashGram] Device installation result %d", result)
-        switch result {
-        case 0: return
-        case 1: throw Failure.invalidPairing
-        case 2: throw Failure.connectionUnavailable
-        case 3: throw Failure.uploadFailed
-        case 5: throw GGSigningError.cancelled
-        case 6: throw Failure.signatureRejected
-        default: throw Failure.installationFailed
-        }
+        guard result == 0 else { throw self.failure(result) }
     }
 }

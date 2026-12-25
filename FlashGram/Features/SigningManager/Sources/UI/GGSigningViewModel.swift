@@ -38,7 +38,7 @@ final class GGSigningViewModel: ObservableObject {
         }
     }
 
-    enum Operation { case loading, importing, committing, exporting, removing, pairing, installing, provisioning, signing }
+    enum Operation { case loading, importing, committing, exporting, removing, pairing, connecting, installing, provisioning, signing }
     enum InstallRepair: Equatable { case pairing, connection, account, materials, certificate, retry }
     /// A step FlashGram takes by itself, but only after the user has agreed to it.
     enum Offer: Equatable { case certificateReplacement, update(UUID) }
@@ -81,6 +81,10 @@ final class GGSigningViewModel: ObservableObject {
     @Published private var fileSelection: GGSigningFileSelection?
     private var prepared = false
     private var reloadAfterOperation = false
+    private var tunnelTask: Task<Void, Never>?
+    private var tunnelRequested = false
+    /// Work that FlashGram goes on with by itself opens LocalDevVPN once, not every time it is refused.
+    private var resumesByItself = false
 
     init(storage: Result<GGSigningLibraryStore, Error>, reader: GGSigningIPAReader = GGSigningCoordinatedIPAReader(),
          currentApplication: GGSigningSelfApplication? = nil,
@@ -175,14 +179,14 @@ final class GGSigningViewModel: ObservableObject {
         return export
     }
 
-    func load() {
+    func load(keepsMessage: Bool = false) {
         guard self.fileSelection == nil else { return }
         // Don't replace an active review/picker. Re-entry during work gets one deferred reload.
         guard !self.isBusy else { self.reloadAfterOperation = true; return }
         guard self.selectedIPA == nil else { return }
         guard self.export == nil else { self.reloadAfterOperation = true; return }
         self.operation = .loading
-        self.errorMessage = nil
+        if !keepsMessage { self.errorMessage = nil }
         self.ready = false
         let generation = self.generation
         let state = self.workerState
@@ -418,6 +422,7 @@ final class GGSigningViewModel: ObservableObject {
         guard self.canChooseFile else { self.errorMessage = GGStrings.SigningManager.installBlocked; return }
         guard GGSigningOnDeviceInstaller.isAvailable else { self.errorMessage = GGStrings.SigningManager.installUnavailableError; return }
         guard let application = self.applications.first(where: { $0.id == id }) else { return }
+        guard self.tunnelIsReady(orAfterwards: { $0.install(id: id) }) else { return }
         let locallySigned = (self.revisions[id]?.expiresAt ?? .distantPast) > Date()
         guard locallySigned || Self.canInstall(application) else { self.errorMessage = GGStrings.SigningManager.installNotLocallySignedError; return }
         if locallySigned, self.pairingDeviceID != nil {
@@ -529,6 +534,11 @@ final class GGSigningViewModel: ObservableObject {
             self.errorMessage = GGStrings.SigningManager.localSigningDeviceRequired
             return
         }
+        if install {
+            guard self.tunnelIsReady(orAfterwards: {
+                $0.refreshCurrentApplication(install: install, deviceUDID: device, revokeCertificateID: revokeCertificateID, replacingCertificate: replacingCertificate)
+            }) else { return }
+        }
         let deviceName = UIDevice.current.name
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
         if replacingCertificate { self.beginCertificateReplacement() }
@@ -637,6 +647,7 @@ final class GGSigningViewModel: ObservableObject {
             self.recordInstallFailure(GGSigningOnDeviceInstaller.Failure.unavailable)
             return
         }
+        guard self.tunnelIsReady(orAfterwards: { $0.signAndInstall(id: id, renew: renew, revokeCertificateID: revokeCertificateID) }) else { return }
         guard let device = self.pairingDeviceID else {
             // Resolve the device using the saved file, even when the file has no UDID.
             self.runDeviceOperation(.pairing, onFailure: { [weak self] error in
@@ -753,11 +764,11 @@ final class GGSigningViewModel: ObservableObject {
     private func recordInstallFailure(_ error: Error) {
         if let failure = error as? GGSigningOnDeviceInstaller.Failure {
             switch failure {
-            case .missingPairing, .invalidPairing:
+            case .missingPairing, .invalidPairing, .pairingRefused:
                 self.installRepair = .pairing
                 self.pairingDeviceID = nil
                 self.hasDevicePairing = false
-            case .connectionUnavailable, .uploadFailed: self.installRepair = .connection
+            case .connectionUnavailable, .tunnelOff, .deviceSilent, .uploadFailed: self.installRepair = .connection
             default: self.installRepair = .retry
             }
             self.errorMessage = GGSigningUI.deviceErrorText(error, pairing: false)
@@ -887,6 +898,11 @@ final class GGSigningViewModel: ObservableObject {
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
         let paired = GGSigningOnDeviceInstaller.isAvailable && self.pairingDeviceID?.caseInsensitiveCompare(device) == .orderedSame
         let installCurrent = includeCurrent && paired
+        if batch && paired {
+            guard self.tunnelIsReady(orAfterwards: {
+                $0.signLocally(requests, includeCurrent: includeCurrent, deviceUDID: device, batch: batch, revokeCertificateID: revokeCertificateID)
+            }) else { return }
+        }
         let installedReceipts = self.installationReceipts.filter { $0.value.deviceUDID.caseInsensitiveCompare(device) == .orderedSame }
         self.runAsyncSigningOperation(
             onCertificateLimit: { [weak self] certs in
@@ -1048,6 +1064,57 @@ final class GGSigningViewModel: ObservableObject {
                 }
             }
         )
+    }
+
+    /// Goes on with interrupted work without being asked.
+    func resumeByItself(_ work: () -> Void) {
+        self.resumesByItself = true
+        defer { self.resumesByItself = false }
+        work()
+    }
+
+    func retryAutomaticRenewal() {
+        guard !self.isBusy, self.tunnelIsReady(orAfterwards: { _ in GGSigningAutomaticRenewal.shared.retry() }) else { return }
+        GGSigningAutomaticRenewal.shared.retry()
+    }
+
+    /// Everything that installs reaches the iPhone through LocalDevVPN. If it is off, this opens LocalDevVPN, which
+    /// starts the connection and comes back, and only then does the work. When that does not help, the work runs
+    /// anyway and fails with the reason.
+    private func tunnelIsReady(orAfterwards work: @escaping (GGSigningViewModel) -> Void) -> Bool {
+        guard GGSigningOnDeviceInstaller.isAvailable, !GGSigningOnDeviceInstaller.isTunnelUp, self.tunnelTask == nil,
+              !(self.resumesByItself && self.tunnelRequested), UIApplication.shared.applicationState == .active,
+              let url = URL(string: "localdevvpn://enable?scheme=flashgram") else { return true }
+        self.tunnelRequested = true
+        self.operation = .connecting
+        self.errorMessage = nil
+        self.successMessage = nil
+        self.tunnelTask = Task { @MainActor [weak self] in
+            if await UIApplication.shared.open(url) {
+                // Counts only the time spent in FlashGram: the user may stay in LocalDevVPN longer.
+                var attempts = 30
+                while attempts > 0, !Task.isCancelled {
+                    let active = UIApplication.shared.applicationState == .active
+                    if active, GGSigningOnDeviceInstaller.isTunnelUp { break }
+                    if active { attempts -= 1 }
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.operation = nil
+            work(self)
+            self.tunnelTask = nil
+            self.reloadIfNeeded()
+        }
+        return false
+    }
+
+    private func stopWaitingForTunnel() {
+        guard let task = self.tunnelTask else { return }
+        task.cancel()
+        self.tunnelTask = nil
+        self.operation = nil
+        self.reloadIfNeeded()
     }
 
     private func offerReplacement(for error: Error?) -> Bool {
@@ -1226,6 +1293,7 @@ final class GGSigningViewModel: ObservableObject {
 
     func cancel() {
         self.clearPendingInstall()
+        self.stopWaitingForTunnel()
         self.cancellation?.cancel()
         self.activeTask?.cancel()
     }
@@ -1291,7 +1359,7 @@ final class GGSigningViewModel: ObservableObject {
     private func reloadIfNeeded() {
         guard self.reloadAfterOperation, !self.isBusy, self.selectedIPA == nil, self.export == nil else { return }
         self.reloadAfterOperation = false
-        self.load()
+        self.load(keepsMessage: true)
     }
 
     private func fail(_ error: Error) {

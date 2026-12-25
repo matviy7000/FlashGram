@@ -6220,7 +6220,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("fakeGifts.list.deleteAllTitle")
             }
 
-            /// None yet. Open any gift, tap «…» and choose «Add to My Profile».
+            /// None yet. Open any gift, tap «…» and choose «Save a Local Preview».
             public static var empty: Swift.String {
                 return GGLocalization.shared.string("fakeGifts.list.empty")
             }
@@ -13598,9 +13598,14 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installConfirm")
         }
 
-        /// Connect LocalDevVPN to reach the paired device, then try installation again.
+        /// The connection to the iPhone broke. Try again. If that does not help, turn LocalDevVPN off and on.
         public static var installConnectionError: Swift.String {
             return GGLocalization.shared.string("signingManager.installConnectionError")
+        }
+
+        /// LocalDevVPN is on, but the iPhone does not answer through it. Turn LocalDevVPN off and on, then try again. If that does not help, restart the iPhone.
+        public static var installDeviceSilentError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installDeviceSilentError")
         }
 
         /// Installation history
@@ -13611,6 +13616,11 @@ public enum GGStrings {
         /// This app is not signed by this device or its certificate expired. Sign it first, then install.
         public static var installNotLocallySignedError: Swift.String {
             return GGLocalization.shared.string("signingManager.installNotLocallySignedError")
+        }
+
+        /// The iPhone no longer accepts the saved connection file, which can happen after an iOS update or a reset. Create a new RPPairing file and import it. The IPA i...
+        public static var installPairingRefusedError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installPairingRefusedError")
         }
 
         /// iOS rejected installation. Check Developer Mode, the provisioning profile and the signing team of any installed copy.
@@ -13628,9 +13638,19 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.installTransferError")
         }
 
+        /// LocalDevVPN is off, or another VPN is on instead of it. Turn on LocalDevVPN and try again.
+        public static var installTunnelOffError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installTunnelOffError")
+        }
+
         /// On-device installation is not supported by this build. Sign and export instead.
         public static var installUnavailableError: Swift.String {
             return GGLocalization.shared.string("signingManager.installUnavailableError")
+        }
+
+        /// LocalDevVPN is on, but the iPhone does not answer through it without Wi-Fi. Connect to any Wi-Fi network and try again.
+        public static var installWiFiError: Swift.String {
+            return GGLocalization.shared.string("signingManager.installWiFiError")
         }
 
         /// Installation
@@ -14221,6 +14241,11 @@ public enum GGStrings {
         /// Not enough free space for a protected copy, executable analysis and the safety reserve.
         public static var spaceError: Swift.String {
             return GGLocalization.shared.string("signingManager.spaceError")
+        }
+
+        /// Turning on LocalDevVPN…
+        public static var startingTunnel: Swift.String {
+            return GGLocalization.shared.string("signingManager.startingTunnel")
         }
 
         /// A local file operation failed. No successful signing or installation is being reported.

@@ -14,6 +14,7 @@ enum GGSigningUI {
         case .exporting: return GGStrings.SigningManager.exporting
         case .removing: return GGStrings.SigningManager.removing
         case .pairing: return GGStrings.SigningManager.importPairing
+        case .connecting: return GGStrings.SigningManager.startingTunnel
         case .installing: return GGStrings.SigningManager.installingApp
         case .provisioning: return GGStrings.SigningManager.provisioningProgress
         case .signing: return GGStrings.SigningManager.signingProgress
@@ -152,6 +153,10 @@ enum GGSigningUI {
         case .invalidPairing: return GGStrings.SigningManager.invalidPairingHelp
         case .missingPairing: return GGStrings.SigningManager.missingPairingHelp
         case .connectionUnavailable: return GGStrings.SigningManager.installConnectionError
+        case .tunnelOff: return GGStrings.SigningManager.installTunnelOffError
+        case .deviceSilent:
+            return GGSigningOnDeviceInstaller.isOnWiFi ? GGStrings.SigningManager.installDeviceSilentError : GGStrings.SigningManager.installWiFiError
+        case .pairingRefused: return GGStrings.SigningManager.installPairingRefusedError
         case .uploadFailed: return GGStrings.SigningManager.installTransferError
         case .installationFailed: return GGStrings.SigningManager.installRejectedError
         case .signatureRejected: return GGStrings.SigningManager.profileRepairError
