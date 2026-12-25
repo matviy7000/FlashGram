@@ -221,6 +221,8 @@ public protocol ManagedAudioSession: AnyObject {
     /// Whether a voice message may record during a call (`recordsDuringCalls`): only the concurrent session admits
     /// one next to a call. The chat asks before it refuses a recording because a call is in progress.
     var admitsVoiceMessagesDuringCalls: Bool { get }
+    // GHOST: an explicit Play takes the session back from an interruption whose end was never reported.
+    func reclaimAfterInterruption()
 }
 
 public extension ManagedAudioSession {
@@ -230,6 +232,9 @@ public extension ManagedAudioSession {
 
     var admitsVoiceMessagesDuringCalls: Bool {
         return false
+    }
+
+    func reclaimAfterInterruption() {
     }
 
     func push(

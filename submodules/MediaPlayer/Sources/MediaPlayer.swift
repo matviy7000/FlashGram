@@ -752,6 +752,10 @@ final class MediaPlayerContext {
                 }
             case .playing:
                 self.stoppedAtEnd = false
+                // GHOST: silent since an interruption whose end iOS never reported.
+                if self.enableSound && !self.soundMuted && !self.ambient {
+                    self.audioSessionManager.reclaimAfterInterruption()
+                }
                 // An immediate play supersedes a pending fade-out as well.
                 self.tick()
         }

@@ -84,6 +84,8 @@ final class GGMusicSession {
         }
     }
     private(set) var requestedTrack: GGMusicTrack?
+    /// Grows with every song that is started or looked up, so that music that starts by itself never replaces a choice.
+    private(set) var choices = 0
     private var playback: GGMusicPlaybackPlaylist?
     var upcomingTracks: [GGMusicTrack] { return self.playback?.upcomingTracks ?? [] }
     private var activeQueue: GGMusicPlaybackPlaylist? {
@@ -282,6 +284,7 @@ final class GGMusicSession {
     private func startPlayback(_ track: GGMusicTrack, tracks: [GGMusicTrack], playlistId: String?, shuffled: Bool = false,
                                initialReference: FileMediaReference? = nil,
                                temporaryAudio: GGMusicInternetAudio.Prepared? = nil, downloadedOnly: Bool = false) -> Bool {
+        self.choices += 1
         let wasFinding = self.isFindingAudio
         self.cancelServiceLookup()
         defer { if wasFinding { self.changed(rows: true) } }
@@ -365,6 +368,7 @@ final class GGMusicSession {
     }
 
     func playRecording(_ track: GGMusicTrack, next: Bool = false, mayStart: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
+        self.choices += 1
         let wasFinding = self.isFindingAudio
         self.cancelServiceLookup()
         let action = self.libraryAction()

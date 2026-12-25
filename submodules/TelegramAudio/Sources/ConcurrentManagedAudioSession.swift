@@ -165,7 +165,14 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private func observeSystemNotifications() {
         let queue = self.queue
         let session = AVAudioSession.sharedInstance()
-        self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil, using: { [weak self] _ in
+        self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil, using: { [weak self] notification in
+            // GHOST: the car went away. Headphones are told by `isHeadsetConnected`, which does not count a car.
+            if let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+               let previous = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription,
+               previous.outputs.contains(where: { $0.portType == .carAudio }),
+               !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .carAudio }) {
+                self?.handleCarDisconnection()
+            }
             queue.async {
                 self?.updateCurrentAudioRouteInfo()
             }
@@ -176,7 +183,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                 if case .system = context.source {
                     self?.handleSystemInterruption(began: true, shouldResume: false)
                     // A deactivation without another app's interruption has no matching end.
-                    if context.interruptionContext == nil {
+                    // GHOST: neither has the one for headphones or a car that went away.
+                    if context.interruptionContext.map({ $0.reason == .routeDisconnected }) ?? true {
                         self?.handleSystemInterruption(began: false, shouldResume: false)
                     }
                 }
@@ -201,6 +209,10 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
                     wasSuspended = info[AVAudioSessionInterruptionWasSuspendedKey] as? Bool ?? false
                 }
                 self?.handleSystemInterruption(began: type == .began, shouldResume: options.contains(.shouldResume), wasSuspended: wasSuspended)
+                // GHOST: headphones or a car went away. iOS interrupts playback then, and never says that it is over.
+                if #available(iOS 17.0, *), type == .began, info[AVAudioSessionInterruptionReasonKey] as? UInt == AVAudioSession.InterruptionReason.routeDisconnected.rawValue {
+                    self?.handleSystemInterruption(began: false, shouldResume: false)
+                }
             }))
         }
         self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereLostNotification, object: session, queue: nil, using: { [weak self] _ in
@@ -240,6 +252,75 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             self.update()
             self.notifyIsActive()
         }
+    }
+
+    // GHOST: playback pauses when the car goes away, as it does without headphones, rather than going on aloud.
+    func handleCarDisconnection() {
+        self.queue.async {
+            guard self.activeCall == nil, !self.callKitAudioSessionIsActive else {
+                return
+            }
+            for holder in self.holders where holder.isActive && holder.type.isPlay {
+                holder.removesAfterDeactivation = true
+                self.deactivateHolder(holder)
+            }
+            self.update()
+        }
+    }
+
+    // GHOST: an explicit Play while playback still waits for an interruption to end.
+    public func reclaimAfterInterruption() {
+        self.queue.async {
+            guard self.systemInterrupted, let holder = self.holders.last(where: { $0.isActive && $0.needsRestart }) else {
+                return
+            }
+            if self.reclaimInterruptedSession(for: holder) {
+                self.update()
+            }
+        }
+    }
+
+    // GHOST: the end of an interruption may never be reported: another app can keep the session for as long as it
+    // likes, and iOS says nothing after a car or headphones went away. Whoever starts to play therefore takes the
+    // session back. During a phone call or Siri the system refuses, and the wait goes on as before. A short sound that
+    // mixes with others is no reason to give up the music that waits for its turn.
+    private func reclaimInterruptedSession(for holder: Holder) -> Bool {
+        assert(self.queue.isCurrent())
+        guard self.systemInterrupted, !self.callKitAudioSessionIsActive, self.activeCall == nil, holder.holderClass != .call else {
+            return false
+        }
+        let waiting = self.holders.filter { $0 !== holder && $0.isActive && $0.needsRestart }
+        if holder.holderClass == .mixablePlayer && !waiting.isEmpty {
+            return false
+        }
+        // Not reported to the holders as a change: headphones that went away meanwhile must not undo this very Play.
+        self.isHeadsetPluggedInValue = self.backend.isHeadsetConnected()
+        guard let configuration = mergedAudioSessionConfiguration([(type: holder.type, outputMode: holder.outputMode)], headphones: self.isHeadsetPluggedInValue) else {
+            return false
+        }
+        do {
+            try self.backend.setConfiguration(configuration)
+            try self.backend.setActive(true, notifyOthersOnDeactivation: false)
+        } catch let error {
+            managedAudioSessionLog("ConcurrentManagedAudioSession \(holder.id) can not end the interruption: \(error)")
+            self.isConfigurationStale = true
+            return false
+        }
+        managedAudioSessionLog("ConcurrentManagedAudioSession \(holder.id) ended the interruption")
+        self.systemInterrupted = false
+        self.isSessionActive = true
+        self.appliedConfiguration = configuration
+        self.appliedRoute = nil
+        self.isConfigurationStale = false
+        // Nobody else has asked to go on.
+        for other in waiting {
+            other.needsRestart = false
+        }
+        for other in waiting {
+            other.removesAfterDeactivation = true
+            self.deactivateHolder(other)
+        }
+        return true
     }
 
     /// Re-applies the configuration last written: a media-services reset loses the session's state.
@@ -306,6 +387,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             holder.control = self.makeControl(holder: holder)
             self.holders.append(holder)
             managedAudioSessionLog("ConcurrentManagedAudioSession push \(id) \(holder.type), \(self.holders.count) holders")
+            let _ = self.reclaimInterruptedSession(for: holder)
             self.update()
         }
         return ActionDisposable { [weak self] in

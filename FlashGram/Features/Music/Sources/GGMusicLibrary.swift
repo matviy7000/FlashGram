@@ -382,7 +382,27 @@ enum GGMusicLibrary {
             }
         }
         if requireOffline { return .single(nil) }
-        return onlineReference(track, context: context)
+        // Telegram is asked for the current message first. On a poor connection the stored one is played after a moment
+        // instead of keeping a song that is already on the phone waiting. The question itself goes on meanwhile.
+        let online = onlineReference(track, context: context)
+        let stored = storedReference(track, id: id, context: context)
+        |> filter { $0 != nil }
+        |> delay(4.0, queue: .mainQueue())
+        return Signal<FileMediaReference?, NoError> { subscriber in
+            let disposables = DisposableSet()
+            disposables.add(online.start(next: { subscriber.putNext($0) }, completed: { subscriber.putCompletion() }))
+            disposables.add(stored.start(next: { subscriber.putNext($0) }))
+            return disposables
+        }
+        |> take(1)
+    }
+
+    private static func storedReference(_ track: GGMusicTrack, id: MessageId, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
+        return context.account.postbox.transaction { transaction -> FileMediaReference? in
+            guard let peer = transaction.getPeer(id.peerId), !peerIsProtected(peer), let message = transaction.getMessage(id),
+                  let file = matchingFile(message, track: track) else { return nil }
+            return .message(message: MessageReference(message), media: file)
+        }
     }
 
     static func onlineReference(_ track: GGMusicTrack, context: AccountContext) -> Signal<FileMediaReference?, NoError> {
@@ -401,10 +421,6 @@ enum GGMusicLibrary {
         if track.localAudio != nil { return playbackReference(track, context: context) }
         guard let id = track.message else { return .single(nil) }
         if self.isOffline(track, context: context) { return self.playbackReference(track, context: context) }
-        return context.account.postbox.transaction { transaction -> FileMediaReference? in
-            guard let peer = transaction.getPeer(id.peerId), !peerIsProtected(peer),
-                  let message = transaction.getMessage(id), let file = matchingFile(message, track: track) else { return nil }
-            return .message(message: MessageReference(message), media: file)
-        }
+        return self.storedReference(track, id: id, context: context)
     }
 }

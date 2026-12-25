@@ -34,6 +34,11 @@ None of the following shows up as a build error:
   legacy bridge) completes inside `start()`. Bookkeep the deactivation *before* starting the signal;
   the stack used to store its disposable afterwards, by index, and wedged (pinned by
   `SynchronousDeactivationTests`).
+- **An interruption may never end (FlashGram, `// GHOST:`).** Since iOS 17 the system interrupts playback when a car,
+  headphones or Bluetooth go away and posts no matching end; another app can also keep the session for good. While
+  `systemInterrupted` stays set, everything pushed is silent. So a `.routeDisconnected` interruption ends at once (the
+  player pauses, and the next Play works), a push takes the session back (`reclaimInterruptedSession`; during a phone
+  call activation fails and the wait goes on), and Play in a player that seems to play calls `reclaimAfterInterruption()`.
 - **CallKit deactivates its session at every call's end, and that stops all audio in the app.** Clients that pass
   `restartsAudioOnActivation` are not deactivated then: the concurrent session hands the session back and re-runs
   their `manualActivate`, so their activation must be safe to re-run and must restart audio the system stopped.

@@ -797,7 +797,36 @@ final class AudioPlayerRendererContext {
         }
     }
     
-    private func audioSessionAcquired() {
+    // GHOST: the output can refuse to start for a moment, for one while a car connects and the route changes. Try again
+    // rather than leave a player that seems to play and stays silent. If it goes on refusing, playback pauses, so that
+    // the next Play begins anew.
+    private func retryStartingAudioUnit(after attempt: Int) {
+        Logger.shared.log("AudioPlayerRenderer", "audio output did not start, attempt \(attempt)")
+        let generation = self.sessionGeneration
+        guard attempt < 4 else {
+            self.audioPaused()
+            if !self.stopState.isStopped, self.sessionGeneration == generation {
+                self.stop()
+            }
+            return
+        }
+        audioPlayerRendererQueue.after(0.25 * Double(attempt + 1), { [weak self] in
+            guard let self, !self.stopState.isStopped, !self.paused, self.sessionGeneration == generation, self.audioGraph == nil else { return }
+            guard let control = self.audioSessionControl else {
+                self.audioSessionAcquired(attempt: attempt + 1)
+                return
+            }
+            control.activate({ [weak self] _ in
+                audioPlayerRendererQueue.async {
+                    guard let self, !self.stopState.isStopped, !self.paused, self.sessionGeneration == generation,
+                          self.audioSessionControl === control, self.audioGraph == nil else { return }
+                    self.audioSessionAcquired(attempt: attempt + 1)
+                }
+            })
+        })
+    }
+
+    private func audioSessionAcquired(attempt: Int = 0) {
         assert(audioPlayerRendererQueue.isCurrent())
         guard !self.stopState.isStopped && !self.paused else { return }
         
@@ -829,22 +858,27 @@ final class AudioPlayerRendererContext {
             }
             
             guard AUGraphStart(audioGraph) == noErr else {
-                self.closeAudioUnit()
+                self.closeAudioUnit(clearsBuffer: false)
+                self.retryStartingAudioUnit(after: attempt)
                 return
             }
             
             print("\(CFAbsoluteTimeGetCurrent()) MediaPlayerAudioRenderer start audio unit: \((CFAbsoluteTimeGetCurrent() - startTime) * 1000.0) ms")
+        } else {
+            self.retryStartingAudioUnit(after: attempt)
         }
     }
     
-    private func closeAudioUnit() {
+    private func closeAudioUnit(clearsBuffer: Bool = true) {
         assert(audioPlayerRendererQueue.isCurrent())
         
         if let audioGraph = self.audioGraph {
             var status = noErr
             
-            self.bufferContext.with { context in
-                context.buffer.clear()
+            if clearsBuffer {
+                self.bufferContext.with { context in
+                    context.buffer.clear()
+                }
             }
             
             status = AUGraphStop(audioGraph)

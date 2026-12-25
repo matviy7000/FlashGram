@@ -287,6 +287,109 @@ final class ConcurrentManagedAudioSessionTests: XCTestCase {
         XCTAssertEqual(player.deactivations, 1)
     }
 
+    // iOS interrupts playback when a car or headphones go away and never reports the end.
+    func testPlayAfterAnInterruptionWithoutAnEndTakesTheSessionBack() {
+        let (session, backend) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        self.settle()
+        backend.clearLog()
+        let next = self.push(session, "next song", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        XCTAssertEqual(next.activations, 1)
+        XCTAssertEqual(player.activations, 1)
+        XCTAssertEqual(player.deactivations, 1)
+        XCTAssertTrue(backend.log.contains("activate"))
+    }
+
+    func testPlayDuringAPhoneCallWaitsForItsEnd() {
+        let (session, backend) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        self.settle()
+        player.disposable?.dispose()
+        backend.failsActivation = true
+        let next = self.push(session, "next song", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        XCTAssertEqual(next.activations, 0)
+        backend.failsActivation = false
+        session.handleSystemInterruption(began: false, shouldResume: true)
+        self.settle()
+        XCTAssertEqual(next.activations, 1)
+    }
+
+    func testExplicitPlayGoesOnAfterAnInterruptionWithoutAnEnd() {
+        let (session, backend) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        backend.failsActivation = true
+        session.reclaimAfterInterruption()
+        self.settle()
+        XCTAssertEqual(player.activations, 1)
+        backend.failsActivation = false
+        session.reclaimAfterInterruption()
+        session.reclaimAfterInterruption()
+        self.settle()
+        XCTAssertEqual(player.activations, 2)
+        XCTAssertEqual(player.deactivations, 0)
+    }
+
+    func testAShortSoundDoesNotEndTheWaitOfMusic() {
+        let (session, _) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        let _ = self.push(session, "sound", .ambient)
+        self.settle()
+        XCTAssertEqual(player.deactivations, 0)
+        session.handleSystemInterruption(began: false, shouldResume: true)
+        self.settle()
+        XCTAssertEqual(player.activations, 2)
+    }
+
+    func testRecordingWorksAfterAnInterruptionWithoutAnEnd() {
+        let (session, _) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        let recorder = self.push(session, "recorder", .record(speaker: false, video: false, withOthers: true))
+        self.settle()
+        XCTAssertEqual(recorder.activations, 1)
+        XCTAssertEqual(player.activations, 1, "music that another app has replaced must not start over it")
+        XCTAssertEqual(player.deactivations, 1)
+    }
+
+    func testCarDisconnectionPausesPlaybackAndTheNextPlayStarts() {
+        let (session, _) = self.makeSession()
+        let player = self.push(session, "music", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        session.handleCarDisconnection()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        self.settle()
+        XCTAssertEqual(player.deactivations, 1)
+        let again = self.push(session, "music again", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        XCTAssertEqual(again.activations, 1)
+    }
+
+    func testCarDisconnectionLeavesACallAndARecordingAlone() {
+        let (session, _) = self.makeSession()
+        let call = self.push(session, "call", .voiceCall)
+        self.settle()
+        session.handleCarDisconnection()
+        self.settle()
+        XCTAssertEqual(call.deactivations, 0)
+        let (otherSession, _) = self.makeSession()
+        let recorder = self.push(otherSession, "recorder", .record(speaker: false, video: false, withOthers: false))
+        self.settle()
+        otherSession.handleCarDisconnection()
+        self.settle()
+        XCTAssertEqual(recorder.deactivations, 0)
+    }
+
     // MARK: - The session underneath
 
     func testRelaxingAfterTheRecorderLeavesHappensInPlaceAndReappliesTheRoute() {

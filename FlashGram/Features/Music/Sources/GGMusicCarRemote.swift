@@ -33,6 +33,8 @@ final class GGMusicCarRemote {
     private var command = UUID()
     /// One start per connection: a pause chosen by the driver is final until the next drive.
     private var startedForConnection = false
+    /// While the car connects, iOS may still take the music away from the Bluetooth it began with.
+    private var connectionSettles = Date.distantPast
 
     private init() {}
 
@@ -52,8 +54,9 @@ final class GGMusicCarRemote {
         })
         // The route is also read on activation: a suspended app misses the change itself.
         for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
-            self.observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.carRouteChanged() }
+            self.observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+                MainActor.assumeIsolated { self?.carRouteChanged(deviceLeft: reason == .oldDeviceUnavailable) }
             })
         }
         // Another theme redraws the widget at once, not with the next song.
@@ -85,21 +88,43 @@ final class GGMusicCarRemote {
         self.card.update(isConnected: Self.isConnectedToCar)
     }
 
-    private func carRouteChanged() {
+    private func carRouteChanged(deviceLeft: Bool = false) {
         self.updateCard()
         guard Self.isConnectedToCar else {
             self.startedForConnection = false
             return
         }
-        guard !self.startedForConnection else { return }
-        self.startedForConnection = true
-        guard GGMusicAppearance.playsInCar.value else { return }
-        // Give CarPlay a moment to finish connecting, then leave a call or another player alone.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        guard GGMusicAppearance.playsInCar.value else {
+            self.startedForConnection = true
+            return
+        }
+        if !self.startedForConnection {
+            self.startedForConnection = true
+            self.connectionSettles = Date().addingTimeInterval(12.0)
+            // Give CarPlay a moment to finish connecting.
+            self.playInCar(after: 1.5, attempts: 6)
+        } else if deviceLeft, Date() < self.connectionSettles {
+            // The Bluetooth of the same car went away, and iOS paused what played through it.
+            self.playInCar(after: 1.0, attempts: 1)
+        }
+    }
+
+    /// Leaves a call and another player alone. A sound of the car itself is over within a few seconds.
+    private func playInCar(after delay: TimeInterval, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
-                guard Self.isConnectedToCar, !AVAudioSession.sharedInstance().isOtherAudioPlaying,
-                      AVAudioSession.sharedInstance().mode != .voiceChat else { return }
-                self.perform(.play(playlistID: nil, shuffled: false)) { _ in }
+                let audio = AVAudioSession.sharedInstance()
+                guard Self.isConnectedToCar else { return }
+                if audio.isOtherAudioPlaying || audio.mode == .voiceChat {
+                    if attempts > 1 { self.playInCar(after: 1.0, attempts: attempts - 1) }
+                    return
+                }
+                let id = UUID()
+                self.perform(.play(playlistID: nil, shuffled: false), id: id, byItself: true) { started in
+                    // A phone that has just left the garage or the house may still be without a connection.
+                    guard !started, attempts > 1, self.command == id, GGMusicCarPlayBridge.session?.playerState == nil else { return }
+                    self.playInCar(after: 3.0, attempts: attempts - 1)
+                }
             }
         }
     }
@@ -171,8 +196,8 @@ final class GGMusicCarRemote {
 
     /// iOS keeps a woken app running for a command only until the action returns, and for as
     /// long as audio plays after it. Every path below therefore reports once audio has started.
-    func perform(_ command: GGMusicCarCommand, completion: @escaping @MainActor (Bool) -> Void) {
-        let id = UUID()
+    /// What starts by itself never replaces a song that somebody has chosen meanwhile.
+    func perform(_ command: GGMusicCarCommand, id: UUID = UUID(), byItself: Bool = false, completion: @escaping @MainActor (Bool) -> Void) {
         self.command = id
         if case .pause = command, GGMusicCarPlayBridge.session == nil {
             // Tapped in a widget that is older than this run of the app: nothing plays.
@@ -197,14 +222,18 @@ final class GGMusicCarRemote {
             }
             switch command {
             case .pause, .toggle:
+                self.connectionSettles = .distantPast
                 session.control(.playback(.pause))
                 self.wait(id, seconds: 3.0, until: { !session.isPlaying }) { finish($0) }
             case let .play(playlistID, shuffled):
-                if session.playerState != nil, !shuffled, playlistID == nil || playlistID == session.playlistId {
+                if byItself, session.isFindingAudio || session.queueState?.loading == true {
+                    // The song somebody has just chosen is on its way.
+                    finish(true)
+                } else if session.playerState != nil, !shuffled, playlistID == nil || playlistID == session.playlistId {
                     session.control(.playback(.play))
                     self.awaitPlayback(id, session: session, finish: finish)
                 } else {
-                    self.startPlaylist(playlistID, id: id, session: session, shuffled: shuffled, finish: finish)
+                    self.startPlaylist(playlistID, id: id, session: session, shuffled: shuffled, byItself: byItself, finish: finish)
                 }
             case .next, .previous:
                 if session.playerState != nil {
@@ -222,7 +251,7 @@ final class GGMusicCarRemote {
         }
     }
 
-    private func startPlaylist(_ requestedID: String?, id: UUID, session: GGMusicSession, shuffled: Bool, finish: @escaping @MainActor (Bool) -> Void) {
+    private func startPlaylist(_ requestedID: String?, id: UUID, session: GGMusicSession, shuffled: Bool, byItself: Bool = false, finish: @escaping @MainActor (Bool) -> Void) {
         let available = session.playlists.filter { !$0.tracks.isEmpty }
         let playlist: GGMusicPlaylist?
         if let requestedID {
@@ -234,8 +263,9 @@ final class GGMusicCarRemote {
         let preferredID = requestedID == nil && !shuffled ? self.state.trackID : nil
         // A cold start has no connection yet. Give it a moment before settling for downloads.
         let downloaded = playlist.tracks.allSatisfy { GGMusicLibrary.isOffline($0, context: session.context) }
+        let choices = session.choices
         self.wait(id, seconds: 4.0, until: { downloaded || session.isNetworkAvailable }) { _ in
-            guard self.command == id, GGMusicCarPlayBridge.session === session,
+            guard self.command == id, GGMusicCarPlayBridge.session === session, !byItself || session.choices == choices,
                   let latest = session.playlists.first(where: { $0.id == playlist.id }),
                   let track = session.firstCarTrack(in: latest, preferredID: preferredID, shuffled: shuffled) else { finish(false); return }
             if track.externalURL == nil {
