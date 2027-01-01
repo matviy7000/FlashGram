@@ -1387,7 +1387,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                                     if let customTintColor = arguments.customTintColor {
                                         buttonTheme = .custom(customTintColor.withMultipliedAlpha(0.1), customTintColor)
                                     } else if usesFlashColors {
-                                        buttonTheme = .custom(messageTheme.bubble.withWallpaper.reactionInactiveBackground, messageTheme.mediaActiveControlColor)
+                                        buttonTheme = .custom(messageTheme.bubble.withWallpaper.reactionInactiveBackground, messageTheme.accentControlColor)
                                     } else {
                                         buttonTheme = .bubble(messageTheme)
                                     }
@@ -1859,8 +1859,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         var backgroundNodeColor: UIColor
         let foregroundNodeColor: UIColor
         var statusGlassTint: UIColor?
-        let flashPalette = arguments.customTintColor == nil && presentationData.theme.theme.overallDarkAppearance
-            ? GGFlashState.shared.variant.palette : nil
+        // GHOST: in the Flash themes the button of every file is white (a song, a document, a voice message, a file in a link's card)
+        let flashPalette = presentationData.theme.theme.overallDarkAppearance ? GGFlashState.shared.variant.palette : nil
         if isFileDownloadControl, let flashPalette {
             backgroundNodeColor = .white
             foregroundNodeColor = UIColor(rgb: incoming ? flashPalette.incoming : flashPalette.outgoing)
@@ -1868,13 +1868,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             backgroundNodeColor = presentationData.theme.theme.chat.message.mediaOverlayControlColors.fillColor
             foregroundNodeColor = .white
         } else {
-            let voicePalette = isVoice ? flashPalette : nil
-            backgroundNodeColor = arguments.customTintColor ?? (voicePalette == nil ? messageTheme.mediaActiveControlColor : .white)
-            if case .customIcon = state {
-                if backgroundNodeColor.rgb == 0xffffff { backgroundNodeColor = UIColor(rgb: 0x555555) }
-                foregroundNodeColor = .white
-            } else if let voicePalette {
-                foregroundNodeColor = UIColor(rgb: incoming ? voicePalette.incoming : voicePalette.outgoing)
+            backgroundNodeColor = flashPalette != nil ? .white : (arguments.customTintColor ?? messageTheme.mediaActiveControlColor)
+            if let flashPalette {
+                foregroundNodeColor = UIColor(rgb: incoming ? flashPalette.incoming : flashPalette.outgoing)
             } else if incoming && messageTheme.mediaActiveControlColor.rgb != 0xffffff {
                 foregroundNodeColor = .white
             } else if arguments.bubbleStyle.isBubbleless {
@@ -1987,7 +1983,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
             playbackMaskLayer.path = maskPath.cgPath
             playbackAudioLevelNode.layer.mask = playbackMaskLayer
         }
-        self.playbackAudioLevelNode?.setColor(arguments.customTintColor ?? messageTheme.mediaActiveControlColor)
+        self.playbackAudioLevelNode?.setColor(arguments.customTintColor ?? (flashPalette != nil ? messageTheme.accentControlColor : messageTheme.mediaActiveControlColor))
         
         if streamingState != .none && self.streamingStatusNode == nil {
             let streamingStatusNode = SemanticStatusNode(backgroundNodeColor: backgroundNodeColor, foregroundNodeColor: foregroundNodeColor)

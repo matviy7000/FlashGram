@@ -176,7 +176,8 @@ enum GGAppearanceTheme {
                                           primaryTextColor: .white, secondaryTextColor: .white,
                                           linkTextColor: .white, linkHighlightColor: accent.withAlphaComponent(0.25),
                                           accentTextColor: .white, accentControlColor: accent, accentControlDisabledColor: inactiveWaveform,
-                                          mediaActiveControlColor: accent, mediaInactiveControlColor: inactiveWaveform,
+                                          // The round button of a song or a document, as Telegram's own dark themes have it.
+                                          mediaActiveControlColor: control, mediaInactiveControlColor: inactiveWaveform,
                                           pendingActivityColor: accent, fileTitleColor: .white, fileDescriptionColor: .white,
                                           fileDurationColor: .white, polls: polls,
                                           actionButtonsFillColor: buttonSurface, actionButtonsStrokeColor: buttonStroke,
