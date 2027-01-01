@@ -86,6 +86,9 @@ final class GGMusicSession {
     private var offlineSearch: OfflineSearch?
     private var downloadRequestID = UUID()
     private(set) var unavailableOfflineTracks = 0
+
+    /// The last download found no sound for this song.
+    func isDownloadRefused(_ track: GGMusicTrack) -> Bool { return self.recordings.isMissing(track) }
     var offlineSearchProgress: (done: Int, total: Int)? {
         return self.offlineSearch.map { ($0.scanned, $0.candidates.count) }
     }
@@ -749,8 +752,9 @@ final class GGMusicSession {
 
     /// Songs that wait for a choice, by their identifier.
     private(set) var questions: [String: Question] = [:]
-    private(set) var checking: (done: Int, total: Int)?
     private var uncheckedTracks: [GGMusicTrack] = []
+    private var checkingIDs = Set<String>()
+    private var checksDone = 0
     private var checksRunning = 0
     private var checkTurn: DispatchWorkItem?
     private var checkedIDs = Set<String>()
@@ -809,14 +813,22 @@ final class GGMusicSession {
         }
         let known = Set(self.uncheckedTracks.map(\.id))
         let new = songs.filter { song in
-            let isDone = song.externalURL == nil ? self.recordings.isHeard(song) : self.recordings.isSettled(song)
+            let isDone = song.externalURL == nil ? self.recordings.isFileSettled(song) : self.recordings.isSettled(song)
             return !isDone && !self.checkedIDs.contains(song.id) && !known.contains(song.id)
         }
+        // The playlist that is being looked at comes before the others.
+        let ids = Set(songs.map(\.id))
+        self.uncheckedTracks = self.uncheckedTracks.filter { ids.contains($0.id) } + new + self.uncheckedTracks.filter { !ids.contains($0.id) }
         guard !new.isEmpty else { return }
-        self.uncheckedTracks += new
-        self.checking = (self.checking?.done ?? 0, (self.checking?.total ?? 0) + new.count)
         self.changed()
         self.checkNext(after: 0)
+    }
+
+    /// How many songs of a playlist need no more checking. Every device counts all of its songs, whatever it has checked before.
+    func checking(in playlistID: String) -> (done: Int, total: Int)? {
+        guard let playlist = self.playlists.first(where: { $0.id == playlistID }) else { return nil }
+        let waiting = Set(self.uncheckedTracks.map(\.id)).union(self.checkingIDs).intersection(playlist.tracks.map(\.id)).count
+        return waiting == 0 ? nil : (playlist.tracks.count - waiting, playlist.tracks.count)
     }
 
     /// Songs that were imported while the page of their playlist was still loading have only an address, by which nothing can be
@@ -870,18 +882,21 @@ final class GGMusicSession {
             let track = self.uncheckedTracks.removeFirst()
             guard let song = self.serviceSong(track) else { self.checkNext(after: 0); return }
             self.checksRunning += 1
+            self.checkingIDs.insert(track.id)
             // A file on this device is listened to first. Only a wrong one has to be looked for again.
             let isFile = track.externalURL == nil
             let check: Signal<GGMusicFinder.Found?, NoError> = isFile ? self.hears(song, in: track) |> mapToSignal { [weak self] isRight in
-                guard !isRight, let self else { return .single(nil) }
+                guard let self else { return .single(nil) }
+                if isRight { return self.closerCopy(of: song, than: track) }
                 return self.find(song, isPatient: true, listening: .always) |> map { Optional($0) }
-            } : self.find(song, isPatient: true) |> map { Optional($0) }
+            } : self.find(song, isPatient: true, listening: self.isMetered ? .inDoubt : .always) |> map { Optional($0) }
             let _ = (check
             |> timeout(90.0, queue: .mainQueue(), alternate: .single(.postponed(track)))
             |> take(1)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] found in
                 guard let self else { return }
                 self.checksRunning -= 1
+                self.checkingIDs.remove(track.id)
                 if case .postponed? = found {
                     self.uncheckedTracks.append(track)
                     self.checkNext(after: 20.0)
@@ -893,18 +908,39 @@ final class GGMusicSession {
                 if case .missing? = found, let kept = track.recordingURL.flatMap(GGMusicSongSearch.videoID(ofURL:)) {
                     self.recordings.remember(kept, for: track, isChosen: false)
                 }
-                if isFile, case .settled(_, _, true, _)? = found { self.replaceWrongDownload(track) }
-                if let checking = self.checking {
-                    self.checking = checking.done + 1 >= checking.total ? nil : (checking.done + 1, checking.total)
+                if isFile {
+                    if case .settled(_, _, true, _)? = found { self.replaceWrongDownload(track) } else if found == nil { self.recordings.rememberHeard(track) }
                 }
+                self.checksDone = self.uncheckedTracks.isEmpty && self.checkingIDs.isEmpty ? 0 : self.checksDone + 1
                 self.changed()
                 self.checkNext(after: 0)
             })
-            // The first songs soon, the rest as rarely as a person would ask: the catalogue turns away whoever asks faster.
-            self.checkNext(after: (self.checking?.done ?? 0) < 8 ? 1.0 : 9.0)
+            // The first songs soon, the rest as rarely as a person would ask: the catalogue turns away whoever asks faster. It
+            // is hardly ever asked about a file.
+            self.checkNext(after: isFile || self.checksDone < 8 ? 1.0 : 9.0)
         }
         self.checkTurn = turn
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: turn)
+    }
+
+    /// The file sounds like the song and is some seconds longer or shorter: a clip with a scene before the song, or the fade of
+    /// another album. There may be a copy of the song's own length. Nil when this one is as good as it gets.
+    private func closerCopy(of song: GGMusicTrack, than file: GGMusicTrack) -> Signal<GGMusicFinder.Found?, NoError> {
+        return GGMusicSongSearch.resolveDurations([song])
+        |> deliverOnMainQueue
+        |> mapToSignal { [weak self] songs -> Signal<GGMusicFinder.Found?, NoError> in
+            guard let self, let song = songs.first, song.duration > 0 else { return .single(nil) }
+            let gap = abs(song.duration - file.duration)
+            guard gap > 1 else { return .single(nil) }
+            return GGMusicFinder.find(song, except: self.refusedUploads, isPatient: true, listening: .always)
+            |> map { found in
+                switch found {
+                case let .settled(_, sound, _, true): return abs(song.duration - sound.duration) < gap ? found : nil
+                case .postponed: return found
+                case .settled, .choice, .missing: return nil
+                }
+            }
+        }
     }
 
     func control(_ action: SharedMediaPlayerControlAction) {
@@ -1183,6 +1219,9 @@ final class GGMusicSession {
         guard setting.snapshot(for: account) == accepted else { self.changed(rows: true); search.completion?(nil); return }
         let authorization = accepted
         self.unavailableOfflineTracks = search.candidates.count - resolved.count
+        if self.isNetworkAvailable {
+            for track in search.candidates { self.recordings.remember(track, isMissing: resolved[track.id] == nil) }
+        }
         let tracks = search.tracks.map { resolved[$0.id]?.track ?? $0 }
         if case .channelOrInternet = search.mode {
             self.downloads.start(tracks, isAuthorized: { [weak self] in

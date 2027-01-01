@@ -196,7 +196,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         let signal = self.addedResolvers[track.id]?() ?? self.resolver(track)
         guard self.generation == token, !self.invalidated else { return }
         request.set((signal |> then(.single(nil)) |> take(1)
-        |> timeout(skipped == nil ? 60.0 : 15.0, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(skipped == nil ? 90.0 : 15.0, queue: .mainQueue(), alternate: .single(nil))
         |> deliverOnMainQueue).start(next: { [weak self] reference in
             guard let self, self.generation == token, !self.invalidated else { return }
             // One deleted post or a poor connection must not end the music.

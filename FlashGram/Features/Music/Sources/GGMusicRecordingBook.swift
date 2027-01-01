@@ -13,12 +13,14 @@ final class GGMusicRecordingBook {
         var heard: Bool?
         /// The rules that found it. What was found by older ones is looked up once more.
         var rules: Int?
+        /// No sound was found for it when it was to be downloaded.
+        var missing: Bool?
         /// The rules it was listened to by. Older ones had only Spotify's clips, and took other songs for heard.
         var ears: Int?
     }
 
-    /// 3: by the code of the recording, without duets and censored cuts.
-    private static let rules = 3
+    /// 3: by the code of the recording, without duets and censored cuts. 4: by its album, and as long as the song to a second.
+    private static let rules = 4
     private static let limit = 20_000
 
     private let file: URL
@@ -55,6 +57,12 @@ final class GGMusicRecordingBook {
         return self.entry(track).map { $0.chosen == true || self.isHeard($0, key: self.key(track)) } ?? false
     }
 
+    /// Its file was compared by the rules of today, so there is no better one to look for.
+    func isFileSettled(_ track: GGMusicTrack) -> Bool {
+        guard self.key(track) != nil else { return true }
+        return self.entry(track).map { $0.chosen == true || ($0.heard == true && $0.ears ?? 0 >= Self.rules) } ?? false
+    }
+
     private func isHeard(_ entry: Entry, key: String?) -> Bool {
         return entry.heard == true && (entry.ears != nil || key.flatMap(GGMusicServiceLink.init)?.service == .spotify)
     }
@@ -65,6 +73,15 @@ final class GGMusicRecordingBook {
         if !isChosen, old?.chosen == true { return }
         let isHeard = isHeard || old.map { $0.video == videoID && self.isHeard($0, key: key) } == true
         self.write(Entry(video: videoID, chosen: isChosen ? true : nil, heard: isHeard ? true : nil, rules: Self.rules, ears: isHeard ? Self.rules : nil), for: key)
+    }
+
+    func isMissing(_ track: GGMusicTrack) -> Bool { return self.entry(track)?.missing == true }
+
+    func remember(_ track: GGMusicTrack, isMissing: Bool) {
+        guard let key = self.key(track) else { return }
+        var entry = self.entries[key] ?? Entry()
+        entry.missing = isMissing ? true : nil
+        if entry != Entry() { self.write(entry, for: key) }
     }
 
     /// The file on this device is the song.

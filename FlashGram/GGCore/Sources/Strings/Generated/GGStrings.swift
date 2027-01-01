@@ -11717,6 +11717,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.downloadSelected")
         }
 
+        /// {done} of {total} downloaded
+        public static func downloadedSongs(done: Swift.String, total: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.downloadedSongs", [("done", done), ("total", total)])
+        }
+
         /// No playlists yet. Add a channel or create your own playlist.
         public static var emptyLibrary: Swift.String {
             return GGLocalization.shared.string("music.emptyLibrary")
@@ -12085,6 +12090,11 @@ public enum GGStrings {
         /// Song title or artist
         public static var songSearchPlaceholder: Swift.String {
             return GGLocalization.shared.string("music.songSearchPlaceholder")
+        }
+
+        /// {count} songs could not be downloaded
+        public static func songsNotFound(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.plural("music.songsNotFound", count: count, [])
         }
 
         /// Choose a recording · {count} songs

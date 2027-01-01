@@ -138,5 +138,12 @@
   "music.youtubeLoading": "يجري تنزيل الأغنية من صفحة YouTube. أبقِ FlashGram مفتوحًا، قد يستغرق ذلك دقيقة.",
   "music.youtubeOpenPage": "فتح صفحة YouTube",
   "music.youtubeSignIn": "تسجيل الدخول إلى YouTube",
-  "music.youtubeSignOut": "تسجيل الخروج من YouTube"
+  "music.youtubeSignOut": "تسجيل الخروج من YouTube",
+  "music.downloadedSongs": "تم تنزيل {done} من {total}",
+  "music.songsNotFound#few": "تعذّر تنزيل {count} أغانٍ",
+  "music.songsNotFound#many": "تعذّر تنزيل {count} أغنية",
+  "music.songsNotFound#one": "تعذّر تنزيل أغنية واحدة ({count})",
+  "music.songsNotFound#other": "تعذّر تنزيل {count} أغنية",
+  "music.songsNotFound#two": "تعذّر تنزيل أغنيتين ({count})",
+  "music.songsNotFound#zero": "لا أغانٍ تعذّر تنزيلها ({count})"
 }

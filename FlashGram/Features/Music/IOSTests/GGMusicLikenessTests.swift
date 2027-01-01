@@ -96,6 +96,14 @@ final class GGMusicLikenessTests: XCTestCase {
         XCTAssertGreaterThan(named?.score ?? 0, found?.score ?? 0)
     }
 
+    /// John Newman's own album is called "Tribute".
+    func testTheAlbumOfTheArtistIsNoTribute() {
+        let song = self.song("Love Me Again", "John Newman", 239)
+        XCTAssertEqual(self.exact(self.row("Love Me Again", "John Newman", 240, album: "Tribute"), song)?.isExact, true)
+        XCTAssertNotEqual(self.exact(self.row("Love Me Again", "The Karaoke Band", 240, album: "A Tribute to John Newman"), song)?.level, .same)
+        XCTAssertNotEqual(self.exact(self.row("Love Me Again", "John Newman", 240, album: "Live in London"), song)?.isExact, true)
+    }
+
     func testARerecordedSongIsAnother() {
         let song = self.song("Stand by Me", "Ben E. King", 180)
         XCTAssertEqual(self.exact(self.row("Stand by Me (Re-Recorded Version)", "Ben E. King", 180), song)?.level, .possible)

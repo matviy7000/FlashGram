@@ -336,7 +336,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     private var appliedStyle: GGMusicThemeStyle?
     private var appliedLanguageCode: String?
     private var appliedRowsRevision = -1
-    private var downloadedPlaylists: [String: Bool] = [:]
+    private var missingSongs: [String: [GGMusicTrack]] = [:]
     private var appliedBarIcons: (color: UIColor, symbols: [String])?
     fileprivate private(set) var layout: ContainerViewLayout?
     private let subscriptions = DisposableSet()
@@ -664,17 +664,26 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
     }
 
     /// Read once per refresh: a card must not look up its songs' files again whenever it scrolls into view.
-    private func isDownloaded(_ playlist: GGMusicPlaylist) -> Bool {
-        if let known = self.downloadedPlaylists[playlist.id] { return known }
-        let result = !playlist.tracks.isEmpty && playlist.tracks.allSatisfy { GGMusicLibrary.isOffline($0, context: self.session.context) }
-        self.downloadedPlaylists[playlist.id] = result
+    fileprivate func missingSongs(_ playlist: GGMusicPlaylist) -> [GGMusicTrack] {
+        if let known = self.missingSongs[playlist.id] { return known }
+        let result = playlist.tracks.filter { !GGMusicLibrary.isOffline($0, context: self.session.context) }
+        self.missingSongs[playlist.id] = result
         return result
+    }
+
+    private func isDownloaded(_ playlist: GGMusicPlaylist) -> Bool { return !playlist.tracks.isEmpty && self.missingSongs(playlist).isEmpty }
+
+    /// Of a playlist that is on the device but for some songs, how many of them are. Nil when it is there whole, or hardly begun.
+    fileprivate func downloadedText(_ playlist: GGMusicPlaylist) -> String? {
+        let missing = self.missingSongs(playlist).count, total = playlist.tracks.count
+        guard missing > 0, missing * 2 <= total else { return nil }
+        return GGStrings.Music.downloadedSongs(done: String(total - missing), total: String(total))
     }
 
     func refresh() {
         self.title = self.screenTitle
         guard self.isNodeLoaded else { return }
-        self.downloadedPlaylists.removeAll()
+        self.missingSongs.removeAll()
         self.needsAppearanceRefresh = false
         let data = self.session.context.sharedContext.currentPresentationData.with { $0 }
         self.appliedRowsRevision = self.session.rowsRevision
@@ -909,6 +918,22 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         self.updateActivity()
         self.updatePlayer()
         if panelChanged, let layout = self.layout { self.layoutContent(layout) }
+        self.sessionChanged()
+    }
+
+    /// Something has changed that moves no rows.
+    fileprivate func sessionChanged() {}
+
+    /// A count under the first rows goes on without a reload, which would take a song away from under a finger.
+    fileprivate func updateFirstFooter(_ text: String) {
+        guard let first = self.sections.first, first.footer != text else { return }
+        func lines(_ text: String) -> Int { return text.isEmpty ? 0 : text.components(separatedBy: "\n").count }
+        guard lines(first.footer) == lines(text) else {
+            self.refresh()
+            return
+        }
+        self.sections[0] = GGMusicSection(title: first.title, footer: text, rows: first.rows)
+        if let footer = self.table.footerView(forSection: 0) { self.tableView(self.table, willDisplayFooterView: footer, forSection: 0) }
     }
 
     private var showsPlayer: Bool {
@@ -1502,7 +1527,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
                 guard let playlist else { continue }
                 card.display(playlist, context: self.session.context, tint: accent, background: colors.itemBlocksBackgroundColor,
                              foreground: colors.itemPrimaryTextColor, secondary: colors.itemSecondaryTextColor,
-                             isDownloaded: self.isDownloaded(playlist), isPlaying: playlist.id == self.session.playlistId)
+                             isDownloaded: self.isDownloaded(playlist), downloaded: self.downloadedText(playlist), isPlaying: playlist.id == self.session.playlistId)
                 card.open = { [weak self] in
                     self?.select(.playlist(playlist))
                 }
@@ -1521,7 +1546,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             var detail = [GGStrings.Music.trackCount(count: playlist.tracks.count)]
             if let service { detail.insert(service, at: 0) }
             if duration >= 60 { detail.append(GGStrings.Music.playlistMinutes(minutes: String(duration / 60))) }
-            cell.subtitle.text = detail.joined(separator: " · ")
+            cell.subtitle.text = detail.joined(separator: " · ") + (self.downloadedText(playlist).map { "\n" + $0 } ?? "")
             cell.subtitle.textColor = colors.itemSecondaryTextColor
             let buttons = [(cell.download, "download", GGStrings.Music.downloadSelected, canDownload),
                            (cell.play, "play", GGStrings.Music.play, !playlist.tracks.isEmpty),
@@ -2065,7 +2090,7 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
         }
         let state = self.session.downloadState
         var lines: [String] = []
-        if let checking = self.session.checking {
+        if let playlistID = self.playbackPlaylistID, let checking = self.session.checking(in: playlistID) {
             lines.append(GGStrings.Music.checkingRecordings(done: String(checking.done), total: String(checking.total)))
         }
         if state.total > 0 {
@@ -2582,6 +2607,8 @@ final class GGMusicPlaylistController: GGMusicScreen {
         self.session.checkRecordings(in: self.id)
     }
 
+    fileprivate override func sessionChanged() { self.updateFirstFooter(self.downloadFooter) }
+
     func shows(playlistID: String) -> Bool { return self.id == playlistID }
 
     fileprivate override func makeSections() -> [GGMusicSection] {
@@ -2599,9 +2626,31 @@ final class GGMusicPlaylistController: GGMusicScreen {
             actions.append(.playlistHero(playlist, self.canDownload(playlist)))
         }
         if self.session.isDownloading { actions.append(.action("cancelDownloads", GGStrings.Music.cancelDownloads, true)) }
+        let missing = self.songsNotFound(in: playlist)
+        if !missing.isEmpty { actions.append(.action("missing", GGStrings.Music.songsNotFound(count: missing.count), true)) }
         let questions = self.selecting || self.searching ? 0 : self.session.questions(in: self.id).count
         if questions > 0 { actions.append(.action("choose", GGStrings.Music.songsToChoose(count: questions), true)) }
         return [GGMusicSection(title: "", footer: self.downloadFooter, rows: actions), GGMusicSection(title: "", footer: tracks.isEmpty ? GGStrings.Music.emptyPlaylist : "", rows: tracks.map { .track($0, self.selecting ? self.selected.contains($0.id) : nil) })]
+    }
+
+    /// The songs that a download has left out, when they are few enough to be looked at one by one.
+    private func songsNotFound(in playlist: GGMusicPlaylist) -> [GGMusicTrack] {
+        guard !self.selecting, !self.searching, !self.session.isDownloading, self.downloadedText(playlist) != nil else { return [] }
+        let missing = self.missingSongs(playlist).filter { self.session.isDownloadRefused($0) }
+        return missing.count <= 20 ? missing : []
+    }
+
+    private func showMissing() {
+        guard let playlist = self.playlist else { return }
+        let songs = self.songsNotFound(in: playlist)
+        func show(_ track: GGMusicTrack) { self.showRecordings(of: track, notice: GGStrings.Music.recordingNotFound) }
+        if songs.count == 1 {
+            show(songs[0])
+        } else if !songs.isEmpty {
+            self.presentOptions(title: GGStrings.Music.songsNotFound(count: songs.count), options: songs.map { song in
+                GGMusicOption(title: song.title, icon: "music.note", details: song.performer.isEmpty ? nil : song.performer) { show(song) }
+            })
+        }
     }
 
     @objc private func downloadPressed() { self.playlistControl("download") }
@@ -2704,6 +2753,7 @@ final class GGMusicPlaylistController: GGMusicScreen {
             case "all": self.selected.formUnion(playlist.tracks.filter { self.matches($0.title + " " + $0.performer) }.map(\.id)); self.refresh()
             case "none": self.selected = []; self.refresh()
             case "download": self.playlistControl(id)
+            case "missing": self.showMissing()
             case "offline": self.confirm(title: GGStrings.Music.removeOffline, text: GGStrings.Music.removeOfflineInfo, destructive: true) { [weak self] _ in self?.session.removeOffline(tracks) }
             case "remove":
                 self.confirm(title: GGStrings.Music.removeSelected, text: GGStrings.Music.removeSelectedInfo, destructive: true) { [weak self] _ in
@@ -3397,6 +3447,9 @@ final class GGMusicRecordingsController: GGMusicScreen {
             if let offer = self.offer { rows.append(.action(isRestricted ? "shop" : "buy", GGStrings.Music.buyInStore(price: offer.price), true)) }
             if let link = self.serviceLink { rows.append(.action(self.offer == nil && !isRestricted ? "service" : "open", GGStrings.Music.openInService(service: link.service.rawValue), true)) }
             if !isRestricted, self.filePlaylistID != nil { rows.append(.action("file", GGStrings.Music.attachAudioFile, true)) }
+        } else if !isRestricted, !self.isLoading, self.filePlaylistID != nil, case .song(_, _, .some) = self.subject {
+            // The song itself was not found. What follows is only like it.
+            rows.append(.action("file", GGStrings.Music.attachAudioFile, true))
         }
         var sections = [GGMusicSection(title: "", footer: info.joined(separator: "\n\n"), rows: rows)]
         for question in self.questions where !question.options.isEmpty {

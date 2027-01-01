@@ -62,8 +62,9 @@ struct GGMusicTitle {
     let words: [String]
     let versions: Set<String>
 
-    /// `credit` is whoever has made or uploaded it, and what else the title says about it.
-    init(_ title: String, album: String = "", artists: [String] = [], credit: String = "") {
+    /// `credit` is whoever has made or uploaded it, and what else the title says about it. An album of the artist is no
+    /// "Tribute" to the artist, whatever its name: John Newman's is called so.
+    init(_ title: String, album: String = "", isOwnAlbum: Bool = false, artists: [String] = [], credit: String = "") {
         var title = title
         // "Pachelbel: Canon in D" by Johann Pachelbel.
         if let colon = title.range(of: ": "), !artists.isEmpty {
@@ -83,7 +84,7 @@ struct GGMusicTitle {
         var versions = Set(self.words.compactMap { Self.versions[$0] })
         // A concert's songs often say so only by their album.
         for word in GGMusicWords.of(album) {
-            if let version = Self.versions[word], Self.albumVersions.contains(version) { versions.insert(version) }
+            if let version = Self.versions[word], Self.albumVersions.contains(version), !(isOwnAlbum && version == "cover") { versions.insert(version) }
         }
         // "Hymn For The Weekend - Coldplay (Karaoke Songs With Lyrics)" by Musisi Karaoke.
         for word in GGMusicWords.of(credit) {
@@ -180,7 +181,7 @@ struct GGMusicLikeness {
                 }
             }
         }
-        let other = GGMusicTitle(title, album: row.album, artists: artists, credit: rest + " " + row.track.performer)
+        let other = GGMusicTitle(title, album: row.album, isOwnAlbum: credit == .main, artists: artists, credit: rest + " " + row.track.performer)
         guard !wanted.words.isEmpty, !other.words.isEmpty else { return nil }
 
         let sameVersion = wanted.versions == other.versions

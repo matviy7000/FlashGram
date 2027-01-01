@@ -8,7 +8,7 @@ import SwiftSignalKit
 /// somewhere in the recording. Nothing of what is fetched here is kept.
 enum GGMusicEar {
     enum Verdict: Equatable {
-        case same
+        case same(Double)
         /// The song, but not this very copy of it: another master, take or cut, or other words to the same music. The number is
         /// how far it is from the song, see `GGMusicFingerprint.Match`.
         case near(Double)
@@ -72,7 +72,7 @@ enum GGMusicEar {
     private static func verdict(_ match: GGMusicFingerprint.Match?) -> Verdict {
         guard let match else { return .noAnswer }
         switch match.verdict {
-        case .same: return .same
+        case .same: return .same(match.difference)
         case .near: return .near(match.difference)
         case .other: return .other
         }

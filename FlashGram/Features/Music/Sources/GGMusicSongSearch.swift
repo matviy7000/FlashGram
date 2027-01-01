@@ -82,6 +82,24 @@ enum GGMusicSongSearch {
         |> take(1)
     }
 
+    private static let albums = Atomic<[String: String]>(value: [:])
+
+    /// The album that the song was added from. The same song is on many, often in another master or length.
+    static func album(of track: GGMusicTrack) -> Signal<String?, NoError> {
+        guard let key = track.serviceURL, let link = GGMusicServiceLink(key), link.isSpotifyItem, !link.isSpotifyEpisode else { return .single(nil) }
+        if let known = self.albums.with({ $0[key] }) { return .single(known) }
+        return self.fetch(GGNetworkRequest(url: link.original, maxBytes: 2 * 1024 * 1024, allowedHosts: ["open.spotify.com"], userAgent: "FlashGram"))
+        |> map { $0.flatMap(GGMusicServiceLink.album(inPage:)) }
+        |> beforeNext { album in
+            guard let album else { return }
+            let _ = self.albums.modify { albums in
+                var albums = albums.count >= 300 ? [:] : albums
+                albums[key] = album
+                return albums
+            }
+        }
+    }
+
     typealias SpotifyItem = (title: String, performer: String, duration: Int, clip: URL?, isExplicit: Bool?)
     private static let spotifyItems = Atomic<[String: SpotifyItem]>(value: [:])
 

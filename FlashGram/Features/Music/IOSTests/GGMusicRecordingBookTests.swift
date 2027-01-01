@@ -45,6 +45,25 @@ final class GGMusicRecordingBookTests: XCTestCase {
         XCTAssertTrue(book.isSettled(other))
     }
 
+    /// A file that was listened to by older rules may be some seconds too long. It plays meanwhile.
+    func testAFileIsLookedAtAgainByNewRules() throws {
+        let book = try self.book("{\"https://open.spotify.com/track/1r9xUipOqoNwggBpENDsvJ\": {\"video\": \"YAsgypxAYuM\", \"heard\": true, \"rules\": 3, \"ears\": 3}}")
+        XCTAssertTrue(book.isHeard(self.song))
+        XCTAssertFalse(book.isFileSettled(self.song))
+        book.rememberHeard(self.song)
+        XCTAssertTrue(book.isFileSettled(self.song))
+    }
+
+    func testASongWithoutSoundIsRemembered() throws {
+        let book = try self.book("{}")
+        XCTAssertFalse(book.isMissing(self.song))
+        book.remember(self.song, isMissing: true)
+        XCTAssertTrue(book.isMissing(self.song))
+        XCTAssertFalse(book.isSettled(self.song))
+        book.remember("YAsgypxAYuM", for: self.song, isChosen: false, isHeard: true)
+        XCTAssertFalse(book.isMissing(self.song))
+    }
+
     func testAChoiceStays() throws {
         let book = try self.book("{\"https://open.spotify.com/track/1r9xUipOqoNwggBpENDsvJ\": {\"video\": \"UNSP4wK3Wzw\", \"chosen\": true}}")
         XCTAssertTrue(book.isSettled(self.song))

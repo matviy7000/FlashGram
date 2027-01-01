@@ -465,12 +465,12 @@ final class GGMusicPlaylistCard: UIControl {
 
     /// `isDownloaded`: every song of the playlist is on the device.
     func display(_ playlist: GGMusicPlaylist, context: AccountContext, tint: UIColor, background: UIColor, foreground: UIColor, secondary: UIColor,
-                 isDownloaded: Bool, isPlaying: Bool) {
+                 isDownloaded: Bool, downloaded: String? = nil, isPlaying: Bool) {
         self.cover.layer.cornerRadius = GGMusicAppearance.current.artworkRadius
         self.cover.display(playlist.tracks, context: context, tint: tint, background: background)
         self.name.text = playlist.title
         self.name.textColor = foreground
-        self.subtitle.text = GGStrings.Music.trackCount(count: playlist.tracks.count)
+        self.subtitle.text = downloaded ?? GGStrings.Music.trackCount(count: playlist.tracks.count)
         self.subtitle.textColor = secondary
         self.mark(isPlaying: isPlaying, tint: tint)
         self.offlineBadge.isHidden = !isDownloaded

@@ -104,6 +104,7 @@ enum GGMusicFinder {
             // The code of the recording finds exactly it, where the catalogue has it. Somebody who waits is answered by the
             // name first, and the code is asked when that leaves a doubt.
             sources.insert(Source(isExtra: true) { self.coded(track) }, at: listening == .always ? 0 : 1)
+            sources.insert(Source(isExtra: true) { self.onAlbum(track) }, at: listening == .always ? 1 : 2)
             // Classical music names its composer first, and then those who play it.
             let artists = GGMusicYouTubeAudio.artistNames(track.performer)
             if artists.count > 2 {
@@ -143,6 +144,17 @@ enum GGMusicFinder {
                 }
             }
             return ask(answer.entries.compactMap(\.isrc).prefix(2), found: nil)
+        }
+    }
+
+    /// The song as it is on the album that it was added from.
+    private static func onAlbum(_ track: GGMusicTrack) -> Signal<[GGMusicCatalogue.Row]?, NoError> {
+        return GGMusicSongSearch.album(of: track)
+        |> mapToSignal { album -> Signal<[GGMusicCatalogue.Row]?, NoError> in
+            guard let album else { return .single(nil) }
+            let wanted = GGMusicWords.compact(album)
+            return GGMusicCatalogue.search(GGMusicYouTubeAudio.searchWords(track) + " " + String(album.prefix(80)), kind: .songs)
+            |> map { rows in rows?.filter { GGMusicWords.compact($0.album) == wanted }.map { $0.coded(.likely) } }
         }
     }
 
@@ -212,9 +224,17 @@ enum GGMusicFinder {
             self.isPatient = isPatient
         }
 
-        mutating func keep(_ track: GGMusicTrack, _ sound: GGMusicSound, difference: Double) {
-            let gap = track.duration > 0 ? max(0, abs(track.duration - sound.duration) - 4) : 0
-            self.near.append((track, sound, difference + Double(gap) * 0.01))
+        /// `isNamed`: its code or its album say that it is the song. Old recordings can sound so different on two albums that the
+        /// sound alone would take a third one.
+        mutating func keep(_ track: GGMusicTrack, _ sound: GGMusicSound, difference: Double, isNamed: Bool) {
+            let gap = track.duration > 0 ? abs(track.duration - sound.duration) : 0
+            self.near.append((track, sound, difference + Double(gap) * 0.01 - (isNamed ? 0.1 : 0)))
+        }
+
+        /// It sounds the same. When nobody waits, a copy that is some seconds longer or shorter (a clip with a scene before the
+        /// song, another album's fade) only stands in until one of the song's own length is found.
+        func isAsLong(_ sound: GGMusicSound) -> Bool {
+            return self.track.duration <= 0 || abs(self.track.duration - sound.duration) <= (self.listening == .always ? 1 : 4)
         }
 
         /// The nearest copy, if it is near enough.
@@ -303,17 +323,17 @@ enum GGMusicFinder {
                 |> mapToSignal { verdict -> Signal<(Found?, Search), NoError> in
                     var search = search
                     switch verdict {
-                    case .same:
-                        if search.track.duration <= 0 || abs(search.track.duration - sound.duration) <= 4 {
+                    case let .same(difference):
+                        if search.isAsLong(sound) {
                             return .single((.settled(track, sound, isFinal: true, isHeard: true), search))
                         }
-                        search.keep(track, sound, difference: 0.1)
+                        search.keep(track, sound, difference: difference, isNamed: item.row.code != .none)
                     case let .near(difference):
                         // Somebody waits: another master will do for now, and the right one is looked for while it plays.
                         if search.listening == .inDoubt, difference <= 0.2 {
                             return .single((.settled(track, sound, isFinal: false, isHeard: false), search))
                         }
-                        search.keep(track, sound, difference: difference)
+                        search.keep(track, sound, difference: difference, isNamed: item.row.code != .none)
                     case .other:
                         break
                     case .noClip:
@@ -363,12 +383,12 @@ enum GGMusicFinder {
                 var search = search
                 search.tries += 1
                 switch verdict {
-                case .same:
-                    if search.track.duration <= 0 || abs(search.track.duration - sound.duration) <= 4 {
+                case let .same(difference):
+                    if search.isAsLong(sound) {
                         return .single((.settled(track, sound, isFinal: true, isHeard: true), search))
                     }
-                    search.keep(track, sound, difference: 0.1)
-                case let .near(difference): search.keep(track, sound, difference: difference)
+                    search.keep(track, sound, difference: difference, isNamed: item.row.code != .none)
+                case let .near(difference): search.keep(track, sound, difference: difference, isNamed: item.row.code != .none)
                 case .other: search.strangers.insert(videoID)
                 case .noAnswer: break
                 case .noClip: return .single((nil, search))

@@ -134,5 +134,10 @@
   "music.youtubeLoading": "Загружаю песню со страницы YouTube. Не закрывайте FlashGram, это занимает до минуты.",
   "music.youtubeOpenPage": "Открыть страницу YouTube",
   "music.youtubeSignIn": "Войти в YouTube",
-  "music.youtubeSignOut": "Выйти из YouTube"
+  "music.youtubeSignOut": "Выйти из YouTube",
+  "music.downloadedSongs": "Загружено {done} из {total}",
+  "music.songsNotFound#one": "Не удалось загрузить {count} песню",
+  "music.songsNotFound#few": "Не удалось загрузить {count} песни",
+  "music.songsNotFound#many": "Не удалось загрузить {count} песен",
+  "music.songsNotFound#other": "Не удалось загрузить {count} песни"
 }

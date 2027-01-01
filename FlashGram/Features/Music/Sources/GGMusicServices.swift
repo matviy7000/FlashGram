@@ -48,6 +48,21 @@ struct GGMusicServiceLink {
                 clip.flatMap { $0.scheme == "https" && $0.host == GGMusicEar.clipHost ? $0 : nil }, entity["isExplicit"] as? Bool)
     }
 
+    /// "Ray Charles · True Genius · Song · 2021": the page of a song describes it so.
+    static func album(inPage data: Data) -> String? {
+        guard let html = String(data: data, encoding: .utf8),
+              let expression = try? NSRegularExpression(pattern: #"<meta property="og:description" content="([^"]{1,1024})""#),
+              let match = expression.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)), let range = Range(match.range(at: 1), in: html) else { return nil }
+        var text = String(html[range])
+        for (code, character) in [("&#x27;", "'"), ("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: code, with: character)
+        }
+        let parts = text.components(separatedBy: " \u{00B7} ")
+        guard parts.count >= 4, let year = parts.last, year.count == 4, Int(year) != nil else { return nil }
+        let album = parts[1 ..< parts.count - 2].joined(separator: " \u{00B7} ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return album.isEmpty ? nil : album
+    }
+
     var deezerTrackID: String? {
         guard self.service == .deezer else { return nil }
         let parts = self.embed.path.split(separator: "/").suffix(2)
