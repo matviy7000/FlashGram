@@ -82,6 +82,22 @@ func syncContactsOnce(network: Network, postbox: Postbox, accountPeerId: PeerId)
                     
                     return insertSignal
                 } else {
+                    // GHOST: a list known only in part also lacks the people themselves, not just their place in it
+                    let missingUsers = peers.users.values.filter { transaction.getPeer($0.peerId) == nil }
+                    var storeSignal: Signal<Void, NoError> = .complete()
+                    for s in stride(from: 0, to: missingUsers.count, by: 500) {
+                        let partUsers = Array(missingUsers[s ..< min(s + 500, missingUsers.count)])
+                        storeSignal = storeSignal |> then(postbox.transaction { transaction -> Void in
+                            updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: AccumulatedPeers(users: partUsers))
+                        }
+                        |> delay(0.1, queue: Queue.concurrentDefaultQueue()))
+                    }
+                    if !missingUsers.isEmpty {
+                        return storeSignal |> then(postbox.transaction { transaction -> Void in
+                            transaction.replaceContactPeerIds(Set(peers.users.keys))
+                        })
+                    }
+                    
                     transaction.replaceContactPeerIds(Set(peers.users.keys))
                     return .complete()
                 }

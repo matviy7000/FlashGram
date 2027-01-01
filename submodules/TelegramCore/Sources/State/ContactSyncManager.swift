@@ -42,6 +42,7 @@ private final class ContactSyncManagerImpl {
     private var operations: [ContactSyncOperation] = []
     
     private var lastContactPresencesRequestTimestamp: Double?
+    private var lastContactsRequestTimestamp: Double? // GHOST: see requestContactsIfNeeded
     private var reimportAttempts: [TelegramDeviceContactImportIdentifier: Double] = [:]
     
     private let importableContactsDisposable = MetaDisposable()
@@ -69,6 +70,12 @@ private final class ContactSyncManagerImpl {
             strongSelf.addOperation(.updatePresences)
             strongSelf.addOperation(.sync(importableContacts: importableContacts))
         }))
+        // GHOST: the account's own contact list does not wait for the device's contacts. Those come only after the access
+        // to them was allowed or denied; on a Mac nobody may ever be asked, and folders then took most contacts for
+        // strangers, since only the ones in an update were known.
+        self.addOperation(.waitForUpdatedState)
+        self.lastContactsRequestTimestamp = nil
+        self.requestContactsIfNeeded()
         self.significantStateUpdateCompletedDisposable.set((self.stateManager.significantStateUpdateCompleted
         |> deliverOn(self.queue)).start(next: { [weak self] in
             guard let strongSelf = self else {
@@ -85,6 +92,7 @@ private final class ContactSyncManagerImpl {
             } else {
                 shouldUpdate = true
             }
+            strongSelf.requestContactsIfNeeded() // GHOST: a Mac stays open for days
             if shouldUpdate {
                 strongSelf.lastContactPresencesRequestTimestamp = timestamp
                 var found = false
@@ -99,6 +107,22 @@ private final class ContactSyncManagerImpl {
                 }
             }
         }))
+    }
+    
+    // GHOST: once at the start and then at most every half an hour. The request carries the hash of the known list, so an
+    // unchanged one costs nothing. A waiting sync with the device's contacts does the same and must not be replaced.
+    private func requestContactsIfNeeded() {
+        let timestamp = CFAbsoluteTimeGetCurrent()
+        if let last = self.lastContactsRequestTimestamp, abs(timestamp - last) < 30.0 * 60.0 {
+            return
+        }
+        self.lastContactsRequestTimestamp = timestamp
+        for operation in self.operations {
+            if case .sync = operation.content {
+                return
+            }
+        }
+        self.addOperation(.sync(importableContacts: nil))
     }
     
     func addOperation(_ content: ContactSyncOperationContent) {

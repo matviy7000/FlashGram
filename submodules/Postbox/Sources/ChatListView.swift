@@ -734,7 +734,8 @@ final class MutableChatListView {
             hasFilterChanges = true
         }
         
-        if transaction.updatedGlobalNotificationSettings && self.filterPredicate != nil {
+        // GHOST: a folder's «Contacts» and «Non-contacts» follow the contact list while the folder is open
+        if (transaction.updatedGlobalNotificationSettings || transaction.replaceContactPeerIds != nil) && self.filterPredicate != nil {
             self.state = ChatListViewState(postbox: postbox, currentTransaction: currentTransaction, spaces: self.spaces, anchorIndex: self.aroundIndex, summaryComponents: self.summaryComponents, extractCachedData: self.extractCachedData, halfLimit: self.count)
             self.sampledState = self.state.sample(postbox: postbox, currentTransaction: currentTransaction)
             hasChanges = true
