@@ -23,11 +23,15 @@ struct GGMusicFingerprint: Equatable {
         let share: Double
         /// Where the clip begins, in seconds of the song.
         let start: Double
+        /// The share of the bits that differ there, a part that was not found counting as unrelated.
+        let difference: Double
 
-        enum Verdict { case same, unclear, other }
+        enum Verdict { case same, near, other }
 
-        /// A clip may have a fade or a jingle of its own, so not all of it has to be found.
-        var verdict: Verdict { return self.share >= 0.5 ? .same : self.share >= 0.2 ? .unclear : .other }
+        /// Copies of one record differ in 4 to 10 bits of a hundred, whatever they were encoded with. Another master of it
+        /// differs in 12 to 20, the song as a duet or sung in another language, or another take of it, in up to 40, and music
+        /// that has nothing to do with it in 50. A clip may have a fade or a jingle of its own, so not all of it has to be found.
+        var verdict: Verdict { return self.share < 0.2 ? .other : self.share >= 0.5 && self.difference <= 0.115 ? .same : .near }
     }
 
     private static let part = 128
@@ -39,7 +43,7 @@ struct GGMusicFingerprint: Equatable {
         let part = Self.part
         let parts = clip.words.count / part
         guard parts >= 3, self.words.count >= part * 3 else { return nil }
-        var found: [(index: Int, start: Int)] = []
+        var found: [(index: Int, start: Int, difference: Int)] = []
         self.words.withUnsafeBufferPointer { song in
             clip.words.withUnsafeBufferPointer { clip in
                 for index in 0 ..< parts {
@@ -60,18 +64,20 @@ struct GGMusicFingerprint: Equatable {
                         }
                         if difference < best { (best, start) = (difference, position) }
                     }
-                    if start >= 0 { found.append((index, start)) }
+                    if start >= 0 { found.append((index, start, best)) }
                 }
             }
         }
         // The parts have to follow one another as they do in the clip. Two copies may run a little faster or slower.
-        var agreeing = 0, origin = 0
+        var agreeing = 0, origin = 0, differing = 0
         for anchor in found {
             let expected = anchor.start - anchor.index * part
-            let count = found.filter { abs(($0.start - $0.index * part) - expected) <= 4 + abs($0.index - anchor.index) * part / 50 }.count
-            if count > agreeing { (agreeing, origin) = (count, expected) }
+            let agreed = found.filter { abs(($0.start - $0.index * part) - expected) <= 4 + abs($0.index - anchor.index) * part / 50 }
+            if agreed.count > agreeing { (agreeing, origin, differing) = (agreed.count, expected, agreed.reduce(0) { $0 + $1.difference }) }
         }
-        return Match(share: Double(agreeing) / Double(parts), start: Double(origin * Self.hop) / Self.rate)
+        let bits = Double(part * 32)
+        return Match(share: Double(agreeing) / Double(parts), start: Double(origin * Self.hop) / Self.rate,
+                     difference: (Double(differing) / bits + Double(parts - agreeing) * 0.5) / Double(parts))
     }
 
     // MARK: - Listening

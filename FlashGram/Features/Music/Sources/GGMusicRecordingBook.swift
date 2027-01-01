@@ -13,9 +13,12 @@ final class GGMusicRecordingBook {
         var heard: Bool?
         /// The rules that found it. What was found by older ones is looked up once more.
         var rules: Int?
+        /// The rules it was listened to by. Older ones had only Spotify's clips, and took other songs for heard.
+        var ears: Int?
     }
 
-    private static let rules = 2
+    /// 3: by the code of the recording, without duets and censored cuts.
+    private static let rules = 3
     private static let limit = 20_000
 
     private let file: URL
@@ -43,21 +46,25 @@ final class GGMusicRecordingBook {
     func isSettled(_ track: GGMusicTrack) -> Bool {
         guard self.key(track) != nil else { return true }
         guard let entry = self.entry(track), entry.video != nil else { return false }
-        return entry.chosen == true || entry.heard == true || entry.rules ?? 0 >= Self.rules
+        return entry.chosen == true || entry.rules ?? 0 >= Self.rules
     }
 
     /// Its sound was compared with the song's, or the listener wants it like this.
     func isHeard(_ track: GGMusicTrack) -> Bool {
         guard self.key(track) != nil else { return true }
-        return self.entry(track).map { $0.chosen == true || $0.heard == true } ?? false
+        return self.entry(track).map { $0.chosen == true || self.isHeard($0, key: self.key(track)) } ?? false
+    }
+
+    private func isHeard(_ entry: Entry, key: String?) -> Bool {
+        return entry.heard == true && (entry.ears != nil || key.flatMap(GGMusicServiceLink.init)?.service == .spotify)
     }
 
     func remember(_ videoID: String, for track: GGMusicTrack, isChosen: Bool, isHeard: Bool = false) {
         guard let key = self.key(track) else { return }
         let old = self.entries[key]
         if !isChosen, old?.chosen == true { return }
-        let wasHeard = old?.video == videoID && old?.heard == true
-        self.write(Entry(video: videoID, chosen: isChosen ? true : nil, heard: isHeard || wasHeard ? true : nil, rules: Self.rules), for: key)
+        let isHeard = isHeard || old.map { $0.video == videoID && self.isHeard($0, key: key) } == true
+        self.write(Entry(video: videoID, chosen: isChosen ? true : nil, heard: isHeard ? true : nil, rules: Self.rules, ears: isHeard ? Self.rules : nil), for: key)
     }
 
     /// The file on this device is the song.
@@ -65,6 +72,7 @@ final class GGMusicRecordingBook {
         guard let key = self.key(track) else { return }
         var entry = self.entries[key] ?? Entry()
         entry.heard = true
+        entry.ears = Self.rules
         self.write(entry, for: key)
     }
 

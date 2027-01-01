@@ -5,6 +5,7 @@ import Foundation
 enum GGMusicWords {
     static func of(_ text: String) -> [String] {
         var text = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: "re-record", with: "rerecord")
         for (mark, replacement) in [("'", ""), ("\u{2019}", ""), ("\u{2018}", ""), ("`", ""), ("\u{02BC}", ""), ("&", " and "), ("$", "s"), ("+", " and ")] {
             text = text.replacingOccurrences(of: mark, with: replacement)
         }
@@ -116,6 +117,7 @@ struct GGMusicTitle {
             ("acapella", ["acapella", "acappella", "cappella"]),
             ("reprise", ["reprise"]),
             ("taylors", ["taylors"]),
+            ("again", ["rerecorded", "rerecordin", "rerecord"]),
             ("loop", ["loop", "hour", "hours"]),
             ("about", ["reaction", "tutorial", "lesson", "explained", "teaser", "trailer", "interview"])
         ]
@@ -146,11 +148,13 @@ struct GGMusicLikeness {
     let isOwnRecord: Bool
     /// By the artist, as far as it says so.
     let isMade: Bool
+    /// Nothing tells it from the song: nobody else sings in it, and the rude words are there or not as in the song.
+    let isExact: Bool
 
     private enum Credit: Int { case other = -1, unknown, guest, main }
 
-    /// Nil when the row is another song.
-    static func of(_ row: GGMusicCatalogue.Row, to track: GGMusicTrack, wanted: GGMusicTitle, index: Int = 0) -> Self? {
+    /// Nil when the row is another song. `isExplicit`: whether the song has rude words, when its service says so.
+    static func of(_ row: GGMusicCatalogue.Row, to track: GGMusicTrack, wanted: GGMusicTitle, index: Int = 0, isExplicit: Bool? = nil) -> Self? {
         let artists = GGMusicYouTubeAudio.artistNames(track.performer)
         var credit = self.credit(row.track.performer, artists)
         var title = row.track.title, rest = ""
@@ -238,10 +242,31 @@ struct GGMusicLikeness {
         default: score -= 15
         }
         if row.isRecord { score += 6 } else if isOwnUpload { score += 8 }
+        // A duet has the title and the length of the song, and half a minute of it can sound the same. So does a song with its
+        // rude words cut out. Only the record says which of them it is.
+        let isDuet = row.isRecord && self.hasOtherArtist(row.track, than: track, artists)
+        let isOtherCut = row.isRecord && isExplicit != nil && isExplicit != row.isExplicit
+        if row.code != .certain {
+            if isDuet { score -= 20 }
+            if isOtherCut { score -= 20 }
+        }
+        // The name and the code say the same.
+        if level >= .likely, row.code != .none { score += row.code == .certain ? 50 : 15 }
         score += min(10, log10(max(1, row.plays)))
         let extra = Set(wanted.words).symmetricDifference(other.words).subtracting(["the", "a", "and"]).count
         score -= min(10, Double(extra) * 2) + Double(index) * 0.3
-        return Self(level: level, score: score, isOwnRecord: row.isRecord && isSameTitle && sameVersion && credit == .main, isMade: isMade)
+        return Self(level: level, score: score, isOwnRecord: row.isRecord && isSameTitle && sameVersion && credit == .main, isMade: isMade,
+                    isExact: level == .same && (row.code == .certain || (!isDuet && !isOtherCut)))
+    }
+
+    /// Somebody the song does not name, neither as its artist nor in its title.
+    private static func hasOtherArtist(_ row: GGMusicTrack, than track: GGMusicTrack, _ artists: [String]) -> Bool {
+        guard !artists.isEmpty, GGMusicWords.isLatin(row.performer) == GGMusicWords.isLatin(track.performer) else { return false }
+        let title = GGMusicWords.compact(track.title), performer = GGMusicWords.compact(track.performer)
+        return GGMusicYouTubeAudio.artistNames(row.performer).contains { name in
+            let compact = GGMusicWords.compact(name)
+            return compact.count >= 2 && !title.contains(compact) && !performer.contains(compact) && self.credit(name, artists) == .other
+        }
     }
 
     private static let commonWords: Set<String> = ["the", "of", "and", "de", "la", "el", "official", "music", "topic", "channel", "records", "vevo", "band", "feat", "orchestra", "lil", "young", "dj", "mc"]

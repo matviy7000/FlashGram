@@ -56,6 +56,52 @@ final class GGMusicLikenessTests: XCTestCase {
         XCTAssertEqual(self.likeness(self.row("Numb", "Linkin Park", 185, album: "Meteora"), to: live)?.level, .possible)
     }
 
+    private func exact(_ row: GGMusicCatalogue.Row, _ song: GGMusicTrack, isExplicit: Bool? = nil) -> GGMusicLikeness? {
+        return .of(row, to: song, wanted: GGMusicTitle(song.title, artists: GGMusicYouTubeAudio.artistNames(song.performer), credit: song.performer), isExplicit: isExplicit)
+    }
+
+    /// "Babydoll" by Jamie Miller also exists as a duet of the same length.
+    func testADuetIsNotTheSong() throws {
+        let song = self.song("Babydoll", "Jamie Miller", 178)
+        let own = try XCTUnwrap(self.exact(self.row("Babydoll", "Jamie Miller", 179), song)), duet = try XCTUnwrap(self.exact(self.row("Babydoll", "Jamie Miller & Antonio Cipriano", 179), song))
+        XCTAssertTrue(own.isExact)
+        XCTAssertFalse(duet.isExact)
+        XCTAssertGreaterThan(own.score, duet.score)
+        // Who is named in the title, or is a part of the band's name, is no other artist.
+        XCTAssertEqual(self.exact(self.row("Worth It", "Fifth Harmony & Kid Ink", 225), self.song("Worth It (feat. Kid Ink)", "Fifth Harmony", 224))?.isExact, true)
+        XCTAssertEqual(self.exact(self.row("The Boxer", "Simon & Garfunkel", 309), self.song("The Boxer", "Simon & Garfunkel", 308))?.isExact, true)
+    }
+
+    /// The cut without the rude words has the same name, length and sound.
+    func testACensoredCutIsNotTheSong() throws {
+        let song = self.song("Get Ur Freak On", "Missy Elliott", 236), album = "Miss E ...So Addictive"
+        func row(_ isExplicit: Bool) -> GGMusicCatalogue.Row {
+            return .init(track: GGMusicTrack(url: "https://music.youtube.com/watch?v=00000000001", title: song.title, performer: song.performer, duration: 236), album: album, isRecord: true, isExplicit: isExplicit)
+        }
+        for wanted in [true, false] {
+            let right = try XCTUnwrap(self.exact(row(wanted), song, isExplicit: wanted)), wrong = try XCTUnwrap(self.exact(row(!wanted), song, isExplicit: wanted))
+            XCTAssertTrue(right.isExact)
+            XCTAssertFalse(wrong.isExact)
+            XCTAssertGreaterThan(right.score, wrong.score)
+        }
+        // Nobody says which one it is.
+        XCTAssertEqual(self.exact(row(false), song)?.isExact, true)
+    }
+
+    /// The catalogue answers an unknown code with songs that have nothing to do with it.
+    func testACodeAloneProvesNothing() {
+        let enemy = self.song("Enemy", "Imagine Dragons, JID", 173)
+        XCTAssertNil(self.exact(self.row("Smooth Criminal", "Michael Jackson", 566).coded(.certain), enemy))
+        let named = self.exact(self.row("Enemy", "Imagine Dragons & JID", 173).coded(.certain), enemy), found = self.exact(self.row("Enemy", "Imagine Dragons & JID", 173), enemy)
+        XCTAssertGreaterThan(named?.score ?? 0, found?.score ?? 0)
+    }
+
+    func testARerecordedSongIsAnother() {
+        let song = self.song("Stand by Me", "Ben E. King", 180)
+        XCTAssertEqual(self.exact(self.row("Stand by Me (Re-Recorded Version)", "Ben E. King", 180), song)?.level, .possible)
+        XCTAssertEqual(self.exact(self.row("Stand by Me (Rerecorded)", "Ben E. King", 200), self.song("Stand by Me (Re-Recorded Version)", "Ben E. King", 200))?.level, .same)
+    }
+
     /// "Karaoke" can stand next to the artist's name, or be the name of whoever has uploaded it.
     func testAKaraokeWithTheArtistsNameIsNotTheSong() {
         let song = self.song("Hymn for the Weekend", "Coldplay", 258)

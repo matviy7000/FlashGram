@@ -63,14 +63,27 @@ enum GGMusicSongSearch {
     }
 
     /// The song as its own page at the service names it, nil if it is not a song of that service.
-    static func spotifyItem(_ track: GGMusicTrack) -> Signal<(title: String, performer: String, duration: Int, clip: URL?)?, NoError>? {
-        guard let link = track.serviceURL.flatMap(GGMusicServiceLink.init), link.isSpotifyItem else { return nil }
+    static func spotifyItem(_ track: GGMusicTrack) -> Signal<SpotifyItem?, NoError>? {
+        guard let key = track.serviceURL, let link = GGMusicServiceLink(key), link.isSpotifyItem else { return nil }
+        // The finder, the register and the ear ask for the same page one after another.
+        if let known = self.spotifyItems.with({ $0[key] }) { return .single(known) }
         let request = GGNetworkRequest(url: link.embed, maxBytes: 1024 * 1024, allowedHosts: ["open.spotify.com"], userAgent: self.browserAgent)
         return self.fetch(request)
         |> map { $0.flatMap { link.spotifyItem(in: $0) } }
+        |> beforeNext { item in
+            guard let item else { return }
+            let _ = self.spotifyItems.modify { items in
+                var items = items.count >= 200 ? [:] : items
+                items[key] = item
+                return items
+            }
+        }
         |> then(.single(nil))
         |> take(1)
     }
+
+    typealias SpotifyItem = (title: String, performer: String, duration: Int, clip: URL?, isExplicit: Bool?)
+    private static let spotifyItems = Atomic<[String: SpotifyItem]>(value: [:])
 
     /// Those of the songs, which have none, that got a name from their own pages.
     static func named(_ tracks: [GGMusicTrack]) -> Signal<[GGMusicTrack], NoError> {

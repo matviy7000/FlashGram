@@ -27,8 +27,9 @@ struct GGMusicServiceLink {
     }
 
     /// What the page of a single song tells. Spotify's embedded entity expresses both track and episode lengths in milliseconds.
-    /// `clip` is half a minute of the song, which the service lets everybody hear.
-    func spotifyItem(in data: Data) -> (title: String, performer: String, duration: Int, clip: URL?)? {
+    /// `clip` is half a minute of the song, which the service lets everybody hear. `isExplicit`: this is the recording with the
+    /// rude words, not the one they are cut out of.
+    func spotifyItem(in data: Data) -> (title: String, performer: String, duration: Int, clip: URL?, isExplicit: Bool?)? {
         guard let path = self.spotifyTrackPath, let html = String(data: data, encoding: .utf8),
               let expression = try? NSRegularExpression(pattern: #"<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>(.*?)</script>"#, options: .dotMatchesLineSeparators),
               let match = expression.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
@@ -44,7 +45,13 @@ struct GGMusicServiceLink {
         let clip = ((entity["audioPreview"] as? [String: Any])?["url"] as? String).flatMap(URL.init(string:))
         return (entity["name"] as? String ?? entity["title"] as? String ?? "",
                 artists.isEmpty ? entity["subtitle"] as? String ?? "" : artists.joined(separator: ", "), Int(milliseconds / 1000),
-                clip.flatMap { $0.scheme == "https" && $0.host == GGMusicEar.clipHost ? $0 : nil })
+                clip.flatMap { $0.scheme == "https" && $0.host == GGMusicEar.clipHost ? $0 : nil }, entity["isExplicit"] as? Bool)
+    }
+
+    var deezerTrackID: String? {
+        guard self.service == .deezer else { return nil }
+        let parts = self.embed.path.split(separator: "/").suffix(2)
+        return parts.first == "track" ? parts.last.map(String.init) : nil
     }
 
     var youtubePlaylistID: String? {

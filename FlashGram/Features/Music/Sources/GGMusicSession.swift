@@ -523,27 +523,31 @@ final class GGMusicSession {
         self.listening.set((Signal<Void, NoError>.single(Void())
         |> delay(1.5, queue: .mainQueue())
         |> mapToSignal { GGMusicEar.hears(track, in: sound.videoID) }
-        |> mapToSignal { [weak self] verdict -> Signal<GGMusicFinder.Found?, NoError> in
+        |> mapToSignal { [weak self] verdict -> Signal<(found: GGMusicFinder.Found?, isWrong: Bool), NoError> in
             guard let self else { return .complete() }
+            // Another master of the song is no reason to begin it again. The right one plays the next time.
+            var isWrong = true
             switch verdict {
             case .noAnswer: return .complete()
-            case .same, .noClip: return .single(nil)
-            case .other:
+            case .same, .noClip: return .single((nil, false))
+            case .near, .other:
+                if case let .near(difference) = verdict { isWrong = difference > 0.2 }
                 return Signal<Void, NoError>.single(Void())
                 |> deliverOnMainQueue
-                |> mapToSignal { [weak self] _ -> Signal<GGMusicFinder.Found?, NoError> in
+                |> mapToSignal { [weak self] _ -> Signal<(found: GGMusicFinder.Found?, isWrong: Bool), NoError> in
                     guard let self else { return .complete() }
-                    self.strangers[track.id, default: []].insert(sound.videoID)
-                    return GGMusicFinder.find(track.withoutLegacyRecording, except: self.refusedUploads.union(self.strangers[track.id] ?? []), listening: .always) |> map { Optional($0) }
+                    // Another copy of the song may turn out to be the nearest there is.
+                    if verdict == .other { self.strangers[track.id, default: []].insert(sound.videoID) }
+                    return GGMusicFinder.find(track.withoutLegacyRecording, except: self.refusedUploads.union(self.strangers[track.id] ?? []), listening: .always) |> map { [isWrong] in ($0, isWrong) }
                 }
             }
         }
-        |> deliverOnMainQueue).start(next: { [weak self] found in
+        |> deliverOnMainQueue).start(next: { [weak self] found, isWrong in
             guard let self else { return }
             if let found, case let .settled(_, right, _, true) = found, right.videoID != sound.videoID {
                 self.recordings.forget([track])
                 let _ = self.remember(found, for: track)
-                if self.requestedTrack?.id == track.id { self.changeRecording() }
+                if isWrong, self.requestedTrack?.id == track.id { self.changeRecording() }
                 return
             }
             // It is the song, or the closest to it there is.
@@ -585,8 +589,15 @@ final class GGMusicSession {
         |> take(1)
         |> deliverOnMainQueue
         |> map { [weak self] verdict in
-            if verdict == .same || verdict == .noClip { self?.recordings.rememberHeard(download) }
-            return verdict != .other
+            switch verdict {
+            case .same, .noClip:
+                self?.recordings.rememberHeard(download)
+                return true
+            // Another master is still the song. A duet, or the song in another language, is not.
+            case let .near(difference): return difference <= 0.2
+            case .other: return false
+            case .noAnswer: return true
+            }
         }
     }
 

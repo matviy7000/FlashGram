@@ -55,6 +55,7 @@ final class GGMusicFingerprintTests: XCTestCase {
         let match = try XCTUnwrap(self.print(song).find(self.print(clip)))
         XCTAssertEqual(match.verdict, .same)
         XCTAssertEqual(match.start, 41.3, accuracy: 0.2)
+        XCTAssertLessThan(match.difference, 0.1)
     }
 
     func testAnotherPerformanceIsAnotherRecording() throws {
@@ -63,11 +64,25 @@ final class GGMusicFingerprintTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(self.print(self.music(melody: 6, seconds: 100)).find(self.print(clip))).verdict, .other)
     }
 
-    /// A radio edit has a part of the clip only.
-    func testHalfOfTheClipIsEnough() throws {
+    /// A radio edit has a part of the clip only. It is the song, but a whole copy of it is nearer.
+    func testHalfOfTheClipIsNear() throws {
         let song = self.music(melody: 5, seconds: 60), rate = GGMusicFingerprint.rate
         let clip = Array(song[Int(20 * rate) ..< Int(40 * rate)]) + self.music(melody: 9, seconds: 10)
-        XCTAssertEqual(try XCTUnwrap(self.print(song).find(self.print(clip))).verdict, .same)
+        let match = try XCTUnwrap(self.print(song).find(self.print(clip)))
+        XCTAssertEqual(match.verdict, .near)
+        XCTAssertGreaterThan(match.difference, 0.115)
+        XCTAssertLessThan(match.difference, 0.3)
+    }
+
+    /// The same music with another voice over it: a duet, or the song in another language.
+    func testAnotherVoiceIsNotThisCopy() throws {
+        let rate = GGMusicFingerprint.rate, music = self.music(melody: 5, seconds: 60)
+        func sung(_ voice: UInt64) -> [Float] { return zip(music, self.music(melody: voice, seconds: 60)).map { $0 + $1 * 0.8 } }
+        let clip = self.print(Array(sung(21)[Int(10 * rate) ..< Int(40 * rate)]))
+        let own = try XCTUnwrap(self.print(sung(21)).find(clip)), other = try XCTUnwrap(self.print(sung(22)).find(clip))
+        XCTAssertEqual(own.verdict, .same)
+        XCTAssertNotEqual(other.verdict, .same)
+        XCTAssertLessThan(own.difference, other.difference)
     }
 
     func testTooLittleSaysNothing() {

@@ -3,15 +3,19 @@ import GGCore
 import SwiftSignalKit
 
 /// Hears whether a recording is the wanted one. A karaoke, a cover or a concert can have the title, the artist and even the
-/// length of the original; only the sound tells them apart. Spotify lets everybody hear half a minute of a song, and that clip
-/// has to be somewhere in the recording. Nothing of what is fetched here is kept.
+/// length of the original; only the sound tells them apart. Spotify lets everybody hear half a minute of a song, and so does
+/// the register (`GGMusicRegister`) for songs of other services and those Spotify has no clip of. That clip has to be
+/// somewhere in the recording. Nothing of what is fetched here is kept.
 enum GGMusicEar {
-    enum Verdict {
+    enum Verdict: Equatable {
         case same
+        /// The song, but not this very copy of it: another master, take or cut, or other words to the same music. The number is
+        /// how far it is from the song, see `GGMusicFingerprint.Match`.
+        case near(Double)
         case other
-        /// The service has no clip of this song. Asking again will not help.
+        /// Nobody has a clip of this song. Asking again will not help.
         case noClip
-        /// Somebody has not answered, or the sound says too little.
+        /// Somebody has not answered.
         case noAnswer
     }
 
@@ -66,10 +70,11 @@ enum GGMusicEar {
     }
 
     private static func verdict(_ match: GGMusicFingerprint.Match?) -> Verdict {
-        switch match?.verdict {
+        guard let match else { return .noAnswer }
+        switch match.verdict {
         case .same: return .same
+        case .near: return .near(match.difference)
         case .other: return .other
-        case .unclear, nil: return .noAnswer
         }
     }
 
@@ -92,24 +97,42 @@ enum GGMusicEar {
     }
 
     private static func clip(of track: GGMusicTrack) async -> Clip {
-        guard let key = track.serviceURL, let page = GGMusicSongSearch.spotifyItem(track) else { return .absent }
+        guard let key = track.serviceURL else { return .absent }
         if let known = self.clips.with({ $0[key] }) { return known.map(Clip.known) ?? .absent }
-        guard let item = await self.value(page) else { return .noAnswer }
-        guard let address = item.clip else {
-            self.keep(nil, for: key)
-            return .absent
+        // The song's own service first: its clip is this very recording.
+        var isAnswered = true
+        if let page = GGMusicSongSearch.spotifyItem(track) {
+            let item = await self.value(page)
+            if let address = item?.clip, let clip = await self.fingerprint(ofClip: address, from: self.clipHost) {
+                self.keep(clip, for: key)
+                return .known(clip)
+            }
+            isAnswered = item != nil && item?.clip == nil
         }
-        let request = GGNetworkRequest(url: address, maxBytes: 2 * 1_024 * 1_024, allowedHosts: [self.clipHost])
+        guard !Task.isCancelled else { return .noAnswer }
+        let answer = await self.value(GGMusicRegister.entry(track))
+        if let address = answer.entries.lazy.compactMap(\.clip).first {
+            guard let clip = await self.fingerprint(ofClip: address, from: GGMusicRegister.clipHost) else { return .noAnswer }
+            self.keep(clip, for: key)
+            return .known(clip)
+        }
+        if answer == .noAnswer { isAnswered = false }
+        guard isAnswered else { return .noAnswer }
+        self.keep(nil, for: key)
+        return .absent
+    }
+
+    private static func fingerprint(ofClip address: URL, from host: String) async -> GGMusicFingerprint? {
+        let request = GGNetworkRequest(url: address, maxBytes: 2 * 1_024 * 1_024, allowedHosts: [host])
         let answer: Signal<Data?, NoError> = GGNetwork.shared.fetch(request)
         |> map { $0.data }
         |> `catch` { _ in .single(nil) }
         |> then(.single(nil))
-        guard let data = await self.value(answer), !Task.isCancelled else { return .noAnswer }
+        guard let data = await self.value(answer), !Task.isCancelled else { return nil }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp3")
         defer { try? FileManager.default.removeItem(at: file) }
-        guard (try? data.write(to: file)) != nil, let clip = GGMusicFingerprint(file: file) else { return .noAnswer }
-        self.keep(clip, for: key)
-        return .known(clip)
+        guard (try? data.write(to: file)) != nil else { return nil }
+        return GGMusicFingerprint(file: file)
     }
 
     private static func keep(_ clip: GGMusicFingerprint?, for key: String) {

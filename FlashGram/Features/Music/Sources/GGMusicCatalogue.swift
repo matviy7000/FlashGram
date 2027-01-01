@@ -23,12 +23,30 @@ enum GGMusicCatalogue {
         let plays: Double
         /// The sound of the record itself rather than of a clip or of somebody's upload.
         let isRecord: Bool
+        /// With the rude words. The catalogue marks these, and says nothing of the rest.
+        let isExplicit: Bool
+        /// The answer to the code of a recording, not to its name.
+        let code: Code
 
-        init(track: GGMusicTrack, album: String = "", plays: Double = 0, isRecord: Bool = false) {
+        enum Code {
+            case none
+            /// The code was found by the song's name.
+            case likely
+            /// The code is the song's own.
+            case certain
+        }
+
+        init(track: GGMusicTrack, album: String = "", plays: Double = 0, isRecord: Bool = false, isExplicit: Bool = false, code: Code = .none) {
             self.track = track
             self.album = album
             self.plays = plays
             self.isRecord = isRecord
+            self.isExplicit = isExplicit
+            self.code = code
+        }
+
+        func coded(_ code: Code) -> Row {
+            return Row(track: self.track, album: self.album, plays: self.plays, isRecord: self.isRecord, isExplicit: self.isExplicit, code: code)
         }
     }
 
@@ -145,7 +163,11 @@ enum GGMusicCatalogue {
             plays = texts.dropFirst().lazy.compactMap(self.count).first ?? 0
         }
         let type = music?["musicVideoType"] as? String
-        return Row(track: track, album: album, plays: plays, isRecord: type.map { $0 == "MUSIC_VIDEO_TYPE_ATV" } ?? (kind == .songs))
+        let isExplicit = (row["badges"] as? [[String: Any]] ?? []).contains { badge in
+            let icon = (badge["musicInlineBadgeRenderer"] as? [String: Any])?["icon"] as? [String: Any]
+            return icon?["iconType"] as? String == "MUSIC_EXPLICIT_BADGE"
+        }
+        return Row(track: track, album: album, plays: plays, isRecord: type.map { $0 == "MUSIC_VIDEO_TYPE_ATV" } ?? (kind == .songs), isExplicit: isExplicit)
     }
 
     /// "1.7B plays", "335M views", "954 plays".

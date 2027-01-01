@@ -30,6 +30,21 @@ final class GGMusicRecordingBookTests: XCTestCase {
         XCTAssertFalse(book.isHeard(self.song))
     }
 
+    /// Found before the code, the duets and the censored cuts were looked at: once more. What was heard then stays heard.
+    func testTheRulesBeforeTheCodeAreLookedUpAgain() throws {
+        let book = try self.book("{\"https://open.spotify.com/track/1r9xUipOqoNwggBpENDsvJ\": {\"video\": \"YAsgypxAYuM\", \"heard\": true, \"rules\": 2}, \"https://www.deezer.com/track/116348452\": {\"video\": \"YAsgypxAYuM\", \"heard\": true, \"rules\": 2}}")
+        XCTAssertFalse(book.isSettled(self.song))
+        XCTAssertTrue(book.isHeard(self.song))
+        // Without a clip of its service it only passed for heard.
+        let other = GGMusicTrack(url: "https://www.deezer.com/track/116348452", title: "Stayin' Alive", performer: "Bee Gees", duration: 285)
+        XCTAssertFalse(book.isHeard(other))
+        book.remember("YAsgypxAYuM", for: other, isChosen: false)
+        XCTAssertFalse(book.isHeard(other))
+        book.remember("YAsgypxAYuM", for: other, isChosen: false, isHeard: true)
+        XCTAssertTrue(book.isHeard(other))
+        XCTAssertTrue(book.isSettled(other))
+    }
+
     func testAChoiceStays() throws {
         let book = try self.book("{\"https://open.spotify.com/track/1r9xUipOqoNwggBpENDsvJ\": {\"video\": \"UNSP4wK3Wzw\", \"chosen\": true}}")
         XCTAssertTrue(book.isSettled(self.song))

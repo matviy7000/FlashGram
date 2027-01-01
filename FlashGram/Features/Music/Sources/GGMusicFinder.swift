@@ -56,8 +56,12 @@ enum GGMusicFinder {
                 if isNamed { return .single(.settled(track, sound, isFinal: true, isHeard: isEpisode)) }
                 return self.hears(track, in: known, listening)
                 |> mapToSignal { verdict in
-                    // It was right by its name when it was found. Only a sound that is another one speaks against it.
-                    verdict == .other ? search(nil, known) : .single(.settled(track, sound, isFinal: true, isHeard: verdict != .noAnswer))
+                    // It was right by its name when it was found. Only its sound speaks against it.
+                    switch verdict {
+                    case .other: return search(nil, known)
+                    case .near: return search(nil, nil)
+                    case .same, .noClip, .noAnswer: return .single(.settled(track, sound, isFinal: true, isHeard: verdict != .noAnswer))
+                    }
                 }
             }
         }
@@ -73,6 +77,13 @@ enum GGMusicFinder {
         }
     }
 
+    private struct Source {
+        /// Its silence says nothing about the song, and neither does an empty answer. It ends the search only with a row that
+        /// nothing tells from the song.
+        var isExtra = false
+        let ask: () -> Signal<[GGMusicCatalogue.Row]?, NoError>
+    }
+
     private static func search(_ track: GGMusicTrack, except refused: Set<String>, refusal: GGMusicRefusal?, isPatient: Bool, listening: Listening) -> Signal<Found, NoError> {
         guard track.hasServiceAudioMetadata else { return .single(.missing(track, refusal)) }
         return GGMusicSongSearch.resolveDurations([track])
@@ -81,23 +92,55 @@ enum GGMusicFinder {
             let query = GGMusicYouTubeAudio.searchQuery(track)
             let short = GGMusicYouTubeAudio.searchWords(track)
             let ordinary = { self.ordinary(query) }
-            var sources: [() -> Signal<[GGMusicCatalogue.Row]?, NoError>] = [
-                { GGMusicCatalogue.search(query, kind: .songs) },
-                { GGMusicCatalogue.search(query, kind: .videos) }
+            var sources = [
+                Source { GGMusicCatalogue.search(query, kind: .songs) },
+                Source { GGMusicCatalogue.search(query, kind: .videos) }
             ]
             if !isPatient {
-                sources[0] = { self.answer(of: { GGMusicCatalogue.search(query, kind: .songs) }, orAfter: 2.5, of: ordinary) }
+                sources[0] = Source { self.answer(of: { GGMusicCatalogue.search(query, kind: .songs) }, orAfter: 2.5, of: ordinary) }
             }
+            // The code of the recording finds exactly it, where the catalogue has it. Somebody who waits is answered by the
+            // name first, and the code is asked when that leaves a doubt.
+            sources.insert(Source(isExtra: true) { self.coded(track) }, at: listening == .always ? 0 : 1)
             // Classical music names its composer first, and then those who play it.
             let artists = GGMusicYouTubeAudio.artistNames(track.performer)
             if artists.count > 2 {
                 let players = ([GGMusicYouTubeAudio.bareTitle(track.title)] + artists.dropFirst().prefix(3)).joined(separator: " ")
-                sources.append { GGMusicCatalogue.search(players, kind: .songs) }
+                sources.append(Source { GGMusicCatalogue.search(players, kind: .songs) })
             }
             // A long title with its guests may find nothing: only the song and its first artist.
-            if GGMusicWords.of(short) != GGMusicWords.of(query) { sources.append { GGMusicCatalogue.search(short, kind: .songs) } }
-            sources.append(ordinary)
-            return self.ask(sources[...], for: Search(track: track, refused: refused, refusal: refusal, isPatient: isPatient, listening: listening))
+            if GGMusicWords.of(short) != GGMusicWords.of(query) { sources.append(Source { GGMusicCatalogue.search(short, kind: .songs) }) }
+            sources.append(Source(ask: ordinary))
+            // Somebody who waits does not wait for this.
+            let isExplicit = GGMusicRegister.isExplicit(track)
+            |> timeout(listening == .always ? 4.0 : 1.0, queue: .mainQueue(), alternate: .single(nil))
+            |> take(1)
+            return self.ask(sources[...], for: Search(track: track, refused: refused, refusal: refusal, isPatient: isPatient, listening: listening), knowing: isExplicit)
+        }
+    }
+
+    /// The rows of the recording's own code. The catalogue fills the answer up with songs that have nothing to do with it, and
+    /// gives only those when it does not know the code: the name has to agree as well.
+    private static func coded(_ track: GGMusicTrack) -> Signal<[GGMusicCatalogue.Row]?, NoError> {
+        return combineLatest(GGMusicRegister.entry(track), GGMusicRegister.isExplicit(track))
+        |> mapToSignal { answer, isExplicit -> Signal<[GGMusicCatalogue.Row]?, NoError> in
+            let isNamed: Bool
+            if case .named = answer { isNamed = true } else { isNamed = false }
+            let wanted = Search(track: track).wanted
+            // Two recordings can have one name, artist and length: a song and its duet have. The second code is asked only when
+            // the first one turns out to be another's.
+            func ask(_ codes: ArraySlice<String>, found: [GGMusicCatalogue.Row]?) -> Signal<[GGMusicCatalogue.Row]?, NoError> {
+                guard let code = codes.first else { return .single(found) }
+                return GGMusicCatalogue.search(code, kind: .songs)
+                |> mapToSignal { rows -> Signal<[GGMusicCatalogue.Row]?, NoError> in
+                    guard let rows else { return .single(found) }
+                    let coded = rows.prefix(4).map { $0.coded(isNamed ? .certain : .likely) }
+                    let all = (found ?? []) + coded
+                    if coded.contains(where: { GGMusicLikeness.of($0, to: track, wanted: wanted, isExplicit: isExplicit)?.isExact == true }) { return .single(all) }
+                    return ask(codes.dropFirst(), found: all)
+                }
+            }
+            return ask(answer.entries.compactMap(\.isrc).prefix(2), found: nil)
         }
     }
 
@@ -146,14 +189,17 @@ enum GGMusicFinder {
         var refusal: GGMusicRefusal?
         let isPatient: Bool
         let listening: Listening
-        /// This recording in another cut: a radio edit, or a clip with a scene before the song.
-        var cuts: [(track: GGMusicTrack, sound: GGMusicSound)] = []
+        /// What sounds like the song without being this copy of it: another master, or this one in another cut (a radio edit, or a
+        /// clip with a scene before the song). The distance counts both.
+        var near: [(track: GGMusicTrack, sound: GGMusicSound, distance: Double)] = []
         /// How many were listened to, and the ones that are another recording by their sound.
         var tries = 0
         var strangers = Set<String>()
         var rows: [GGMusicCatalogue.Row] = []
         var answers = 0
         var silences = 0
+        /// Whether the song has rude words, when its service says so.
+        var isExplicit: Bool?
 
         init(track: GGMusicTrack, refused: Set<String> = [], refusal: GGMusicRefusal? = nil, isPatient: Bool = false, listening: Listening = .inDoubt) {
             self.track = track
@@ -164,30 +210,43 @@ enum GGMusicFinder {
             self.isPatient = isPatient
         }
 
-        /// The rows that may be the song, the likeliest first, each recording once.
-        func ranked(withStrangers: Bool = false) -> [(row: GGMusicCatalogue.Row, likeness: GGMusicLikeness)] {
+        mutating func keep(_ track: GGMusicTrack, _ sound: GGMusicSound, difference: Double) {
+            let gap = track.duration > 0 ? max(0, abs(track.duration - sound.duration) - 4) : 0
+            self.near.append((track, sound, difference + Double(gap) * 0.01))
+        }
+
+        /// The nearest copy, if it is near enough.
+        func nearest(within limit: Double) -> Found? {
+            guard let best = self.near.min(by: { $0.distance < $1.distance }), best.distance <= limit else { return nil }
+            return .settled(best.track, best.sound, isFinal: self.silences == 0, isHeard: true)
+        }
+
+        /// The rows that may be the song, the likeliest first, each recording once. `isByAlbum`: also once for every album it is
+        /// on, since each can have a master of its own.
+        func ranked(withStrangers: Bool = false, isByAlbum: Bool = false) -> [(row: GGMusicCatalogue.Row, likeness: GGMusicLikeness)] {
             var seen = Set<String>()
             return self.rows.enumerated().compactMap { index, row in
                 guard let videoID = GGMusicSongSearch.videoID(of: row.track), !self.refused.contains(videoID), withStrangers || !self.strangers.contains(videoID),
-                      let likeness = GGMusicLikeness.of(row, to: self.track, wanted: self.wanted, index: index) else { return nil }
+                      let likeness = GGMusicLikeness.of(row, to: self.track, wanted: self.wanted, index: index, isExplicit: self.isExplicit) else { return nil }
                 return (row, likeness)
             }.sorted { lhs, rhs in
                 lhs.likeness.level != rhs.likeness.level ? lhs.likeness.level > rhs.likeness.level : lhs.likeness.score > rhs.likeness.score
             }.filter { item in
-                let key = GGMusicTitle(item.row.track.title).words.joined(separator: " ") + "|" + GGMusicWords.compact(item.row.track.performer) + "|\(item.row.track.duration / 3)"
+                let key = GGMusicTitle(item.row.track.title).words.joined(separator: " ") + "|" + GGMusicWords.compact(item.row.track.performer) + "|\(item.row.track.duration / 3)" + (isByAlbum ? "|" + GGMusicWords.compact(item.row.album) : "")
                 return seen.insert(key).inserted
             }
         }
     }
 
     /// Asks one source after another until the recording is certain, and then chooses among all they have given.
-    private static func ask(_ sources: ArraySlice<() -> Signal<[GGMusicCatalogue.Row]?, NoError>>, for search: Search) -> Signal<Found, NoError> {
+    private static func ask(_ sources: ArraySlice<Source>, for search: Search, knowing isExplicit: Signal<Bool?, NoError>? = nil) -> Signal<Found, NoError> {
         guard let source = sources.first else { return self.choose(search) }
-        return source()
-        |> then(.single(nil))
+        return combineLatest(source.ask() |> then(.single(nil)) |> take(1), isExplicit ?? .single(search.isExplicit))
         |> take(1)
-        |> mapToSignal { rows -> Signal<Found, NoError> in
+        |> mapToSignal { rows, isExplicit -> Signal<Found, NoError> in
             var search = search
+            search.isExplicit = isExplicit
+            if source.isExtra, rows?.isEmpty != false { return self.ask(sources.dropFirst(), for: search) }
             if let rows {
                 search.answers += 1
                 search.rows += rows
@@ -195,9 +254,11 @@ enum GGMusicFinder {
                 search.silences += 1
                 if search.isPatient { return .single(.postponed(search.track)) }
             }
-            return self.settle(search.ranked().filter { $0.likeness.level >= .likely }, of: search)
+            return self.settle(search.ranked(isByAlbum: true).filter { source.isExtra ? $0.likeness.isExact : $0.likeness.level >= .likely }, of: search)
             |> mapToSignal { settled, search -> Signal<Found, NoError> in
                 if let settled { return .single(settled) }
+                // All records of the catalogue were listened to. What else there is will hardly be nearer than another master.
+                if !source.isExtra, let nearest = search.nearest(within: 0.2) { return .single(nearest) }
                 return self.ask(sources.dropFirst(), for: search)
             }
         }
@@ -232,7 +293,8 @@ enum GGMusicFinder {
             case let .success(sound):
                 let isFinal = search.silences == 0
                 let isDoubtful = search.listening == .always || item.likeness.level != .same || !item.row.isRecord || search.track.duration <= 0
-                guard isDoubtful, search.tries < self.maximumTries else { return .single((.settled(track, sound, isFinal: isFinal, isHeard: false), search)) }
+                guard isDoubtful else { return .single((.settled(track, sound, isFinal: isFinal, isHeard: false), search)) }
+                guard search.tries < self.maximumTries else { return .single((search.near.isEmpty ? .settled(track, sound, isFinal: isFinal, isHeard: false) : nil, search)) }
                 search.tries += 1
                 return self.hears(search.track, in: videoID, search.listening)
                 |> mapToSignal { verdict -> Signal<(Found?, Search), NoError> in
@@ -242,11 +304,21 @@ enum GGMusicFinder {
                         if search.track.duration <= 0 || abs(search.track.duration - sound.duration) <= 4 {
                             return .single((.settled(track, sound, isFinal: true, isHeard: true), search))
                         }
-                        search.cuts.append((track, sound))
+                        search.keep(track, sound, difference: 0.1)
+                    case let .near(difference):
+                        // Somebody waits: another master will do for now, and the right one is looked for while it plays.
+                        if search.listening == .inDoubt, difference <= 0.2 {
+                            return .single((.settled(track, sound, isFinal: false, isHeard: false), search))
+                        }
+                        search.keep(track, sound, difference: difference)
                     case .other:
                         break
-                    case .noClip, .noAnswer:
-                        return .single((.settled(track, sound, isFinal: isFinal, isHeard: verdict == .noClip), search))
+                    case .noClip:
+                        return .single((.settled(track, sound, isFinal: isFinal, isHeard: true), search))
+                    case .noAnswer:
+                        // One of the others was heard.
+                        guard search.near.isEmpty else { return self.settle(rest, of: search) }
+                        return .single((.settled(track, sound, isFinal: isFinal, isHeard: false), search))
                     }
                     search.strangers.insert(videoID)
                     return self.settle(rest, of: search)
@@ -263,14 +335,10 @@ enum GGMusicFinder {
         let rows = Array(search.ranked(withStrangers: true).prefix(self.maximumChoices + 2))
         // The words were not enough for these, so all of them are listened to.
         var listening = search
-        if !search.strangers.isEmpty || !search.cuts.isEmpty { listening.tries = min(search.tries, self.maximumTries - 4) }
+        if !search.strangers.isEmpty { listening.tries = min(search.tries, self.maximumTries - 4) }
         return self.hear(rows, of: listening)
         |> mapToSignal { found, heard -> Signal<Found, NoError> in
-            if let found { return .single(found) }
-            let wanted = search.track.duration
-            if let cut = heard.cuts.min(by: { abs($0.sound.duration - wanted) < abs($1.sound.duration - wanted) }) {
-                return .single(.settled(cut.track, cut.sound, isFinal: heard.silences == 0, isHeard: true))
-            }
+            if let found = found ?? heard.nearest(within: .infinity) { return .single(found) }
             return self.offer(rows, of: heard)
         }
     }
@@ -296,7 +364,8 @@ enum GGMusicFinder {
                     if search.track.duration <= 0 || abs(search.track.duration - sound.duration) <= 4 {
                         return .single((.settled(track, sound, isFinal: true, isHeard: true), search))
                     }
-                    search.cuts.append((track, sound))
+                    search.keep(track, sound, difference: 0.1)
+                case let .near(difference): search.keep(track, sound, difference: difference)
                 case .other: search.strangers.insert(videoID)
                 case .noAnswer: break
                 case .noClip: return .single((nil, search))
