@@ -227,6 +227,23 @@ public final class ContextGesture: UIGestureRecognizer, UIGestureRecognizerDeleg
         self.state = .failed
     }
     
+    /// GHOST: a right click on a Mac opens the menu at once. It brings no touches, so the gesture itself never begins, and
+    /// whatever the menu's owner has done to it is undone (`GGSecondaryClick`).
+    func ggOpenMenu(at location: CGPoint) -> Bool {
+        guard self.isEnabled, let activated = self.activated, self.shouldBegin?(location) ?? true else {
+            return false
+        }
+        activated(self, location)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isEnabled, self.numberOfTouches == 0 else {
+                return
+            }
+            self.isEnabled = false
+            self.isEnabled = true
+        }
+        return true
+    }
+    
     public func cancel() {
         if !self.currentProgress.isZero, self.isValidated {
             let previousProgress = self.currentProgress

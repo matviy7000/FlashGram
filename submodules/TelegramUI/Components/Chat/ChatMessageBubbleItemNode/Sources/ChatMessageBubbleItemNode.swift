@@ -8211,7 +8211,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if let action = self.gestureRecognized(gesture: .secondaryTap, location: point, recognizer: recognizer) {
             switch action {
             case .action, .optionalAction:
-                break
+                if isRunningOnMac { // GHOST: a right click on a link or a picture is about the message as well
+                    item.controllerInteraction.openMessageContextMenu(item.message, false, self, self.backgroundNode.frame, nil, point)
+                }
             case let .openContextMenu(openContextMenu):
                 item.controllerInteraction.openMessageContextMenu(openContextMenu.tapMessage, openContextMenu.selectAll, self, openContextMenu.subFrame, nil, point)
             }

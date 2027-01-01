@@ -35,14 +35,8 @@ enum GGMusicAssistant {
                 GGMusicCarRemote.shared.perform(.play(playlistID: match.playlist.id, shuffled: false), completion: finish)
                 return true
             }
-            if track.externalURL == nil {
-                let started = session.playCarPlayTrack(id: track.id, playlistID: match.playlist.id, downloadedOnly: false)
-                completion(started ? .playing(title: track.title, detail: track.performer.isEmpty ? match.playlist.title : track.performer) : .failed)
-            } else {
-                session.playRecording(track, mayStart: { [weak session] in session != nil && GGMusicCarPlayBridge.session === session }) { started in
-                    completion(started ? .playing(title: track.title, detail: track.performer.isEmpty ? match.playlist.title : track.performer) : .failed)
-                }
-            }
+            let started = session.playCarPlayTrack(id: track.id, playlistID: match.playlist.id, downloadedOnly: false)
+            completion(started ? .playing(title: track.title, detail: track.performer.isEmpty ? match.playlist.title : track.performer) : .failed)
         }
         return true
     }

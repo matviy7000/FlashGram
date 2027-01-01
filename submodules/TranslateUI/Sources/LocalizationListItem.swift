@@ -113,6 +113,7 @@ class LocalizationListItemNode: ItemListRevealOptionsItemNode {
     private let bottomStripeNode: ASDisplayNode
     private let highlightedBackgroundNode: ASDisplayNode
     private let maskNode: ASImageNode
+    private var stormCard: CAShapeLayer? // GHOST: see `updateStormCard`
     
     private let iconNode: ASImageNode
     private let activityNode: ActivityIndicator
@@ -131,6 +132,33 @@ class LocalizationListItemNode: ItemListRevealOptionsItemNode {
     private let activateArea: AccessibilityAreaNode
     
     private let containerNode: ASDisplayNode
+    /// GHOST: the row's part of its card, or nil without the storm.
+    private func updateStormCard(_ rect: CGRect?, width: CGFloat, top: Bool, bottom: Bool) {
+        guard let rect else {
+            if let stormCard = self.stormCard, self.layer.mask === stormCard {
+                self.layer.mask = nil
+            }
+            self.stormCard = nil
+            return
+        }
+        let card = self.stormCard ?? CAShapeLayer()
+        self.stormCard = card
+        var corners: UIRectCorner = []
+        if top {
+            corners.formUnion([.topLeft, .topRight])
+        }
+        if bottom {
+            corners.formUnion([.bottomLeft, .bottomRight])
+        }
+        let radius = min(26.0, rect.height / 2.0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        card.frame = CGRect(x: 0.0, y: 0.0, width: width, height: rect.height)
+        card.path = UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius)).cgPath
+        self.layer.mask = card
+        CATransaction.commit()
+    }
+
     override var controlsContainer: ASDisplayNode {
         return self.containerNode
     }
@@ -351,6 +379,13 @@ class LocalizationListItemNode: ItemListRevealOptionsItemNode {
                     strongSelf.backgroundNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: params.width, height: contentSize.height + min(insets.top, separatorHeight) + min(insets.bottom, separatorHeight)))
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: strongSelf.backgroundNode.frame.size)
                     strongSelf.maskNode.frame = strongSelf.backgroundNode.frame.inset(by: UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset))
+                    // GHOST: over the storm the corners are cut out. Painted over they were black.
+                    let isOverStorm = !item.alwaysPlain && GGFlashStormView.isDesignEnabled && item.presentationData.theme.overallDarkAppearance
+                    if isOverStorm {
+                        strongSelf.maskNode.image = nil
+                    }
+                    strongSelf.updateStormCard(isOverStorm ? CGRect(x: params.leftInset, y: 0.0, width: max(0.0, params.width - params.leftInset - params.rightInset), height: contentSize.height) : nil,
+                                               width: params.width, top: hasCorners && hasTopCorners, bottom: hasCorners && hasBottomCorners)
                     strongSelf.topStripeNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: params.width, height: separatorHeight))
                     strongSelf.bottomStripeNode.frame = CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height - separatorHeight), size: CGSize(width: params.width - bottomStripeInset - params.rightInset - separatorRightInset, height: separatorHeight))
                     

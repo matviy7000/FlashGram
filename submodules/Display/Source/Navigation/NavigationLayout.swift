@@ -97,6 +97,12 @@ func makeNavigationLayout(mode: NavigationControllerMode, layout: ContainerViewL
         }
     }
     
+    // GHOST: on a Mac only the screens of the tab in front show (`ViewController.ggSplitGroup`).
+    let ggGroup = isRunningOnMac ? rootControllers.last(where: { $0.navigationPresentation == .master })?.ggSplitGroup : nil
+    if isRunningOnMac {
+        rootControllers.removeAll(where: { $0.navigationPresentation != .master && $0.ggSplitGroup != ggGroup })
+    }
+    
     let rootLayout: RootNavigationLayout
     switch mode {
     case .single:
@@ -120,7 +126,7 @@ func makeNavigationLayout(mode: NavigationControllerMode, layout: ContainerViewL
                     return true
                 }
             }
-            rootLayout = .split(masterControllers, detailControllers)
+            rootLayout = ggGroup == nil ? .split(masterControllers, detailControllers) : .split(masterControllers + detailControllers, []) // GHOST: see above
         }
     }
     return NavigationLayout(root: rootLayout, modal: modalStack)

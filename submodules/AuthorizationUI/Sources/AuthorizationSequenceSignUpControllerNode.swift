@@ -23,6 +23,7 @@ private func roundCorners(diameter: CGFloat) -> UIImage {
 }
 
 final class AuthorizationSequenceSignUpControllerNode: ASDisplayNode, UITextFieldDelegate {
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
     private let theme: PresentationTheme
     private let strings: PresentationStrings
     private let addPhoto: () -> Void
@@ -184,7 +185,7 @@ final class AuthorizationSequenceSignUpControllerNode: ASDisplayNode, UITextFiel
             return UITracingLayerView()
         })
         
-        self.backgroundColor = self.theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: self.theme) // GHOST: the theme behind the login screens
         
         self.firstNameField.textField.delegate = self
         self.lastNameField.textField.delegate = self
@@ -243,6 +244,7 @@ final class AuthorizationSequenceSignUpControllerNode: ASDisplayNode, UITextFiel
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: see above
         let previousInputHeight = self.layoutArguments?.0.inputHeight ?? 0.0
         let newInputHeight = layout.inputHeight ?? 0.0
         

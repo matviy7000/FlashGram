@@ -75,6 +75,20 @@ public enum GGPresenceHooks {
     /// Policy: `false` leaves media content unconsumed: no "listened/viewed" flag, no
     /// self-destruct countdown, nothing sent to the other side (view-once kept, ghost mode).
     public static let consumeContent = GGHookPoint<(GGContentConsumptionRequest) -> Bool?>("presence.consumeContent")
+
+    /// The mentions seen here that the server was not told about: it goes on counting them, and marks them unseen in
+    /// every copy of the message it sends. The first store registered is used.
+    public static let seenMentions = GGHookPoint<GGSeenMentionStore>("presence.seenMentions")
+}
+
+/// Called on any queue, inside Postbox transactions too: memory only.
+public protocol GGSeenMentionStore: AnyObject {
+    /// Of a chat (`threadId` nil: with all its topics) or of a topic, the oldest first.
+    func seenMentions(accountPeerId: PeerId, peerId: PeerId, threadId: Int64?) -> [MessageId.Id]
+    func isMentionSeen(accountPeerId: PeerId, id: MessageId) -> Bool
+    func addSeenMention(accountPeerId: PeerId, id: MessageId, threadId: Int64?)
+    /// The server does not count them any more.
+    func forgetSeenMentions(accountPeerId: PeerId, peerId: PeerId, ids: [MessageId.Id])
 }
 
 // MARK: - Call-site helpers (TelegramCore internal)
@@ -130,26 +144,145 @@ func ggConsumePersonalMessageLocallyIfKept(postbox: Postbox, accountPeerId: Peer
         return nil
     }
     return postbox.transaction { transaction -> Void in
-        transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
-        transaction.updateMessage(id, update: { currentMessage in
-            var attributes = currentMessage.attributes
-            var changed = false
-            for j in 0 ..< attributes.count {
-                if let attribute = attributes[j] as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed {
-                    attributes[j] = ConsumablePersonalMentionMessageAttribute(consumed: true, pending: false)
-                    changed = true
-                    break
+        ggConsumeMentionLocally(transaction: transaction, accountPeerId: accountPeerId, id: id)
+    }
+}
+
+/// The mention seen on the device only: remembered first, so that no answer of the server counts it again.
+private func ggConsumeMentionLocally(transaction: Transaction, accountPeerId: PeerId, id: MessageId) {
+    if let message = transaction.getMessage(id) {
+        GGPresenceHooks.seenMentions.handlers.first?.addSeenMention(accountPeerId: accountPeerId, id: id, threadId: message.threadId)
+    }
+    acknowledgeMessageCounterRead(transaction: transaction, id: id)
+    transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
+    ggSetMentionConsumed(transaction: transaction, id: id)
+}
+
+private func ggSetMentionConsumed(transaction: Transaction, id: MessageId) {
+    guard let message = transaction.getMessage(id), message.attributes.contains(where: { ($0 as? ConsumablePersonalMentionMessageAttribute)?.consumed == false }) else {
+        return
+    }
+    transaction.updateMessage(id, update: { currentMessage in
+        let attributes = currentMessage.attributes.map { attribute -> MessageAttribute in
+            if let mention = attribute as? ConsumablePersonalMentionMessageAttribute, !mention.consumed {
+                return ConsumablePersonalMentionMessageAttribute(consumed: true, pending: false)
+            }
+            return attribute
+        }
+        return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+    })
+}
+
+// MARK: - Mentions seen here, not on the server
+
+/// GHOST hook target: a message the server sends (`StoreMessage.init(apiMessage:)`) whose mention it has as unseen.
+func ggMentionIsSeenHere(accountPeerId: PeerId, id: MessageId) -> Bool {
+    guard let store = GGPresenceHooks.seenMentions.handlers.first else {
+        return false
+    }
+    return store.isMentionSeen(accountPeerId: accountPeerId, id: id)
+}
+
+/// GHOST hook target: the server read the message's contents (another device told it).
+func ggMentionWasReadByServer(transaction: Transaction, id: MessageId) {
+    guard let store = GGPresenceHooks.seenMentions.handlers.first, let accountPeerId = ggAccountPeerId(transaction: transaction) else {
+        return
+    }
+    store.forgetSeenMentions(accountPeerId: accountPeerId, peerId: id.peerId, ids: [id.id])
+}
+
+/// GHOST hook target: the server took a read of these messages' contents from this device (a voice message played after
+/// its mention had been seen here).
+func ggMentionsWereReadByServer(accountPeerId: PeerId, ids: [MessageId]) {
+    guard let store = GGPresenceHooks.seenMentions.handlers.first else {
+        return
+    }
+    for (peerId, ids) in Dictionary(grouping: ids, by: \.peerId) {
+        store.forgetSeenMentions(accountPeerId: accountPeerId, peerId: peerId, ids: ids.map(\.id))
+    }
+}
+
+/// GHOST hook target: the server's count of a key (`writeServerMessageCounter`) without the mentions seen here.
+func ggMentionCountWithoutSeen(transaction: Transaction, key: MessageCounterKey, count: Int32, isFreshStart: Bool) -> Int32 {
+    guard key.kind == .mention, let store = GGPresenceHooks.seenMentions.handlers.first, let accountPeerId = ggAccountPeerId(transaction: transaction) else {
+        return count
+    }
+    let seen = store.seenMentions(accountPeerId: accountPeerId, peerId: key.peerId, threadId: key.threadId)
+    if seen.isEmpty {
+        return count
+    }
+    let members = isFreshStart ? nil : transaction.getMessageCounterMembers(key, from: 0, limit: 0).count
+    let counted = ggSeenMentionsStillCounted(count: Int(count), seen: seen.count, members: members)
+    if counted < seen.count {
+        store.forgetSeenMentions(accountPeerId: accountPeerId, peerId: key.peerId, ids: Array(seen.prefix(seen.count - counted)))
+    }
+    return count - Int32(counted)
+}
+
+/// GHOST hook target: a page of the server's unseen mentions (`fillMessageCounterPage`), which names all of them in `range`.
+func ggMentionPageCountWithoutSeen(transaction: Transaction, key: MessageCounterKey, range: ClosedRange<MessageId.Id>, pageIds: [MessageId.Id], count: Int32?) -> Int32? {
+    guard key.kind == .mention, let store = GGPresenceHooks.seenMentions.handlers.first, let accountPeerId = ggAccountPeerId(transaction: transaction) else {
+        return count
+    }
+    let seen = store.seenMentions(accountPeerId: accountPeerId, peerId: key.peerId, threadId: key.threadId)
+    let read = seen.filter { range.contains($0) && !pageIds.contains($0) }
+    if !read.isEmpty {
+        store.forgetSeenMentions(accountPeerId: accountPeerId, peerId: key.peerId, ids: read)
+    }
+    return count.map { max(0, $0 - Int32(seen.count - read.count)) }
+}
+
+/// Mentions seen on the device only, also when the chat's own reading passes them by.
+public enum GGMentions {
+    /// The user went to this mention by the «@» button. The chat reads it when it shows it, but only once while it is open,
+    /// and never a voice or a round video message that has not been played: that would tell its sender. Those are seen
+    /// here and stay unplayed. False: the message is not stored yet.
+    public static func markSeenAfterJump(account: Account, id: MessageId) -> Signal<Bool, NoError> {
+        let accountPeerId = account.peerId
+        return account.postbox.transaction { transaction -> Bool in
+            guard let message = transaction.getMessage(id) else {
+                return false
+            }
+            guard message.attributes.contains(where: { attribute in
+                guard let attribute = attribute as? ConsumablePersonalMentionMessageAttribute else { return false }
+                return !attribute.consumed && !attribute.pending
+            }) else {
+                return true
+            }
+            if message.attributes.contains(where: { ($0 as? ConsumableContentMessageAttribute)?.consumed == false }) {
+                ggConsumeMentionLocally(transaction: transaction, accountPeerId: accountPeerId, id: id)
+            } else {
+                markMentionsSeenInteractively(transaction: transaction, ids: [id])
+            }
+            return true
+        }
+    }
+
+    /// Seen on another device of the account.
+    public static func applySeenElsewhere(transaction: Transaction, accountPeerId: PeerId, ids: [(id: MessageId, threadId: Int64?)]) {
+        guard let store = GGPresenceHooks.seenMentions.handlers.first else {
+            return
+        }
+        for (id, threadId) in ids where transaction.getPeer(id.peerId) != nil && !store.isMentionSeen(accountPeerId: accountPeerId, id: id) {
+            store.addSeenMention(accountPeerId: accountPeerId, id: id, threadId: threadId)
+            // Counts of the server's that have this mention among the ones they do not name.
+            var unnamed: [(key: MessageCounterKey, count: Int32)] = []
+            for key in transaction.getMessageCounterKeys(peerId: id.peerId) where key.kind == .mention && (key.threadId == nil || key.threadId == threadId) {
+                if let stats = transaction.getMessageCounterStats(key), stats.count > stats.knownMembers, transaction.getMessageCounterHoles(key).contains(where: { $0.contains(id.id) }), !transaction.getMessageCounterMembers(key, from: 0, limit: 0).contains(id.id) {
+                    unnamed.append((key, stats.count - 1))
                 }
             }
-            if !changed {
-                return .skip
+            if transaction.messageExists(id: id) {
+                transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
+                ggSetMentionConsumed(transaction: transaction, id: id)
+            } else {
+                updateUnstoredMessageCounters(transaction: transaction, id: id, threadId: threadId, kinds: [.mention], isMember: false)
             }
-            var storeForwardInfo: StoreMessageForwardInfo?
-            if let forwardInfo = currentMessage.forwardInfo {
-                storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
+            for (key, count) in unnamed {
+                // Unconfirmed: the server is asked again when the chat is on screen.
+                transaction.resetMessageCounter(key, holeUpperBound: max(id.id, transaction.getMessageCounterHoles(key).map(\.upperBound).max() ?? 0), count: count, confirmed: false, answerMessageIds: [])
             }
-            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
-        })
+        }
     }
 }
 
@@ -237,19 +370,27 @@ public enum GGExplicitReadRequests {
         }
     }
 
-    /// "Listened / opened" for these messages of `peer` (voice, round video, view-once media); nil
-    /// `peer` = a user or a basic group (`messages.readMessageContents`).
-    public static func readMessageContents(account: Account, peer: Peer?, ids: [Int32]) -> Signal<Bool, NoError> {
-        if let peer, let inputChannel = apiInputChannel(peer) {
-            return ggSucceeded(account.network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: ids)))
+    /// "Listened / opened" for these messages of `peer` (voice, round video, view-once media).
+    public static func readMessageContents(account: Account, peer: Peer, ids: [Int32]) -> Signal<Bool, NoError> {
+        let accountPeerId = account.peerId, peerId = peer.id
+        let request: Signal<Bool, NoError>
+        if let inputChannel = apiInputChannel(peer) {
+            request = ggSucceeded(account.network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: ids)))
+        } else {
+            request = account.network.request(Api.functions.messages.readMessageContents(id: ids))
+            |> map { result -> Bool in
+                ggApplyAffectedMessages(account: account, result)
+                return true
+            }
+            |> `catch` { _ -> Signal<Bool, NoError> in
+                return .single(false)
+            }
         }
-        return account.network.request(Api.functions.messages.readMessageContents(id: ids))
-        |> map { result -> Bool in
-            ggApplyAffectedMessages(account: account, result)
-            return true
-        }
-        |> `catch` { _ -> Signal<Bool, NoError> in
-            return .single(false)
+        return request
+        |> afterNext { success in
+            if success {
+                ggMentionsWereReadByServer(accountPeerId: accountPeerId, ids: ids.map { MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) })
+            }
         }
     }
 

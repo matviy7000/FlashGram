@@ -7,3 +7,12 @@ build/
 # Exported chat sessions and local notes.
 /session-*.md
 /codex-session-*.md
+# Your Telegram API ID and hash, certificates and profiles. Never commit them.
+/build-system/flashgram-configuration.json
+/build-system/flashgram-codesigning/
+# What the build writes.
+/bazel-*
+/build-input/
+/build-output/
+/build-system/GGXcode/
+/build-system/GGXcode.bazelrc

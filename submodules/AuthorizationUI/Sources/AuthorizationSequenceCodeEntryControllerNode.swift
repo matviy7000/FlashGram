@@ -17,6 +17,7 @@ import TelegramStringFormatting
 import TextNodeWithEntities
 
 final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextFieldDelegate {
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
     private let strings: PresentationStrings
     private let theme: PresentationTheme
     
@@ -264,7 +265,7 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
             return UITracingLayerView()
         })
         
-        self.backgroundColor = self.theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: self.theme) // GHOST: the theme behind the login screens
         
         self.textField.textField.delegate = self
         
@@ -504,6 +505,7 @@ final class AuthorizationSequenceCodeEntryControllerNode: ASDisplayNode, UITextF
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: see above
         let previousInputHeight = self.layoutArguments?.0.inputHeight ?? 0.0
         let newInputHeight = layout.inputHeight ?? 0.0
         

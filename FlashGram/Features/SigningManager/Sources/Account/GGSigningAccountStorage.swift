@@ -45,16 +45,16 @@ struct GGSigningAccountPreferences: Codable, Equatable, Sendable {
            let scheme = candidate.scheme?.lowercased(),
            (scheme == "https" || scheme == "http"),
            candidate.host != nil, candidate.user == nil, candidate.password == nil,
-           candidate.query == nil, candidate.fragment == nil {
+           candidate.query == nil, candidate.fragment == nil,
+           !GGSigningAnisetteConfiguration.isClosed(candidate) {
             url = candidate
         } else {
             url = GGSigningAnisetteConfiguration.defaultServer
         }
         let trimmedClient = self.clientInfoOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return GGSigningAnisetteConfiguration(
-            baseURL: url,
-            clientInfo: (trimmedClient?.isEmpty == false) ? trimmedClient : nil
-        )
+        // Apple answers every client whose system is spelled this way with HTTP 503.
+        let isUsable = trimmedClient.map { !$0.isEmpty && !$0.contains("<macOS;") } ?? false
+        return GGSigningAnisetteConfiguration(baseURL: url, clientInfo: isUsable ? trimmedClient : nil)
     }
 }
 
@@ -172,8 +172,11 @@ struct GGSigningAccountStorage: Sendable {
 
     func loadPreferences() -> GGSigningAccountPreferences {
         guard let data = try? self.read(.preferences),
-              let decoded = try? JSONDecoder().decode(GGSigningAccountPreferences.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(GGSigningAccountPreferences.self, from: data) else {
             return GGSigningAccountPreferences()
+        }
+        if let server = URL(string: decoded.serverURLString), GGSigningAnisetteConfiguration.isClosed(server) {
+            decoded.serverURLString = GGSigningAnisetteConfiguration.defaultServer.absoluteString
         }
         return decoded
     }

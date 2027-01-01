@@ -15,6 +15,10 @@ struct GGAssistantStyle {
     /// The bolt on the assistant's own mark.
     let bolt: UIColor
     let emblem: UIImage?
+    /// The colors of an incoming message of the chats: what stands under a message looks like a part of it.
+    let message: UIColor
+    let messageText: UIColor
+    let messageSecondary: UIColor
 
     var text: UIColor { return self.isDark ? .white : UIColor(white: 0.07, alpha: 1) }
     var secondary: UIColor { return self.isDark ? UIColor.white.withAlphaComponent(0.62) : UIColor.black.withAlphaComponent(0.52) }
@@ -23,12 +27,15 @@ struct GGAssistantStyle {
     var onAccent: UIColor { return Self.legible(over: self.accent) }
     var onBubble: UIColor { return Self.legible(over: self.bubble[0]) }
 
-    init(variant: GGFlashThemeVariant, isDark: Bool, accent: UIColor, emblem: UIImage?) {
+    init(variant: GGFlashThemeVariant, isDark: Bool, accent: UIColor, message: UIColor, messageText: UIColor, messageSecondary: UIColor, emblem: UIImage?) {
         func rgb(_ value: UInt32, _ alpha: CGFloat = 1) -> UIColor {
             return UIColor(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
         }
         self.isDark = isDark
         self.emblem = emblem
+        self.message = message
+        self.messageText = messageText
+        self.messageSecondary = messageSecondary
         switch isDark ? variant : .off {
         case .flash:
             self.accent = rgb(0xffbd54)
@@ -100,13 +107,13 @@ struct GGAssistantCard {
 
 struct GGAssistantBubble {
     let isUser: Bool
-    let text: String?
+    /// The message itself, drawn by the chats' own renderer.
+    let message: UIView?
+    let messageHeight: CGFloat
     let card: GGAssistantCard?
     let buttons: [GGAssistantButton]
-    let stamp: String?
-    let startsGroup: Bool
     let endsGroup: Bool
-    /// Read by VoiceOver in place of the pieces of a card.
+    /// Read by VoiceOver.
     let spoken: String
 }
 
@@ -191,14 +198,33 @@ private func ggAssistantLabel(_ style: UIFont.TextStyle, weight: UIFont.Weight =
     return label
 }
 
+/// The bolt of the emblem, with its two zigzags. The system's own has one. The Reverse-Flash wears it mirrored.
+private func ggAssistantBolt(_ size: CGFloat) -> UIImage {
+    let points: [(CGFloat, CGFloat)] = [(218, 15), (91, 117), (129, 108), (72, 170), (116, 157), (41, 245), (184, 143), (139, 143), (189, 90), (149, 91)]
+    let isMirrored = GGFlashState.shared.variant == .reverseFlash
+    let height = size * 1.32, scale = height / 230, width = 177 * scale
+    return UIGraphicsImageRenderer(size: CGSize(width: ceil(width), height: ceil(height))).image { _ in
+        let path = UIBezierPath()
+        for (index, point) in points.enumerated() {
+            let x = (point.0 - 41) * scale, place = CGPoint(x: isMirrored ? width - x : x, y: (point.1 - 15) * scale)
+            if index == 0 { path.move(to: place) } else { path.addLine(to: place) }
+        }
+        path.close()
+        path.lineJoinStyle = .miter
+        UIColor.black.setFill()
+        path.fill()
+    }.withRenderingMode(.alwaysTemplate)
+}
+
 private func ggAssistantImage(_ symbol: String, _ size: CGFloat, _ weight: UIImage.SymbolWeight = .semibold) -> UIImage? {
+    if symbol == "bolt.fill" { return ggAssistantBolt(size) }
     return UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight))
 }
 
 /// The bolt beside the last message of a group.
 final class GGAssistantAvatar: UIView {
     private let plate = GGAssistantPlate()
-    private let bolt = UIImageView(image: ggAssistantImage("bolt.fill", 14, .bold))
+    private let bolt = UIImageView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -211,6 +237,7 @@ final class GGAssistantAvatar: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(style: GGAssistantStyle) {
+        self.bolt.image = ggAssistantImage("bolt.fill", 14)
         self.bolt.tintColor = style.bolt
         self.plate.update(fill: style.bubble, edge: style.border, radius: 15, glow: style.glow)
     }
@@ -249,15 +276,15 @@ private final class GGAssistantActionButton: UIButton {
             if !detail.isEmpty {
                 var subtitle = AttributedString(detail)
                 subtitle.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12))
-                subtitle.foregroundColor = style.secondary
+                subtitle.foregroundColor = style.messageSecondary
                 configuration.attributedSubtitle = subtitle
                 configuration.titlePadding = 1
             }
             self.contentHorizontalAlignment = .leading
         }
         configuration.attributedTitle = title
-        configuration.baseForegroundColor = isFilled ? style.onBubble : style.text
-        configuration.background.backgroundColor = isFilled ? style.bubble[0] : style.inset
+        configuration.baseForegroundColor = isFilled ? style.onBubble : style.messageText
+        configuration.background.backgroundColor = isFilled ? style.bubble[0] : style.message
         self.configuration = configuration
         self.titleLabel?.adjustsFontForContentSizeCategory = true
         self.addTarget(self, action: #selector(self.pressed), for: .touchUpInside)
@@ -338,17 +365,17 @@ private final class GGAssistantCardView: UIView {
         self.icon.image = card.icon ?? ggAssistantImage(card.symbol, 18)
         self.icon.tintColor = style.accent
         self.title.text = card.title
-        self.title.textColor = style.text
+        self.title.textColor = style.messageText
         self.detail.text = card.detail
-        self.detail.textColor = style.secondary
+        self.detail.textColor = style.messageSecondary
         self.detail.isHidden = card.detail?.isEmpty != false
         self.changeRow.isHidden = card.change == nil
         self.changeRow.backgroundColor = style.inset
         if let change = card.change {
-            self.before.attributedText = NSAttributedString(string: change.before, attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: style.secondary])
+            self.before.attributedText = NSAttributedString(string: change.before, attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: style.messageSecondary])
             self.after.text = change.after
             self.after.textColor = style.accent
-            self.arrow.tintColor = style.secondary
+            self.arrow.tintColor = style.messageSecondary
         }
 
         if case let .toggle(value, run)? = card.control {
@@ -364,7 +391,7 @@ private final class GGAssistantCardView: UIView {
         case let .stepper(value, canDecrease, canIncrease, run)?:
             let label = ggAssistantLabel(.subheadline, weight: .bold, lines: 1)
             label.text = value
-            label.textColor = style.text
+            label.textColor = style.messageText
             label.textAlignment = .center
             label.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
             self.replaceControl(with: [self.stepButton("minus", isEnabled: canDecrease, style: style) { run(-1) }, label, self.stepButton("plus", isEnabled: canIncrease, style: style) { run(1) }])
@@ -377,7 +404,7 @@ private final class GGAssistantCardView: UIView {
             configuration.image = ggAssistantImage("chevron.up.chevron.down", 9, .bold)
             configuration.imagePlacement = .trailing
             configuration.imagePadding = 5
-            configuration.baseForegroundColor = style.text
+            configuration.baseForegroundColor = style.messageText
             configuration.background.backgroundColor = style.inset
             configuration.cornerStyle = .capsule
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 10)
@@ -406,7 +433,7 @@ private final class GGAssistantCardView: UIView {
     private func stepButton(_ symbol: String, isEnabled: Bool, style: GGAssistantStyle, run: @escaping () -> Void) -> UIButton {
         var configuration = UIButton.Configuration.plain()
         configuration.image = ggAssistantImage(symbol, 13, .bold)
-        configuration.baseForegroundColor = style.text
+        configuration.baseForegroundColor = style.messageText
         configuration.background.backgroundColor = style.inset
         configuration.cornerStyle = .capsule
         configuration.contentInsets = .zero
@@ -465,22 +492,18 @@ private final class GGAssistantFlow: UIView {
 
 // MARK: - Cells
 
+/// A message as the chats draw it, and under it what an answer offers: the setting itself with its control, choices, buttons.
 final class GGAssistantMessageCell: UITableViewCell {
     static let identifier = "message"
-    private let plate = GGAssistantPlate()
+    private let host = UIView()
     private let avatar = GGAssistantAvatar()
     private let stack = UIStackView()
-    private let body = ggAssistantLabel(.body)
+    private let plate = GGAssistantPlate()
     private let card = GGAssistantCardView()
     private let choices = UIStackView()
     private let flow = GGAssistantFlow()
-    private let stamp = ggAssistantLabel(.caption2, lines: 1)
-    private var top: NSLayoutConstraint!
-    private var left: [NSLayoutConstraint] = []
-    private var right: [NSLayoutConstraint] = []
-    private var wide: NSLayoutConstraint!
-    private var stampGap: [NSLayoutConstraint] = []
-    private var noStamp: NSLayoutConstraint!
+    private var hostHeight: NSLayoutConstraint!
+    private var gap: NSLayoutConstraint!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -488,46 +511,32 @@ final class GGAssistantMessageCell: UITableViewCell {
         self.backgroundColor = .clear
         self.contentView.backgroundColor = .clear
         self.stack.axis = .vertical
-        self.stack.spacing = 11
+        self.stack.spacing = 6
         self.choices.axis = .vertical
         self.choices.spacing = 6
-        for view in [self.plate, self.avatar, self.stamp] as [UIView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            self.contentView.addSubview(view)
-        }
-        self.stack.translatesAutoresizingMaskIntoConstraints = false
-        self.plate.addSubview(self.stack)
-        self.stamp.isAccessibilityElement = false
-
+        self.card.translatesAutoresizingMaskIntoConstraints = false
+        self.plate.addSubview(self.card)
         let content = self.contentView
-        self.top = self.plate.topAnchor.constraint(equalTo: content.topAnchor)
-        self.left = [
-            self.plate.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 48),
-            self.stamp.leadingAnchor.constraint(equalTo: self.plate.leadingAnchor, constant: 6)
-        ]
-        self.right = [
-            self.plate.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            self.stamp.trailingAnchor.constraint(equalTo: self.plate.trailingAnchor, constant: -6)
-        ]
-        self.wide = self.plate.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20)
-        self.wide.priority = UILayoutPriority(998)
-        self.stampGap = [
-            self.stamp.topAnchor.constraint(equalTo: self.plate.bottomAnchor, constant: 4),
-            self.stamp.bottomAnchor.constraint(equalTo: content.bottomAnchor)
-        ]
-        self.noStamp = self.plate.bottomAnchor.constraint(equalTo: content.bottomAnchor)
-        for constraint in self.stampGap { constraint.priority = UILayoutPriority(999) }
-        self.noStamp.priority = UILayoutPriority(999)
+        for view in [self.host, self.avatar, self.stack] as [UIView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        self.host.isAccessibilityElement = true
+        self.hostHeight = self.host.heightAnchor.constraint(equalToConstant: 0)
+        self.gap = self.stack.topAnchor.constraint(equalTo: self.host.bottomAnchor)
+        let bottom = self.stack.bottomAnchor.constraint(equalTo: content.bottomAnchor), wide = self.stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20)
+        bottom.priority = UILayoutPriority(999)
+        wide.priority = UILayoutPriority(998)
         NSLayoutConstraint.activate([
-            self.top,
-            self.plate.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, multiplier: 0.84),
-            self.plate.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            self.stack.topAnchor.constraint(equalTo: self.plate.topAnchor, constant: 11),
-            self.stack.bottomAnchor.constraint(equalTo: self.plate.bottomAnchor, constant: -11),
-            self.stack.leadingAnchor.constraint(equalTo: self.plate.leadingAnchor, constant: 14),
-            self.stack.trailingAnchor.constraint(equalTo: self.plate.trailingAnchor, constant: -14),
-            self.avatar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
-            self.avatar.bottomAnchor.constraint(equalTo: self.plate.bottomAnchor),
+            self.host.topAnchor.constraint(equalTo: content.topAnchor), self.host.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            self.host.trailingAnchor.constraint(equalTo: content.trailingAnchor), self.hostHeight,
+            self.gap, bottom, wide,
+            self.stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Self.messageInset + 9),
+            self.stack.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
+            self.card.topAnchor.constraint(equalTo: self.plate.topAnchor, constant: 11), self.card.bottomAnchor.constraint(equalTo: self.plate.bottomAnchor, constant: -11),
+            self.card.leadingAnchor.constraint(equalTo: self.plate.leadingAnchor, constant: 13), self.card.trailingAnchor.constraint(equalTo: self.plate.trailingAnchor, constant: -13),
+            self.avatar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+            self.avatar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -3),
             self.avatar.widthAnchor.constraint(equalToConstant: 30),
             self.avatar.heightAnchor.constraint(equalToConstant: 30)
         ])
@@ -535,22 +544,18 @@ final class GGAssistantMessageCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(_ bubble: GGAssistantBubble, style: GGAssistantStyle, width: CGFloat) {
-        NSLayoutConstraint.deactivate(self.left + self.right + self.stampGap)
-        self.wide.isActive = false
-        self.noStamp.isActive = false
-        NSLayoutConstraint.activate(bubble.isUser ? self.right : self.left)
-        let isWide = !bubble.isUser && (bubble.card != nil || !bubble.buttons.isEmpty)
-        self.wide.isActive = isWide
-        self.top.constant = bubble.startsGroup ? 12 : 4
+    /// The place beside a message of the assistant for its mark.
+    static let messageInset: CGFloat = 36
 
-        self.body.text = bubble.text
-        self.body.textColor = bubble.isUser ? style.onBubble : style.text
+    func update(_ bubble: GGAssistantBubble, style: GGAssistantStyle, width: CGFloat) {
+        for view in self.host.subviews where view !== bubble.message { view.removeFromSuperview() }
+        if let message = bubble.message, message.superview !== self.host { self.host.addSubview(message) }
+        self.hostHeight.constant = bubble.messageHeight
+        self.host.accessibilityLabel = bubble.spoken
+
         self.avatar.isHidden = bubble.isUser || !bubble.endsGroup
         self.avatar.update(style: style)
-        self.plate.update(fill: bubble.isUser ? style.bubble : [style.card], edge: bubble.isUser ? [UIColor.white.withAlphaComponent(0.28), UIColor.white.withAlphaComponent(0.03)] : style.border, radius: 20,
-                          tail: !bubble.endsGroup ? .none : bubble.isUser ? .right : .left, glow: bubble.isUser && style.isDark ? style.glow : nil)
-
+        self.plate.update(fill: [style.message], edge: [], radius: 17)
         if let card = bubble.card { self.card.update(card, style: style, animated: false) }
 
         var choices: [UIView] = [], actions: [UIView] = []
@@ -560,20 +565,14 @@ final class GGAssistantMessageCell: UITableViewCell {
         }
         for view in self.choices.arrangedSubviews { view.removeFromSuperview() }
         for view in choices { self.choices.addArrangedSubview(view) }
-        self.flow.expectedWidth = min(width * 0.84, width - 68) - 28
+        self.flow.expectedWidth = min(440, width - 65)
         self.flow.set(actions)
-        // Out of the stack, not hidden: a hidden piece still holds the plate as wide as itself.
+        // Out of the stack, not hidden: a hidden piece still holds its place.
         for view in self.stack.arrangedSubviews { view.removeFromSuperview() }
-        if bubble.text?.isEmpty == false { self.stack.addArrangedSubview(self.body) }
-        if bubble.card != nil { self.stack.addArrangedSubview(self.card) }
+        if bubble.card != nil { self.stack.addArrangedSubview(self.plate) }
         if !choices.isEmpty { self.stack.addArrangedSubview(self.choices) }
         if !actions.isEmpty { self.stack.addArrangedSubview(self.flow) }
-
-        self.stamp.text = bubble.stamp
-        self.stamp.textColor = style.secondary
-        self.stamp.isHidden = bubble.stamp == nil
-        if bubble.stamp == nil { self.noStamp.isActive = true } else { NSLayoutConstraint.activate(self.stampGap) }
-        self.body.accessibilityLabel = bubble.card == nil ? nil : bubble.spoken
+        self.gap.constant = self.stack.arrangedSubviews.isEmpty ? 0 : 4
     }
 
     /// The names wrap by the width that is left beside a control, known only once the pieces are laid out.
@@ -586,7 +585,7 @@ final class GGAssistantMessageCell: UITableViewCell {
 
     /// The setting was changed somewhere else, or by this card's own control.
     func updateCard(_ card: GGAssistantCard, style: GGAssistantStyle) {
-        guard self.card.superview != nil else { return }
+        guard self.plate.superview != nil else { return }
         self.card.update(card, style: style, animated: true)
     }
 
@@ -614,7 +613,7 @@ final class GGAssistantThinkingCell: UITableViewCell {
     static let identifier = "thinking"
     private let plate = GGAssistantPlate()
     private let avatar = GGAssistantAvatar()
-    private let dots = (0 ..< 3).map { _ in UIImageView(image: ggAssistantImage("bolt.fill", 11, .bold)) }
+    private let dots = (0 ..< 3).map { _ in UIImageView() }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -630,12 +629,12 @@ final class GGAssistantThinkingCell: UITableViewCell {
         bottom.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             self.plate.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 12), bottom,
-            self.plate.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 48),
+            self.plate.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: GGAssistantMessageCell.messageInset + 9),
             row.leadingAnchor.constraint(equalTo: self.plate.leadingAnchor, constant: 17),
             row.trailingAnchor.constraint(equalTo: self.plate.trailingAnchor, constant: -17),
             row.topAnchor.constraint(equalTo: self.plate.topAnchor, constant: 14),
             row.bottomAnchor.constraint(equalTo: self.plate.bottomAnchor, constant: -14),
-            self.avatar.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 10),
+            self.avatar.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 8),
             self.avatar.bottomAnchor.constraint(equalTo: self.plate.bottomAnchor),
             self.avatar.widthAnchor.constraint(equalToConstant: 30),
             self.avatar.heightAnchor.constraint(equalToConstant: 30)
@@ -645,11 +644,12 @@ final class GGAssistantThinkingCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(style: GGAssistantStyle, spoken: String) {
-        self.plate.update(fill: [style.card], edge: style.border, radius: 20, tail: .left)
+        self.plate.update(fill: [style.message], edge: [], radius: 17, tail: .left)
         self.avatar.update(style: style)
         self.isAccessibilityElement = true
         self.accessibilityLabel = spoken
         for (index, dot) in self.dots.enumerated() {
+            dot.image = ggAssistantImage("bolt.fill", 11)
             dot.tintColor = style.accent
             dot.layer.removeAllAnimations()
             let pulse = CAKeyframeAnimation(keyPath: "opacity")
@@ -884,9 +884,25 @@ final class GGAssistantChips: UIScrollView {
     }
 }
 
+/// Enter on a keyboard with keys sends, Shift and Enter begins a new line, as in the chats.
+final class GGAssistantInput: UITextView {
+    var enter: (() -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        let commands = ["\r", "\n"].map { UIKeyCommand(input: $0, modifierFlags: [], action: #selector(self.enterPressed)) }
+        for command in commands { command.wantsPriorityOverSystemBehavior = true }
+        return (super.keyCommands ?? []) + commands
+    }
+
+    @objc private func enterPressed() {
+        // While a word is being composed, Enter belongs to the input method.
+        if self.markedTextRange != nil { self.unmarkText() } else { self.enter?() }
+    }
+}
+
 final class GGAssistantComposer: UIView, UITextViewDelegate {
-    static let maximumLength = 200
-    let input = UITextView()
+    static let maximumLength = 400
+    let input = GGAssistantInput()
     var send: (() -> Void)?
     var stop: (() -> Void)?
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
@@ -910,6 +926,10 @@ final class GGAssistantComposer: UIView, UITextViewDelegate {
         self.input.adjustsFontForContentSizeCategory = true
         self.input.textContainerInset = UIEdgeInsets(top: 10, left: 6, bottom: 10, right: 6)
         self.input.delegate = self
+        self.input.enter = { [weak self] in
+            guard let self, !self.isThinking else { return }
+            self.send?()
+        }
         self.placeholder.isAccessibilityElement = false
         self.button.tintColor = .white
         self.button.addTarget(self, action: #selector(self.pressed), for: .touchUpInside)

@@ -7,6 +7,14 @@ enum GGSigningAppleTrustError: Error, Equatable {
     case invalidTrustAssets, policyConfiguration, trustNotEstablished
     case unexpectedLeaf, unexpectedChain, unsupportedIntermediate, untrustedAnchor
     case revocationNotConfirmed, certificateRevoked, invalidClock, staleEvaluation
+
+    /// Nothing is known against the certificate: Apple's answer about it did not come.
+    var isInconclusive: Bool {
+        switch self {
+        case .revocationNotConfirmed, .trustNotEstablished, .staleEvaluation: return true
+        default: return false
+        }
+    }
 }
 
 /// A short-lived certificate-chain fact for the SAME CMS signer DER, NOT a
@@ -20,12 +28,14 @@ struct GGSigningAppleCertificateTrustEvidence {
     let validUntil: Date
     let intermediateSHA256: Data
     let anchorSHA256: Data
+    /// False when only the chain was checked (`Revocation.unlessRevoked`).
+    let revocationConfirmed: Bool
     var requiresAuthenticatedProfileMembership: Bool { return true }
     var requiresFullIPAVerification: Bool { return true }
 
     fileprivate init(certificateDER: Data, metadata: GGSigningDeveloperCertificateMetadata,
                      verifiedAt: Date, completedAt: Date, validUntil: Date,
-                     intermediateSHA256: Data, anchorSHA256: Data) {
+                     intermediateSHA256: Data, anchorSHA256: Data, revocationConfirmed: Bool) {
         self.certificateDER = certificateDER
         self.certificateSHA256 = metadata.certificateSHA256
         self.teamIdentifier = metadata.teamIdentifier
@@ -34,6 +44,7 @@ struct GGSigningAppleCertificateTrustEvidence {
         self.validUntil = validUntil
         self.intermediateSHA256 = intermediateSHA256
         self.anchorSHA256 = anchorSHA256
+        self.revocationConfirmed = revocationConfirmed
     }
 }
 
@@ -48,8 +59,15 @@ struct GGSigningAppleTrustEvaluation {
 
 /// Public Security only. This does not call Apple's private application-signing
 /// policy: strict leaf purpose/OU/date gates + exact pinned WWDR/Apple root chain
-/// + BasicX509 + mandatory positive revocation implement a deliberately narrower
-/// subset. New WWDR generations are unsupported, not automatically trusted.
+/// + BasicX509 + positive revocation implement a deliberately narrower subset.
+/// New WWDR generations are unsupported, not automatically trusted.
+///
+/// Apple's positive answer about revocation is not always to be had: a DNS filter
+/// or a VPN often blocks ocsp.apple.com on phones that sideload apps. The signer
+/// may then ask for `.unlessRevoked`: the same chain, purpose, team and dates,
+/// without that answer. A certificate the system knows to be revoked still fails.
+/// The key is the user's own, so nothing but a wasted installation is at stake,
+/// and iOS checks the certificate itself when it installs the app.
 ///
 /// Call on the owning serial worker, AFTER independent CMS binding. No imported
 /// profile/UI is promoted here. OS trust/OCSP/CRL caches may be consulted; there
@@ -59,6 +77,7 @@ struct GGSigningAppleTrustEvaluation {
 /// (it cannot forcibly interrupt SecTrust). Late/expired results fail closed.
 enum GGSigningAppleCertificateTrust {
     enum NetworkAccess { case disabled, allowed }
+    enum Revocation { case confirmed, unlessRevoked }
     static let maximumEvaluationSeconds: TimeInterval = 60
 
     /// Split out so the gate is testable without depending on XCTest's thread.
@@ -77,7 +96,7 @@ enum GGSigningAppleCertificateTrust {
     }
 
     static func verifyCertificate(_ leaf: Data, expectedTeam: String, network: NetworkAccess,
-                                  cancellation: GGSigningCancellation,
+                                  revocation: Revocation = .confirmed, cancellation: GGSigningCancellation,
                                   budget: GGSigningCodeDirectoryBudget = GGSigningCodeDirectoryBudget()) throws -> GGSigningAppleCertificateTrustEvidence {
         try cancellation.check()
         try self.requireWorkerThread()
@@ -87,17 +106,17 @@ enum GGSigningAppleCertificateTrust {
         let metadata = try GGSigningDeveloperCertificatePolicy.evaluate(leaf, expectedTeam: expectedTeam,
             now: verifiedAt, cancellation: cancellation, budget: budget)
         let result = try self.evaluate(leaf: leaf, assets: assets, at: verifiedAt,
-            network: network, cancellation: cancellation, budget: budget)
+            network: network, revocation: revocation, cancellation: cancellation, budget: budget)
         let completedAt = Date()
         let validUntil = try self.checkResult(result, expectedLeaf: leaf, leafExpires: metadata.notAfter,
-            verifiedAt: verifiedAt, completedAt: completedAt, assets: assets, cancellation: cancellation)
+            verifiedAt: verifiedAt, completedAt: completedAt, assets: assets, revocation: revocation, cancellation: cancellation)
         try budget.reserve(metadata: 64, hashed: UInt64(result.chainDER[1].count + result.chainDER[2].count))
         let intermediateHash = Data(SHA256.hash(data: result.chainDER[1]))
         let anchorHash = Data(SHA256.hash(data: result.chainDER[2]))
         try cancellation.check()
         return GGSigningAppleCertificateTrustEvidence(certificateDER: leaf, metadata: metadata,
             verifiedAt: verifiedAt, completedAt: completedAt, validUntil: validUntil,
-            intermediateSHA256: intermediateHash, anchorSHA256: anchorHash)
+            intermediateSHA256: intermediateHash, anchorSHA256: anchorHash, revocationConfirmed: result.revocationChecked == true)
     }
 
     /// Requires exact all-slice leaf DER and independently checks the recorded
@@ -128,9 +147,16 @@ enum GGSigningAppleCertificateTrust {
         return leaf
     }
 
-    static func revocationFlags(for network: NetworkAccess) -> CFOptionFlags {
-        var flags = CFOptionFlags(kSecRevocationUseAnyAvailableMethod) | CFOptionFlags(kSecRevocationRequirePositiveResponse)
-        if case .disabled = network { flags |= CFOptionFlags(kSecRevocationNetworkAccessDisabled) }
+    static func revocationFlags(for network: NetworkAccess, revocation: Revocation = .confirmed) -> CFOptionFlags {
+        var flags = CFOptionFlags(kSecRevocationUseAnyAvailableMethod)
+        switch revocation {
+        case .confirmed:
+            flags |= CFOptionFlags(kSecRevocationRequirePositiveResponse)
+            if case .disabled = network { flags |= CFOptionFlags(kSecRevocationNetworkAccessDisabled) }
+        case .unlessRevoked:
+            // The network has just been tried. What the system has cached still counts.
+            flags |= CFOptionFlags(kSecRevocationNetworkAccessDisabled)
+        }
         return flags
     }
 
@@ -139,7 +165,7 @@ enum GGSigningAppleCertificateTrust {
     /// not a Security evaluation and cannot be used as a production success.
     static func checkResult(_ result: GGSigningAppleTrustEvaluation, expectedLeaf: Data, leafExpires: Date,
                             verifiedAt: Date, completedAt: Date, assets: GGSigningAppleTrustAssets.Certificates,
-                            cancellation: GGSigningCancellation) throws -> Date {
+                            revocation: Revocation = .confirmed, cancellation: GGSigningCancellation) throws -> Date {
         try cancellation.check()
         guard verifiedAt.timeIntervalSince1970.isFinite, completedAt.timeIntervalSince1970.isFinite,
               leafExpires.timeIntervalSince1970.isFinite, completedAt >= verifiedAt else { throw GGSigningAppleTrustError.invalidClock }
@@ -164,15 +190,22 @@ enum GGSigningAppleCertificateTrust {
             guard validity.contains(completedAt) else { throw GGSigningAppleTrustError.staleEvaluation }
             caExpires = min(caExpires, validity.upperBound)
         }
-        guard result.revocationChecked == true, let until = result.revocationValidUntil,
-              until.timeIntervalSince1970.isFinite, until > completedAt else { throw GGSigningAppleTrustError.revocationNotConfirmed }
-        try cancellation.check()
-        return min(min(until, caExpires), verifiedAt.addingTimeInterval(self.maximumEvaluationSeconds))
+        let deadline = min(caExpires, verifiedAt.addingTimeInterval(self.maximumEvaluationSeconds))
+        switch revocation {
+        case .confirmed:
+            guard result.revocationChecked == true, let until = result.revocationValidUntil,
+                  until.timeIntervalSince1970.isFinite, until > completedAt else { throw GGSigningAppleTrustError.revocationNotConfirmed }
+            try cancellation.check()
+            return min(until, deadline)
+        case .unlessRevoked:
+            try cancellation.check()
+            return deadline
+        }
     }
 
     @available(iOS 15.0, macOS 12.0, *)
     private static func evaluate(leaf: Data, assets: GGSigningAppleTrustAssets.Certificates, at time: Date,
-                                 network: NetworkAccess, cancellation: GGSigningCancellation,
+                                 network: NetworkAccess, revocation: Revocation, cancellation: GGSigningCancellation,
                                  budget: GGSigningCodeDirectoryBudget) throws -> GGSigningAppleTrustEvaluation {
         try cancellation.check()
         func certificate(_ data: Data) throws -> SecCertificate {
@@ -183,12 +216,12 @@ enum GGSigningAppleCertificateTrust {
         }
         let certificates = try ([leaf] + assets.intermediates).map { try certificate($0) }
         let anchors = try assets.anchors.map { try certificate($0) }
-        guard let revocation = SecPolicyCreateRevocation(self.revocationFlags(for: network)) else {
+        guard let policy = SecPolicyCreateRevocation(self.revocationFlags(for: network, revocation: revocation)) else {
             throw GGSigningAppleTrustError.policyConfiguration
         }
-        let policies = [SecPolicyCreateBasicX509(), revocation]
+        let policies = [SecPolicyCreateBasicX509(), policy]
         let allowsNetwork: Bool
-        if case .allowed = network { allowsNetwork = true } else { allowsNetwork = false }
+        if case .allowed = network, case .confirmed = revocation { allowsNetwork = true } else { allowsNetwork = false }
         var value: SecTrust?
         guard SecTrustCreateWithCertificates(certificates as CFArray, policies as CFArray, &value) == errSecSuccess,
               let trust = value,

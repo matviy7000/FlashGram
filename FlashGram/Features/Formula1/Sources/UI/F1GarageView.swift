@@ -54,9 +54,24 @@ private struct F1GarageCard: View {
 /// Buttons made of whole cards sink a little under the finger.
 struct F1PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+        F1PointedLabel(isPressed: configuration.isPressed, label: configuration.label)
+    }
+}
+
+/// What a button shows: it gives under the finger, and lights up under a pointer.
+private struct F1PointedLabel<Label: View>: View {
+    let isPressed: Bool
+    let label: Label
+    @State private var isPointed = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        self.label
+            .brightness(self.isPointed && self.isEnabled ? 0.07 : 0)
+            .scaleEffect(self.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.16), value: self.isPressed)
+            .animation(.easeOut(duration: 0.12), value: self.isPointed)
+            .onHover { self.isPointed = $0 }
     }
 }
 

@@ -779,16 +779,14 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
         }
     }
     
-    #if targetEnvironment(macCatalyst)
     public override func didMoveToWindow() {
         super.didMoveToWindow()
-        if self.window != nil {
+        if isRunningOnMac, self.window != nil {
             DispatchQueue.main.async { [weak self] in
                 self?.update(transition: .immediate)
             }
         }
     }
-    #endif
 
     private func update(transition: ComponentTransition) {
         guard let params = self.params else {

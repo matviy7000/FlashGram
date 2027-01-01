@@ -240,7 +240,14 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
         let across = isTall ? halfY : halfX, deep = isTall ? halfX : halfY
         let forWidth = across / (slope * width / Double(size.height)) + deep * cos(elevation) * 0.55
         let forHeight = deep * sin(elevation) / (slope * height / Double(size.height)) + deep * cos(elevation) * 0.55
-        self.state.wanted = Camera(target: .zero, height: model.height(.zero), distance: max(forWidth, forHeight), azimuth: isTall ? .pi / 2 : self.isFlat ? 0 : -0.3, elevation: elevation)
+        let azimuth = isTall ? Double.pi / 2 : self.isFlat ? 0 : -0.3
+        var distance = max(forWidth, forHeight)
+        if width > height * 2 {
+            // In a strip the height decides, and there the nearest corner of the turned base comes far to the front.
+            let near = halfX * abs(sin(azimuth)) + halfY * abs(cos(azimuth))
+            distance = max(distance, near * sin(elevation) / (slope * height / Double(size.height)) + near * cos(elevation))
+        }
+        self.state.wanted = Camera(target: .zero, height: model.height(.zero), distance: distance, azimuth: azimuth, elevation: elevation)
         if jump { self.state.needsJump = true }
     }
 
@@ -381,7 +388,16 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
         twice.numberOfTapsRequired = 2
         let tap = UITapGestureRecognizer(target: self, action: #selector(self.tap(_:)))
         tap.require(toFail: twice)
-        for gesture in [pan, tilt, pinch, turn, twice, tap] {
+        var gestures = [pan, tilt, pinch, turn, twice, tap]
+        if GGCore.isMac {
+            // Two fingers on a trackpad move the map, as a drag does; the wheel of a mouse comes closer.
+            pan.allowedScrollTypesMask = .continuous
+            let wheel = UIPanGestureRecognizer(target: self, action: #selector(self.wheel(_:)))
+            wheel.allowedScrollTypesMask = .discrete
+            wheel.allowedTouchTypes = []
+            gestures.append(wheel)
+        }
+        for gesture in gestures {
             gesture.delegate = self
             self.addGestureRecognizer(gesture)
         }
@@ -409,8 +425,10 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
         let move = gesture.translation(in: self)
         gesture.setTranslation(.zero, in: self)
         guard gesture.state == .changed else { return }
+        // With one button and no second finger, Option turns and tilts the model.
+        let isTurning = gesture.modifierFlags.contains(.alternate)
         self.change { camera, view in
-            if self.state.followed != nil {
+            if self.state.followed != nil || isTurning {
                 // The camera stays with the car, so the finger goes around it.
                 camera.azimuth -= Double(move.x) * 0.008
                 if !self.isFlat { camera.elevation = min(1.45, max(0.16, camera.elevation + Double(move.y) * 0.005)) }
@@ -421,6 +439,13 @@ final class F1TrackSceneView: UIView, SCNSceneRendererDelegate, UIGestureRecogni
                 }
             }
         }
+    }
+
+    @objc private func wheel(_ gesture: UIPanGestureRecognizer) {
+        let move = gesture.translation(in: self)
+        gesture.setTranslation(.zero, in: self)
+        guard gesture.state == .changed || gesture.state == .began else { return }
+        self.zoom(by: exp(max(-60, min(60, Double(move.y))) * 0.012), at: gesture.location(in: self))
     }
 
     @objc private func tilt(_ gesture: UIPanGestureRecognizer) {

@@ -102,7 +102,8 @@ public final class GGLocalization {
         return try Self.$lookupLanguage.withValue(LookupLanguage(localization: ObjectIdentifier(self), code: normalized), operation: generate)
     }
 
-    private var activeLookupLanguage: String {
+    /// The language the strings are taken in here: that of `withLookupLanguage`, also in a task started inside it, or the app's.
+    public var activeLookupLanguage: String {
         if let override = Self.lookupLanguage, override.localization == ObjectIdentifier(self) {
             return override.code
         }

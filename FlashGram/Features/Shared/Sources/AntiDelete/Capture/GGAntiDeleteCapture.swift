@@ -188,6 +188,10 @@ enum GGAntiDeleteCapture {
         if !GGAntiDeleteSettings.editHistory.value {
             return result
         }
+        // The note by which the account's devices tell each other what was read is rewritten all day.
+        if previous.id.peerId == request.accountPeerId, request.updatedText.contains(GGGhostReadNote.tag) {
+            return result
+        }
         let accountId = GGAccountHooks.accountId(forAccountPeerId: request.accountPeerId)
         let policy = GGAntiDeletePolicy.current(account: accountId)
         let chatPeer = request.transaction.getPeer(previous.id.peerId)

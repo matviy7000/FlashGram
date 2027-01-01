@@ -58,3 +58,21 @@ swift_test(
     deps = ["@gg_zipfoundation//:ZIPFoundation"],
     visibility = ["//visibility:public"],
 )
+
+# Signing in to Apple against a made-up Apple and Anisette server on this Mac, with the rules the real ones have now.
+# No account, network or Keychain.
+swift_test(
+    name = "GGSigningAccountTests",
+    srcs = [
+        "Sources/Account/GGSigningAccountStorage.swift",
+        "Sources/Account/GGSigningAnisette.swift",
+        "Sources/Account/GGSigningAppleCrypto.swift",
+        "Sources/Account/GGSigningAppleGSAClient.swift",
+        "Sources/Account/GGSigningApplePortal.swift",
+        "Sources/Account/GGSigningAppleSRP.swift",
+        "Sources/Account/GGSigningBigUInt.swift",
+        "Sources/Core/GGSigningLocations.swift",
+        "Sources/Core/GGSigningModels.swift",
+    ] + glob(["AccountTests/*.swift"]),
+    visibility = ["//visibility:public"],
+)

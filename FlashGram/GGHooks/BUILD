@@ -26,6 +26,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# Without dependencies, for the host test GGFeaturesSharedTests.
+filegroup(
+    name = "SeenMentionCountSources",
+    srcs = ["Core/GGSeenMentionCount.swift"],
+    visibility = ["//FlashGram/Features/Shared:__pkg__"],
+)
+
 filegroup(
     name = "TelegramPresentationDataHookSources",
     srcs = glob(["Theme/**/*.swift"]),

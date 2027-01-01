@@ -173,12 +173,34 @@ public extension ContainerViewLayout {
     }
 }
 
-#if targetEnvironment(macCatalyst)
+/// GHOST: the iPhone build runs on a Mac as a Catalyst app (`build-system/FlashGramMac.py`). It is compiled for the iPhone, so
+/// what only a Mac has is asked for at run time rather than with `targetEnvironment(macCatalyst)`.
+public let isRunningOnMac: Bool = ProcessInfo.processInfo.isMacCatalystApp
+
+/// `UIWindowScene.titlebar`, which the iPhone's SDK does not declare.
+private func catalystTitlebar(_ scene: UIWindowScene) -> NSObject? {
+    guard isRunningOnMac, scene.responds(to: NSSelectorFromString("titlebar")) else {
+        return nil
+    }
+    return scene.value(forKey: "titlebar") as? NSObject
+}
+
+/// The window buttons stand in the row of the header, without a title bar of their own.
+public func catalystUseInlineTitlebar(_ scene: UIWindowScene) {
+    guard let titlebar = catalystTitlebar(scene) else {
+        return
+    }
+    titlebar.setValue(1, forKey: "titleVisibility") // UITitlebarTitleVisibilityHidden
+    titlebar.setValue(nil, forKey: "toolbar")
+    titlebar.setValue(1, forKey: "separatorStyle") // UITitlebarSeparatorStyleNone
+    scene.sizeRestrictions?.minimumSize = CGSize(width: 380.0, height: 520.0)
+}
+
 func catalystUsesInlineTitlebar(_ scene: UIWindowScene?) -> Bool {
-    guard #available(macCatalyst 17.0, *), let scene, scene.session.role == .windowApplication, let titlebar = scene.titlebar else {
+    guard #available(iOS 17.0, *), let scene, scene.session.role == .windowApplication, let titlebar = catalystTitlebar(scene) else {
         return false
     }
-    return titlebar.titleVisibility == .hidden && titlebar.toolbar == nil
+    return (titlebar.value(forKey: "titleVisibility") as? Int) == 1 && titlebar.value(forKey: "toolbar") == nil
 }
 
 private func catalystLeadingInset(bounds: CGRect, rowTop: CGFloat, controls: CGRect) -> CGFloat {
@@ -188,29 +210,22 @@ private func catalystLeadingInset(bounds: CGRect, rowTop: CGFloat, controls: CGR
     }
     return min(bounds.width, max(0.0, controls.maxX - bounds.minX))
 }
-#endif
 
 /// Leading space for the native macOS window buttons, in the header's own coordinates.
 /// UIKit does not expose individual button frames. Reserve their upper-left envelope only
 /// in a header whose bounds intersect it. Search fields and content below the row keep their full width.
 public func catalystWindowControlsInset(in view: UIView, rowTop: CGFloat = 0.0) -> CGFloat {
-    #if targetEnvironment(macCatalyst)
-    guard #available(macCatalyst 17.0, *), let window = (view as? UIWindow) ?? view.window,
+    guard isRunningOnMac, #available(iOS 17.0, *), let window = (view as? UIWindow) ?? view.window,
           let scene = window.windowScene, catalystUsesInlineTitlebar(scene), !scene.isFullScreen else {
         return 0.0
     }
     let envelope = CGRect(x: window.bounds.minX, y: window.bounds.minY, width: 96.0, height: 36.0)
     return catalystLeadingInset(bounds: view.bounds, rowTop: rowTop, controls: view.convert(envelope, from: window))
-    #else
-    return 0.0
-    #endif
 }
 
 /// Apply to an empty header surface. The system moves the window using its normal drag behavior.
 public func catalystEnableWindowDragging(on view: UIView) {
-    #if targetEnvironment(macCatalyst)
-    if #available(macCatalyst 17.0, *), !view.interactions.contains(where: { $0 is UIWindowSceneDragInteraction }) {
+    if isRunningOnMac, #available(iOS 17.0, *), !view.interactions.contains(where: { $0 is UIWindowSceneDragInteraction }) {
         view.addInteraction(UIWindowSceneDragInteraction())
     }
-    #endif
 }

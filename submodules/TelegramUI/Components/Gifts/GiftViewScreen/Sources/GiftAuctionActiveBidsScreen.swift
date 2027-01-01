@@ -411,11 +411,7 @@ private final class GiftAuctionActiveBidsScreenComponent: Component {
                 environment: {},
                 containerSize: CGSize(width: 44.0, height: 44.0)
             )
-            #if targetEnvironment(macCatalyst)
-            let closeButtonX = availableSize.width - max(rawSideInset, environment.safeInsets.right) - 16.0 - closeButtonSize.width
-            #else
-            let closeButtonX = rawSideInset + 16.0
-            #endif
+            let closeButtonX: CGFloat = isRunningOnMac ? availableSize.width - max(rawSideInset, environment.safeInsets.right) - 16.0 - closeButtonSize.width : rawSideInset + 16.0
             let closeButtonFrame = CGRect(origin: CGPoint(x: closeButtonX, y: 16.0), size: closeButtonSize)
             if let closeButtonView = self.closeButton.view {
                 if closeButtonView.superview == nil {
@@ -430,11 +426,7 @@ private final class GiftAuctionActiveBidsScreenComponent: Component {
             let clippingY: CGFloat
             
             let titleText: String = environment.strings.Gift_ActiveAuctions_Title(Int32(self.auctionStates.count))
-            #if targetEnvironment(macCatalyst)
-            let navigationTitleWidth = max(0.0, min(availableSize.width - 2.0 * sideInset, 2.0 * (closeButtonFrame.minX - 8.0) - availableSize.width))
-            #else
-            let navigationTitleWidth = availableSize.width - 2.0 * sideInset
-            #endif
+            let navigationTitleWidth: CGFloat = isRunningOnMac ? max(0.0, min(availableSize.width - 2.0 * sideInset, 2.0 * (closeButtonFrame.minX - 8.0) - availableSize.width)) : availableSize.width - 2.0 * sideInset
             let titleSize = self.title.update(
                 transition: .immediate,
                 component: AnyComponent(MultilineTextComponent(

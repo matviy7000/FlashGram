@@ -59,15 +59,24 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
     let catalogURL: String?
     let artworkURL: String?
     let localAudio: LocalAudio?
+    /// The YouTube Music recording that was found or chosen for this service row at the import. Absent from the stored
+    /// JSON of every other row, which keeps the names of its offline files.
+    let recordingURL: String?
 
     var canDownload: Bool { return self.externalURL == nil && self.localAudio == nil }
     var offlineBytes: Int64? { return self.localAudio.map { Int64($0.bytes) } ?? self.file?.size }
     var serviceURL: String? { return self.catalogURL ?? self.externalURL }
 
+    /// The song as its service names it. Its length is not known any more: this one is the file's, which can be a wrong one.
+    var serviceSong: GGMusicTrack? {
+        guard self.localAudio?.downloadedFromInternet == true, let catalogURL else { return nil }
+        return GGMusicTrack(url: catalogURL, title: self.title, performer: self.performer, artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
+    }
+
     func removingInternetDownload() -> GGMusicTrack? {
         guard self.localAudio?.downloadedFromInternet == true, let catalogURL else { return nil }
         return GGMusicTrack(url: catalogURL, title: self.title, performer: self.performer,
-                            duration: self.duration, artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
+                            duration: self.duration, artworkURL: self.artworkURL, id: self.id, isrc: self.isrc, recordingURL: self.recordingURL)
     }
 
     var message: MessageId? {
@@ -112,6 +121,20 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
         self.catalogURL = nil
         self.artworkURL = nil
         self.localAudio = nil
+        self.recordingURL = nil
+    }
+
+    /// It can sound: from its file or message, or from the upload that stands for it. A link to a whole playlist cannot.
+    var isPlayable: Bool {
+        guard let externalURL else { return true }
+        return GGMusicServiceLink(externalURL)?.youtubePlaylistID == nil && (self.hasServiceAudioMetadata || GGMusicSongSearch.videoID(of: self) != nil)
+    }
+
+    /// Recordings that were kept with a playlist come from a search that often missed the original, so they are looked up anew.
+    var withoutLegacyRecording: GGMusicTrack {
+        guard let externalURL, self.recordingURL != nil else { return self }
+        return GGMusicTrack(url: externalURL, title: self.title, performer: self.performer, duration: self.duration,
+                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
     }
 
     var hasServiceAudioMetadata: Bool {
@@ -132,7 +155,28 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
     func withDuration(_ duration: Int) -> GGMusicTrack? {
         guard let externalURL, (1 ... 604_800).contains(duration), duration != self.duration else { return nil }
         return GGMusicTrack(url: externalURL, title: self.title, performer: self.performer, duration: duration,
-                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc)
+                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc, recordingURL: self.recordingURL)
+    }
+
+    /// This row with the name it lacks.
+    func named(_ title: String, by performer: String, duration: Int) -> GGMusicTrack? {
+        guard let externalURL, !self.hasServiceAudioMetadata, !title.isEmpty, title != externalURL else { return nil }
+        return GGMusicTrack(url: externalURL, title: title, performer: performer.isEmpty ? self.performer : performer,
+                            duration: self.duration > 0 ? self.duration : min(duration, 604_800),
+                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc, recordingURL: self.recordingURL)
+    }
+
+    /// This row with the recording that stands for it from now on.
+    func withRecording(videoID: String) -> GGMusicTrack? {
+        guard let externalURL else { return nil }
+        return GGMusicTrack(url: externalURL, title: self.title, performer: self.performer, duration: self.duration,
+                            artworkURL: self.artworkURL, id: self.id, isrc: self.isrc,
+                            recordingURL: "https://music.youtube.com/watch?v=" + videoID)
+    }
+
+    /// Its sound comes from an upload of the song, which may be unknown yet, closed for listeners or gone.
+    var hasRecordingToCheck: Bool {
+        return self.hasServiceAudioMetadata && self.externalURL.flatMap(GGMusicServiceLink.init)?.isSpotifyEpisode != true
     }
 
     func recordingMatch(_ candidate: GGMusicTrack) -> GGMusicRecordingMatch? {
@@ -163,10 +207,11 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
         self.catalogURL = url
         self.artworkURL = catalogTrack.artworkURL
         self.localAudio = nil
+        self.recordingURL = catalogTrack.recordingURL
     }
 
     init(url: String, title: String? = nil, performer: String? = nil, duration: Int = 0, artworkURL: String? = nil,
-         id: String = UUID().uuidString, isrc: String? = nil) {
+         id: String = UUID().uuidString, isrc: String? = nil, recordingURL: String? = nil) {
         let link = GGMusicServiceLink(url)
         let original = link?.original.absoluteString ?? url
         self.id = id
@@ -182,6 +227,7 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
         self.catalogURL = nil
         self.artworkURL = artworkURL.flatMap { GGMusicArtwork.allowedURL($0)?.absoluteString }
         self.localAudio = nil
+        self.recordingURL = recordingURL
     }
 
     init(localAudio: LocalAudio, duration: Int, catalogTrack: GGMusicTrack? = nil, isrc: String? = nil) {
@@ -199,6 +245,7 @@ struct GGMusicTrack: Codable, Equatable, Hashable, GGSettingValue {
         self.catalogURL = catalogTrack?.serviceURL
         self.artworkURL = catalogTrack?.artworkURL
         self.localAudio = localAudio
+        self.recordingURL = catalogTrack?.recordingURL
     }
 }
 
@@ -233,6 +280,9 @@ enum GGMusicLibrary {
                     guard track.externalURL == nil, GGMusicServiceLink(url) != nil else { return false }
                 }
                 if let image = track.artworkURL, GGMusicArtwork.allowedURL(image) == nil { return false }
+                if let recording = track.recordingURL {
+                    guard track.serviceURL != nil, GGMusicSongSearch.videoID(ofURL: recording) != nil else { return false }
+                }
                 if let audio = track.localAudio {
                     guard track.externalURL == nil, track.fileData == nil, track.peerId == nil, track.namespace == nil,
                           track.messageId == nil, track.artworkURL == nil || track.catalogURL != nil,

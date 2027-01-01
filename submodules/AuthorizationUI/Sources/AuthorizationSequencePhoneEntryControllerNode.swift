@@ -15,6 +15,7 @@ import SolidRoundedButtonNode
 import AuthorizationUtils
 import ManagedAnimationNode
 import Markdown
+import GGCore
 
 private final class PhoneAndCountryNode: ASDisplayNode {
     let strings: PresentationStrings
@@ -322,7 +323,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private let contactSyncNode: ContactSyncNode
     private let proceedNode: SolidRoundedButtonNode
     
-    private var qrNode: ASImageNode?
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
+    private var ggLayout: (layout: ContainerViewLayout, navigationBarHeight: CGFloat)? // GHOST: login with a QR code
+    private let ggModeButton = HighlightableButtonNode() // GHOST: see above
+    private(set) var ggQRNode: GGAuthorizationQRNode? // GHOST: see above
     private let exportTokenDisposable = MetaDisposable()
     private let tokenEventsDisposable = MetaDisposable()
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
@@ -437,7 +441,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             return UITracingLayerView()
         })
         
-        self.backgroundColor = theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: theme) // GHOST: the theme behind the login screens
         
         self.addSubnode(self.titleNode)
         self.addSubnode(self.noticeNode)
@@ -449,6 +453,12 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.addSubnode(self.animationNode)
         self.addSubnode(self.managedAnimationNode)
         self.contactSyncNode.isHidden = true
+        
+        if account != nil { // GHOST: login with a QR code
+            self.addSubnode(self.ggModeButton)
+            self.ggUpdateModeButton()
+            self.ggModeButton.addTarget(self, action: #selector(self.ggModePressed), forControlEvents: .touchUpInside)
+        }
         
         self.noticeNode.highlightAttributeAction = { attributes in
             if let _ = attributes[NSAttributedString.Key(rawValue: "URL")] {
@@ -508,9 +518,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         super.didLoad()
         
         self.titleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTap(_:))))
-        #if DEBUG && false
-        self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugQrTap(_:))))
-        #endif
     }
     
     private var animationSnapshotView: UIView?
@@ -523,18 +530,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.proceedNode.isEnabled = true
         self.proceedNode.title = buttonTitle
         
+        let bottomViews = self.ggStorm.update(in: self.view, size: self.bounds.size, theme: self.theme) // GHOST: the storm stays under everything
         self.animationSnapshotView = animationSnapshot
-        self.view.insertSubview(animationSnapshot, at: 0)
+        self.view.insertSubview(animationSnapshot, at: bottomViews)
         
         self.textSnapshotView = textSnapshot
-        self.view.insertSubview(textSnapshot, at: 0)
+        self.view.insertSubview(textSnapshot, at: bottomViews)
         
         let nodes: [ASDisplayNode] = [
             self.animationNode,
             self.titleNode,
             self.noticeNode,
             self.phoneAndCountryNode,
-            self.contactSyncNode
+            self.contactSyncNode,
+            self.ggModeButton
         ]
 
         for node in nodes {
@@ -563,7 +572,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             self.titleNode,
             self.noticeNode,
             self.phoneAndCountryNode,
-            self.contactSyncNode
+            self.contactSyncNode,
+            self.ggModeButton
         ]
         
         self.animationNode.layer.animateScale(from: 0.3, to: 1.0, duration: 0.3)
@@ -601,6 +611,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: the theme behind the login screens
+        self.ggLayout = (layout, navigationBarHeight) // GHOST: login with a QR code
         var insets = layout.insets(options: [])
         insets.top = layout.statusBarHeight ?? 20.0
         if let inputHeight = layout.inputHeight, !inputHeight.isZero {
@@ -608,7 +620,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
         
         let titleInset: CGFloat = layout.size.width > 320.0 ? 18.0 : 0.0
-        let additionalBottomInset: CGFloat = layout.size.width > 320.0 ? 80.0 : 10.0
+        var additionalBottomInset: CGFloat = layout.size.width > 320.0 ? 80.0 : 10.0
+        let ggModeHeight: CGFloat = self.account == nil ? 0.0 : 44.0 // GHOST: login with a QR code
+        additionalBottomInset += ggModeHeight // GHOST: see above
         
         self.titleNode.attributedText = NSAttributedString(string: self.account == nil ? self.strings.Login_NewNumber : self.strings.Login_PhoneTitle, font: Font.bold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
         self.titleActivateAreaNode.accessibilityLabel = self.titleNode.attributedText?.string ?? ""
@@ -679,6 +693,17 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
         
         transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
+        if self.account != nil { // GHOST: login with a QR code
+            let modeSize = self.ggModeButton.measure(CGSize(width: bandWidth - 32.0, height: ggModeHeight))
+            let modeY = self.ggQRNode != nil || self.proceedNode.isHidden ? layout.size.height - insets.bottom - ggModeHeight - 12.0 : buttonFrame.minY - ggModeHeight - 6.0
+            transition.updateFrame(node: self.ggModeButton, frame: CGRect(x: bandMinX + floorToScreenPixels((bandWidth - modeSize.width - 32.0) / 2.0), y: modeY, width: modeSize.width + 32.0, height: ggModeHeight))
+            if let qrNode = self.ggQRNode {
+                let top = max(navigationBarHeight, layout.statusBarHeight ?? 20.0) + 8.0
+                let frame = CGRect(x: bandMinX, y: top, width: bandWidth, height: max(1.0, modeY - 8.0 - top))
+                transition.updateFrame(node: qrNode, frame: frame)
+                qrNode.updateLayout(size: frame.size, transition: transition)
+            }
+        }
         
         self.animationNode.updateLayout(size: animationSize)
         
@@ -725,14 +750,50 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
     }
     
-    @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
-        if self.qrNode == nil {
-            let qrNode = ASImageNode()
-            qrNode.frame = CGRect(origin: CGPoint(x: 16.0, y: 64.0 + 16.0), size: CGSize(width: 200.0, height: 200.0))
-            self.qrNode = qrNode
-            self.addSubnode(qrNode)
-            
+    // GHOST: login with a QR code: the screen shows either the number or the code
+    private func ggUpdateModeButton() {
+        let title = self.ggQRNode == nil ? GGStrings.Login.withQRCode : GGStrings.Login.withPhone
+        self.ggModeButton.setTitle(title, with: Font.semibold(17.0), with: self.theme.list.itemAccentColor, for: .normal)
+        self.ggModeButton.accessibilityLabel = title
+        self.ggModeButton.accessibilityIdentifier = "Auth.PhoneEntry.QRButton"
+    }
+    
+    // GHOST: see above
+    @objc private func ggModePressed() {
+        guard !self.inProgress else {
+            return
+        }
+        let phoneNodes: [ASDisplayNode] = [self.animationNode, self.managedAnimationNode, self.titleNode, self.noticeNode, self.phoneAndCountryNode, self.contactSyncNode, self.proceedNode]
+        if let qrNode = self.ggQRNode {
+            self.ggQRNode = nil
+            self.exportTokenDisposable.set(nil)
+            qrNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak qrNode] _ in
+                qrNode?.removeFromSupernode()
+            })
+            for node in phoneNodes {
+                node.alpha = 1.0
+                node.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.25)
+            }
+            self.phoneAndCountryNode.isUserInteractionEnabled = true
+            self.proceedNode.isUserInteractionEnabled = true
+            self.activateInput()
+        } else {
+            let qrNode = GGAuthorizationQRNode(theme: self.theme)
+            self.ggQRNode = qrNode
+            self.insertSubnode(qrNode, belowSubnode: self.ggModeButton)
+            qrNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.25)
+            for node in phoneNodes {
+                node.alpha = 0.0
+                node.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2)
+            }
+            self.phoneAndCountryNode.isUserInteractionEnabled = false
+            self.proceedNode.isUserInteractionEnabled = false
+            self.view.endEditing(true)
             self.refreshQrToken()
+        }
+        self.ggUpdateModeButton()
+        if let (layout, navigationBarHeight) = self.ggLayout {
+            self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
         }
     }
     
@@ -767,17 +828,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                 tokenString = tokenString.replacingOccurrences(of: "+", with: "-")
                 tokenString = tokenString.replacingOccurrences(of: "/", with: "_")
                 let urlString = "tg://login?token=\(tokenString)"
-                let _ = (qrCode(string: urlString, color: .black, backgroundColor: .white, icon: .none)
-                |> deliverOnMainQueue).startStandalone(next: { _, generate in
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    
-                    let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 200.0, height: 200.0), boundingSize: CGSize(width: 200.0, height: 200.0), intrinsicInsets: UIEdgeInsets()))
-                    if let image = context?.generateImage() {
-                        strongSelf.qrNode?.image = image
-                    }
-                })
+                guard let ggQRNode = strongSelf.ggQRNode else { // GHOST: login with a QR code: only while it is shown
+                    strongSelf.exportTokenDisposable.set(nil)
+                    return
+                }
+                ggQRNode.show(url: urlString) // GHOST: see above
                 
                 let timestamp = Int32(Date().timeIntervalSince1970)
                 let timeout = max(5, token.validUntil - timestamp)
@@ -797,9 +852,24 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                     self?.refreshQrToken()
                 }))
                 strongSelf.refreshQrToken()
-            case .loggedIn, .passwordRequested:
+            case let .passwordRequested(account): // GHOST: login with a QR code: the password goes to the datacenter the code led to
+                strongSelf.exportTokenDisposable.set(nil)
+                if strongSelf.account !== account {
+                    strongSelf.account = account
+                    strongSelf.accountUpdated?(account)
+                }
+            case .loggedIn:
                 strongSelf.exportTokenDisposable.set(nil)
             }
+        }, error: { [weak self] _ in
+            // GHOST: login with a QR code: without a connection the code comes as soon as there is one
+            guard let self, self.ggQRNode != nil else {
+                return
+            }
+            self.exportTokenDisposable.set((Signal<Never, NoError>.complete()
+            |> delay(3.0, queue: .mainQueue())).startStrict(completed: { [weak self] in
+                self?.refreshQrToken()
+            }))
         }))
     }
 }
@@ -868,7 +938,7 @@ final class PhoneConfirmationController: ViewController {
             self.dimNode.backgroundColor = UIColor(white: 0.0, alpha: 0.4)
             
             self.backgroundNode = ASDisplayNode()
-            self.backgroundNode.backgroundColor = theme.list.itemBlocksBackgroundColor
+            self.backgroundNode.backgroundColor = GGAuthorizationStorm.cardColor(theme: theme) // GHOST: the theme's blocks are transparent
             self.backgroundNode.cornerRadius = 42.0
             
             self.textNode = ImmediateTextNode()

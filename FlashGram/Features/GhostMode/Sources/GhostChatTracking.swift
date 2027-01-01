@@ -61,7 +61,7 @@ enum GGGhostChatTracking {
             })
         case .didAppear:
             GGGhostPresence.shared.setActiveChat(peerId, account: account)
-            if GGGhostReadLedger.shared.hasKeptRead(account: account, peerId: peerId) && !GGGhostPolicy.hides(.readReceipts, peerId: peerId, account: account) {
+            if GGGhostReadLedger.shared.hasKeptRead(account: account, peerId: peerId) && !GGGhostPolicy.hidesHistoryRead(peerId: peerId, account: account) {
                 let _ = GGGhostExplicitReads.flushKeptReads(account: context.account, peerId: peerId).start()
             }
             GGGhostChatTracking.readHiddenTail(context: context, peerId: peerId)

@@ -621,7 +621,7 @@ private final class ContactContextExtractedContentSource: ContextExtractedConten
 
 public func presentContactAccessPicker(context: AccountContext) {
     #if !targetEnvironment(macCatalyst)   // the limited-access contacts picker (contactAccessPicker) is iOS 18's; macOS has no limited contacts access
-    if #available(iOS 18.0, *), let rootViewController = context.sharedContext.mainWindow?.viewController?.view.window?.rootViewController {
+    if #available(iOS 18.0, *), !ProcessInfo.processInfo.isMacCatalystApp, let rootViewController = context.sharedContext.mainWindow?.viewController?.view.window?.rootViewController {
         var dismissImpl: (() -> Void)?
         let pickerView = ContactAccessPickerHostingView(completionHandler: { [weak rootViewController] ids in
             DispatchQueue.main.async(execute: {

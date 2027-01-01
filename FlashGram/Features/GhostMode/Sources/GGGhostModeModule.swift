@@ -2,6 +2,7 @@ import Foundation
 import SwiftSignalKit
 import TelegramCore
 import GGCore
+import GGHooks
 import GGFeaturesShared
 
 /// Entry point of the GGGhostMode feature module. Owner: W2-1.
@@ -29,6 +30,15 @@ public enum GGGhostModeModule {
                 GGGhostBlockedPeers.shared.clear(account: account)
             }
         }, order: 100)
+
+        GGLifecycleHooks.applicationWillResignActive.register({
+            GGGhostAccounts.shared.sendReadsNow()
+        }, order: 100)
+        GGForegroundTaskScheduler.shared.register(id: "ghostMode.readSync", minimumInterval: 60.0, delay: 2.0, task: { done in
+            GGGhostAccounts.shared.applyReadsAgain()
+            done()
+            return EmptyDisposable
+        })
 
         // Throttled work on return to the app (never on every activation, never in the background):
         // the blocked lists of the accounts that hide them, and «Прочитать локально» re-applied

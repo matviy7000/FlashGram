@@ -114,6 +114,10 @@ final class F1CenterModel: ObservableObject {
     @Published private(set) var tab: F1Tab = .home
     let turn = F1TabMotion(count: F1Tab.allCases.count)
     @Published var path: [F1Route] = []
+    /// What the buttons of a Mac's window take of the header.
+    @Published var windowInset: CGFloat = 0
+    /// A window with room for three cards in a row.
+    @Published var fitsThreeCards = false
     @Published var year: Int
     @Published var years: [Int] = []
     @Published var season: F1Season?

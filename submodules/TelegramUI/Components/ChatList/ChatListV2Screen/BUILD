@@ -11,6 +11,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//FlashGram/GGCore:GGCore",
         "//submodules/AccountContext:AccountContext",
         "//submodules/Display:Display",
         "//submodules/ComponentFlow:ComponentFlow",

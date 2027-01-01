@@ -52,13 +52,24 @@ final class F1FullScreenController: ViewController {
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
         self.host.view.frame = CGRect(origin: .zero, size: layout.size)
-        let insets = EdgeInsets(top: max(layout.statusBarHeight ?? 0, layout.safeInsets.top), leading: layout.safeInsets.left,
+        // The title stands below the buttons of a Mac's window.
+        let buttons: CGFloat = isRunningOnMac ? 28 : 0
+        let insets = EdgeInsets(top: max(layout.statusBarHeight ?? 0, layout.safeInsets.top, buttons), leading: layout.safeInsets.left,
                                 bottom: max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom), trailing: layout.safeInsets.right)
         if self.layout.insets != insets { self.layout.insets = insets }
     }
 
     override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
         if !f1Dismiss(from: self, animated: flag, completion: completion) { super.dismiss(animated: flag, completion: completion) }
+    }
+}
+
+extension F1FullScreenController: KeyShortcutResponder {
+    var keyShortcuts: [KeyShortcut] {
+        guard let navigation = self.navigationController as? NavigationController, navigation.viewControllers.last === self else { return [] }
+        return [KeyShortcut(input: UIKeyCommand.inputEscape, action: { [weak self, weak navigation] in
+            if let self { navigation?.filterController(self, animated: true) }
+        })]
     }
 }
 

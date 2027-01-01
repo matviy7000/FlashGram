@@ -249,7 +249,7 @@ struct F1ProfileView: View {
             guard !Task.isCancelled else { return }
             races = r ?? []; years = (c ?? []).compactMap { $0["season"].int }.sorted(by: >); failed = r == nil || c == nil; loading = false
         }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
@@ -295,7 +295,7 @@ struct F1MeView: View {
             }
         }
         F1Card(colors: colors) {
-            ForEach([(GGStrings.Formula1.quiz, "questionmark.circle", F1Route.quiz), (GGStrings.Formula1.reaction, "bolt.fill", .reaction), (GGStrings.Formula1.predictions, "trophy", .predictions), (GGStrings.Formula1.achievements, "medal", .achievements), (GGStrings.Formula1.recap, "chart.bar", .recap), (GGStrings.Formula1.widgets, "rectangle.split.2x2", .widgets), (GGStrings.Formula1.preferences, "gearshape", .preferences)], id: \.0) { title, icon, route in
+            ForEach([(GGStrings.Formula1.quiz, "questionmark.circle", F1Route.quiz), (GGStrings.Formula1.reaction, "bolt.fill", .reaction), (GGStrings.Formula1.predictions, "trophy", .predictions), (GGStrings.Formula1.achievements, "medal", .achievements), (GGStrings.Formula1.recap, "chart.bar", .recap), (GGStrings.Formula1.widgets, "rectangle.split.2x2", .widgets), (GGStrings.Formula1.preferences, "gearshape", .preferences)].filter { !GGCore.isMac || $0.2 != .widgets }, id: \.0) { title, icon, route in
                 Button { model.push(route) } label: { F1Row(title: title, symbol: icon, colors: colors) }.buttonStyle(F1PressStyle())
             }
         }
@@ -358,7 +358,10 @@ struct F1PreferencesView: View {
                     Task { await F1Reminders.reconcile(account: model.account, events: model.currentEvents, preferences: model.preferences) }
                 }
             Toggle(GGStrings.Formula1.liveAlerts, isOn: model.binding(\.liveAlerts))
-            F1Action(title: GGStrings.Formula1.widgets, symbol: "rectangle.split.2x2", colors: colors) { model.push(.widgets) }
+            // The widgets are an extension of the iPhone's app.
+            if !GGCore.isMac {
+                F1Action(title: GGStrings.Formula1.widgets, symbol: "rectangle.split.2x2", colors: colors) { model.push(.widgets) }
+            }
         }
         F1Card(colors: colors) {
             Text(GGStrings.Formula1.gateway).font(.headline)
@@ -417,7 +420,7 @@ struct F1NewsView: View {
                         Text(item.title).font(.headline).foregroundColor(colors.primary)
                         Text(item.source + (item.date.map { " · " + model.date($0) } ?? "")).font(.caption).foregroundColor(colors.secondary)
                     }
-                }
+                }.f1Card()
             }
             F1Action(title: GGStrings.Formula1.refresh, symbol: "arrow.clockwise", colors: colors) { Task { await model.loadNews(force: true) } }
             .task { await model.loadNews() }
@@ -497,7 +500,7 @@ struct F1QuizView: View {
         }
         .padding(2)
         .onAppear { questionIndex = questions.firstIndex { answers[$0.id] == nil } ?? questions.count }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 
     private func questionText(_ key: Int) -> String {
@@ -612,7 +615,7 @@ struct F1RecapView: View {
                     share = F1ShareImage(title: GGStrings.Formula1.recap + " " + String(season.year), subtitle: cards[index].0, lines: [cards[index].1, cards[index].2], source: GGStrings.Formula1.seasonSource, colors: colors)
                     model.edit({ $0.sharedCount += 1 }, publish: false)
                 }
-            }.sheet(item: $share) { F1ShareSheet(image: $0.image) }
+            }.f1Share($share)
         } else {
             F1Empty(text: GGStrings.Formula1.hidden, colors: colors)
             F1Action(title: GGStrings.Formula1.revealSeason, symbol: "eye", colors: colors) { model.edit { $0.preferences.revealedSeasons.insert(model.year) } }
@@ -697,6 +700,43 @@ struct F1ShareImage: Identifiable {
                 draw(line, y: 272 + CGFloat(index) * 76, size: 31, weight: .semibold, color: primary, height: 68)
             }
             draw(source, y: height - 48, size: 25, weight: .regular, color: secondary, height: 40)
+        }
+    }
+}
+
+extension View {
+    /// Offers the picture to other apps once there is one.
+    @ViewBuilder func f1Share(_ share: Binding<F1ShareImage?>) -> some View {
+        if GGCore.isMac {
+            // The system's share menu, which does not live in a sheet there.
+            self.background(F1ShareMenu(share: share))
+        } else {
+            self.sheet(item: share) { F1ShareSheet(image: $0.image) }
+        }
+    }
+}
+
+private struct F1ShareMenu: UIViewRepresentable {
+    @Binding var share: F1ShareImage?
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        guard let image = self.share?.image else { return }
+        DispatchQueue.main.async {
+            guard self.share != nil else { return }
+            self.share = nil
+            var next: UIResponder? = view
+            while let responder = next, !(responder is UIViewController) { next = responder.next }
+            guard let controller = next as? UIViewController, controller.presentedViewController == nil else { return }
+            let menu = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+            menu.popoverPresentationController?.sourceView = controller.view
+            menu.popoverPresentationController?.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
+            controller.present(menu, animated: true)
         }
     }
 }

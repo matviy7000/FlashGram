@@ -56,7 +56,6 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
     private let lockChanges = MetaDisposable()
     private let themeChanges = MetaDisposable()
     private var lastRowsRevision: Int?
-    private var playbackRequest = UUID()
 
     public func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
         self.interfaceController = interfaceController
@@ -88,7 +87,6 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
     }
 
     public func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
-        self.playbackRequest = UUID()
         self.interfaceController = nil
         self.session = nil
         self.accountLocked = true
@@ -108,7 +106,6 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
             self.refreshLists()
             return
         }
-        self.playbackRequest = UUID()
         self.sessionChanges.set(nil)
         self.lockChanges.set(nil)
         self.session = newSession
@@ -127,7 +124,6 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
         self.lockChanges.set((session.context.sharedContext.appLockContext.isPasscodeLocked
         |> deliverOnMainQueue).start(next: { [weak self, weak session] locked in
             guard let self, let session, self.session === session else { return }
-            if locked { self.playbackRequest = UUID() }
             self.accountLocked = locked
             self.refreshLists()
         }))
@@ -218,7 +214,7 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
         }
         return self.pageItems(tracks, page: page, leading: [playAll, shuffle], state: state, route: { .playlist(id: playlist.id, downloadedOnly: downloadedOnly, page: $0) }) { track in
             let downloaded = GGMusicLibrary.isOffline(track, context: session.context)
-            let detail = [track.performer, downloaded ? GGStrings.Music.offlineLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            let detail = track.performer
             return self.action(track.title, detail: detail.isEmpty ? nil : detail, symbol: downloaded ? "arrow.down.circle.fill" : "music.note") { [weak self, weak session] in
                 guard let self, let session else { return }
                 self.playTrack(track.id, playlistID: playlist.id, session: session, downloadedOnly: downloadedOnly)
@@ -283,25 +279,8 @@ public final class GGMusicCarPlaySceneDelegate: UIResponder, CPTemplateApplicati
         guard self.session === session, !self.accountLocked,
               let playlist = session.playlists.first(where: { $0.id == playlistID }),
               let track = playlist.tracks.first(where: { $0.id == id }) else { return }
-        self.playbackRequest = UUID()
-        let request = self.playbackRequest
-        if track.externalURL == nil {
-            if session.playCarPlayTrack(id: id, playlistID: playlistID, downloadedOnly: downloadedOnly, shuffled: shuffled) {
-                self.showNowPlaying()
-            } else {
-                self.showPlaybackError()
-            }
-        } else if !downloadedOnly {
-            // The same recording lookup used on the phone; never open web pages on
-            // a vehicle display. A new selection or disconnection cancels this intent.
-            let mayStart = { [weak self, weak session] in
-                guard let self, let session else { return false }
-                return self.session === session && !self.accountLocked && self.interfaceController != nil && self.playbackRequest == request
-            }
-            session.playRecording(track, mayStart: mayStart) { [weak self] started in
-                guard let self, mayStart() else { return }
-                if started { self.showNowPlaying() } else { self.showPlaybackError() }
-            }
+        if track.isPlayable, session.playCarPlayTrack(id: id, playlistID: playlistID, downloadedOnly: downloadedOnly, shuffled: shuffled) {
+            self.showNowPlaying()
         } else {
             self.showPlaybackError()
         }
@@ -400,15 +379,9 @@ public final class GGMusicPlayMediaIntentHandler: NSObject, INPlayMediaIntentHan
                     completion(INPlayMediaIntentResponse(code: .failure, userActivity: nil))
                     return
                 }
-                if track.externalURL == nil {
-                    let started = session.playCarPlayTrack(id: track.id, playlistID: playlist.id, downloadedOnly: false, shuffled: shuffled)
-                    completion(INPlayMediaIntentResponse(code: started ? .success : .failure, userActivity: nil))
-                } else {
-                    // Do not leave Siri waiting on a lookup that a different user
-                    // selection can supersede. Report that playback is preparing.
-                    session.playRecording(track, mayStart: { GGMusicCarPlayBridge.session === session }) { _ in }
-                    completion(INPlayMediaIntentResponse(code: .inProgress, userActivity: nil))
-                }
+                // A song of a service is being found: Siri does not wait for it.
+                let started = session.playCarPlayTrack(id: track.id, playlistID: playlist.id, downloadedOnly: false, shuffled: shuffled)
+                completion(INPlayMediaIntentResponse(code: !started ? .failure : track.externalURL == nil ? .success : .inProgress, userActivity: nil))
             })
         }
     }

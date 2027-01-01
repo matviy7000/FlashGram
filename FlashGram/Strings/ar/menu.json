@@ -275,5 +275,22 @@
   "menu.assistant.aboutChatsInfo": "أفتح الدردشة المطلوبة وأجهّز النص. أنت من يرسله دائمًا.",
   "menu.assistant.aboutRace": "فورمولا 1",
   "menu.assistant.aboutRaceInfo": "أخبرك بموعد السباق القادم ومن يتصدّر البطولة.",
-  "menu.assistant.aboutStart": "جرّب"
+  "menu.assistant.aboutStart": "جرّب",
+  "menu.assistant.tabFixed": "تبقى «الدردشات» و«الإعدادات» دائمًا في الشريط السفلي.",
+  "menu.assistant.placeContacts": "جهات الاتصال",
+  "menu.assistant.placeSaved": "الرسائل المحفوظة",
+  "menu.assistant.placeCalls": "المكالمات",
+  "menu.assistant.placeProfile": "الملف الشخصي",
+  "menu.assistant.placeNotifications": "الإشعارات والأصوات",
+  "menu.assistant.placePrivacy": "الخصوصية والأمان",
+  "menu.assistant.placeStorage": "البيانات والتخزين",
+  "menu.assistant.placeAppearance": "المظهر",
+  "menu.assistant.placeFolders": "مجلدات الدردشة",
+  "menu.assistant.placeLanguage": "اللغة",
+  "menu.assistant.placePowerSaving": "توفير الطاقة",
+  "menu.assistant.placeTelegramSettings": "إعدادات Telegram",
+  "menu.assistant.done": "تم.",
+  "menu.assistant.opening": "أفتح «{name}».",
+  "menu.assistant.playing": "أشغّل: {name}",
+  "menu.assistant.telegramPlace": "هذا في إعدادات Telegram: «{name}»."
 }

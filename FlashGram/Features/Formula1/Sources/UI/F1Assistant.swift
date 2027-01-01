@@ -18,7 +18,7 @@ enum F1Assistant {
             guard let next = season?.next(at: now) else { return nil }
             func line(_ session: F1Session) -> String {
                 let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: GGLocalization.shared.languageCode)
+                formatter.locale = Locale(identifier: GGLocalization.shared.activeLookupLanguage)
                 formatter.timeZone = preferences.formattedZone(session)
                 formatter.setLocalizedDateFormatFromTemplate(session.hasTime ? "EEEE d MMMM jm" : "EEEE d MMMM")
                 return session.title + " · " + formatter.string(from: session.start)
@@ -26,7 +26,7 @@ enum F1Assistant {
             var lines = [line(next.session)]
             if let race = next.event.race, race.id != next.session.id { lines.append(line(race)) }
             let relative = RelativeDateTimeFormatter()
-            relative.locale = Locale(identifier: GGLocalization.shared.languageCode)
+            relative.locale = Locale(identifier: GGLocalization.shared.activeLookupLanguage)
             lines.append(relative.localizedString(for: next.session.start, relativeTo: now))
             return GGAssistantHooks.Answer(title: next.event.name, detail: lines.joined(separator: "\n"))
         case .championship:

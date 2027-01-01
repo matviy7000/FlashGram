@@ -79,10 +79,10 @@ final class ConcurrentManagedAudioSessionTests: XCTestCase {
     /// Pushes a client that records activations and deactivations. With `requestSession` it asks
     /// for the session on activation the way most clients do (`setupAndActivate`).
     @discardableResult
-    private func push(_ session: ManagedAudioSession, _ name: String, _ type: ManagedAudioSessionType, outputMode: AudioSessionOutputMode = .system, once: Bool = false, recordsDuringCalls: Bool = false, restartsAudioOnActivation: Bool = false, requestSession: Bool = true, synchronousDeactivation: Bool = false) -> TestClient {
+    private func push(_ session: ManagedAudioSession, _ name: String, _ type: ManagedAudioSessionType, outputMode: AudioSessionOutputMode = .system, once: Bool = false, recordsDuringCalls: Bool = false, restartsAudioOnActivation: Bool = false, keepsSessionWhenIdle: Bool = false, fallbackPlayback: Bool = false, requestSession: Bool = true, synchronousDeactivation: Bool = false) -> TestClient {
         let client = TestClient(name)
         self.clients.append(client)
-        client.disposable = session.push(audioSessionType: type, outputMode: outputMode, once: once, recordsDuringCalls: recordsDuringCalls, restartsAudioOnActivation: restartsAudioOnActivation, manualActivate: { [weak client] control in
+        client.disposable = session.push(params: ManagedAudioSessionClientParams(audioSessionType: type, outputMode: outputMode, once: once, restartsAudioOnActivation: restartsAudioOnActivation, recordsDuringCalls: recordsDuringCalls, fallbackPlayback: fallbackPlayback, keepsSessionWhenIdle: keepsSessionWhenIdle, manualActivate: { [weak client] control in
             client?.record("activated", control: control)
             if requestSession {
                 control.setupAndActivate(synchronous: false, { _ in })
@@ -98,16 +98,196 @@ final class ConcurrentManagedAudioSessionTests: XCTestCase {
                 }
                 return EmptyDisposable
             }
-        })
+        }, headsetConnectionStatusChanged: { _ in }, availableOutputsChanged: { _, _ in }))
         return client
     }
 
-    private func settle() {
+    private func settle(_ seconds: Double = 0.3) {
         let settled = self.expectation(description: "settled")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             settled.fulfill()
         }
-        self.wait(for: [settled], timeout: 2.0)
+        self.wait(for: [settled], timeout: seconds + 2.0)
+    }
+
+    // MARK: - Music while nothing sounds (GHOST)
+
+    private func pushSong(_ session: ConcurrentManagedAudioSession, _ name: String) -> TestClient {
+        session.setIdlePlayback(.continuing)
+        let song = self.push(session, name, .play(mixWithOthers: false), restartsAudioOnActivation: true, keepsSessionWhenIdle: true)
+        self.settle()
+        return song
+    }
+
+    private func isActive(_ session: ConcurrentManagedAudioSession) -> Bool {
+        let values = CollectedValues<Bool>()
+        let disposable = session.isActive().start(next: { values.append($0) })
+        self.settle(0.1)
+        disposable.dispose()
+        return values.values.last ?? false
+    }
+
+    // Giving the session up takes the player from the lock screen, and the headphones' Play finds nobody.
+    func testPausedMusicKeepsTheSessionButNotTheAppRunning() {
+        let (session, backend) = self.makeSession()
+        let song = self.pushSong(session, "song")
+        backend.clearLog()
+        session.setIdlePlayback(.paused)
+        song.disposable?.dispose()
+        self.settle(0.6)
+        session.dropAll()
+        self.settle(1.2)
+        XCTAssertFalse(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+        XCTAssertFalse(self.isActive(session))
+        let again = self.pushSong(session, "again")
+        XCTAssertEqual(again.activations, 1)
+        XCTAssertTrue(self.isActive(session))
+        session.setIdlePlayback(.none)
+        again.disposable?.dispose()
+        self.settle(1.4)
+        XCTAssertTrue(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+    }
+
+    func testTheSessionOutlivesTheGapBetweenTwoSongs() {
+        let (session, backend) = self.makeSession()
+        let song = self.pushSong(session, "one")
+        backend.clearLog()
+        song.disposable?.dispose()
+        self.settle(1.5)
+        XCTAssertFalse(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+        XCTAssertTrue(self.isActive(session))
+        let next = self.pushSong(session, "two")
+        XCTAssertEqual(next.activations, 1)
+        XCTAssertEqual(next.deactivations, 0)
+    }
+
+    func testAVideoAfterPausedMusicReleasesTheSession() {
+        let (session, backend) = self.makeSession()
+        session.setIdlePlayback(.paused)
+        let video = self.push(session, "video", .play(mixWithOthers: false), restartsAudioOnActivation: true)
+        self.settle()
+        video.disposable?.dispose()
+        self.settle(1.4)
+        XCTAssertTrue(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+    }
+
+    func testPlayAfterAnotherAppTookTheKeptSession() {
+        let (session, _) = self.makeSession()
+        let song = self.pushSong(session, "one")
+        session.setIdlePlayback(.paused)
+        song.disposable?.dispose()
+        self.settle(1.3)
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        XCTAssertFalse(self.isActive(session))
+        let again = self.pushSong(session, "two")
+        XCTAssertEqual(again.activations, 1)
+        XCTAssertTrue(self.isActive(session))
+    }
+
+    /// The inaudible sound that keeps a sideloaded app connected while it is in the background.
+    private func pushDeliverySound(_ session: ConcurrentManagedAudioSession) -> TestClient {
+        let sound = self.push(session, "delivery", .play(mixWithOthers: true), restartsAudioOnActivation: true, fallbackPlayback: true)
+        self.settle()
+        return sound
+    }
+
+    private func mixes(_ backend: RecordingAudioSessionBackend) -> Bool? {
+        return backend.configuration?.isMixable
+    }
+
+    // In a session that mixes, iOS gives the headphones' button to another app.
+    func testPausedMusicKeepsItsPlaceBesideTheDeliverySound() {
+        let (session, backend) = self.makeSession()
+        let delivery = self.pushDeliverySound(session)
+        XCTAssertEqual(self.mixes(backend), true)
+        let song = self.pushSong(session, "song")
+        XCTAssertEqual(self.mixes(backend), false)
+        backend.clearLog()
+        song.disposable?.dispose()
+        session.setIdlePlayback(.paused)
+        self.settle(0.6)
+        session.dropAll()
+        self.settle(1.4)
+        XCTAssertEqual(self.mixes(backend), false)
+        XCTAssertFalse(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+        XCTAssertTrue(self.isActive(session))
+        let again = self.pushSong(session, "again")
+        XCTAssertEqual(again.activations, 1)
+        XCTAssertEqual(self.mixes(backend), false)
+        XCTAssertEqual(delivery.deactivations, 1)
+    }
+
+    // For a button that iOS chooses by what it hears, the delivery sound stops too. The session stays.
+    func testPausedMusicKeepsTheSessionWhenTheDeliverySoundStops() {
+        let (session, backend) = self.makeSession()
+        let delivery = self.pushDeliverySound(session)
+        let song = self.pushSong(session, "song")
+        song.disposable?.dispose()
+        session.setIdlePlayback(.paused)
+        self.settle()
+        backend.clearLog()
+        delivery.disposable?.dispose()
+        self.settle(1.4)
+        XCTAssertFalse(backend.log.contains(where: { $0.contains("deactivate") }), "\(backend.log)")
+        XCTAssertFalse(self.isActive(session))
+        XCTAssertEqual(self.mixes(backend), false)
+    }
+
+    // The headphones went away, or the music was closed.
+    func testMusicThatGivesWayLeavesASessionThatMixes() {
+        let (session, backend) = self.makeSession()
+        let delivery = self.pushDeliverySound(session)
+        let song = self.pushSong(session, "song")
+        song.disposable?.dispose()
+        session.setIdlePlayback(.none)
+        self.settle()
+        XCTAssertEqual(self.mixes(backend), true)
+        XCTAssertEqual(delivery.deactivations, 0)
+        XCTAssertTrue(self.isActive(session))
+    }
+
+    func testAnotherAppTakesThePlaceOfPausedMusicAndMessagesGoOn() {
+        let (session, backend) = self.makeSession()
+        let delivery = self.pushDeliverySound(session)
+        let song = self.pushSong(session, "song")
+        song.disposable?.dispose()
+        session.setIdlePlayback(.paused)
+        self.settle()
+        session.handleSystemInterruption(began: true, shouldResume: false)
+        self.settle()
+        XCTAssertEqual(self.mixes(backend), true)
+        XCTAssertEqual(delivery.activations, 2)
+        XCTAssertTrue(self.isActive(session))
+        // The end of it may come much later, or never.
+        session.handleSystemInterruption(began: false, shouldResume: true)
+        self.settle()
+        XCTAssertEqual(delivery.activations, 2)
+        let again = self.pushSong(session, "again")
+        XCTAssertEqual(again.activations, 1)
+        XCTAssertEqual(self.mixes(backend), false)
+    }
+
+    func testTheGapBetweenTwoSongsKeepsItsPlaceBesideTheDeliverySound() {
+        let (session, backend) = self.makeSession()
+        _ = self.pushDeliverySound(session)
+        let song = self.pushSong(session, "one")
+        song.disposable?.dispose()
+        self.settle(1.4)
+        XCTAssertEqual(self.mixes(backend), false)
+        XCTAssertEqual(self.pushSong(session, "two").activations, 1)
+    }
+
+    // iOS tells a suspended app that its session has ended only when it runs again, which can be after the Play that woke it.
+    func testALateSuspensionNoticeDoesNotStopTheSongThatWokeTheApp() {
+        let (session, _) = self.makeSession()
+        let song = self.pushSong(session, "woken")
+        session.handleSystemDeactivation()
+        self.settle()
+        XCTAssertEqual(song.activations, 2)
+        XCTAssertEqual(song.deactivations, 0)
+        session.handleSystemDeactivation()
+        self.settle()
+        XCTAssertEqual(song.deactivations, 1)
     }
 
     // MARK: - What coexists

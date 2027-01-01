@@ -117,7 +117,7 @@ enum F1WidgetSection: String {
         guard #available(iOS 16.0, *) else { return [.systemSmall, .systemMedium, .systemLarge] }
         switch self {
         case .garage: return [.systemSmall, .systemMedium, .systemLarge]
-        case .next: return [.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular, .accessoryCircular]
+        case .next: return [.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular]
         case .teams: return [.systemSmall, .accessoryRectangular]
         default: return [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular]
         }
@@ -595,21 +595,6 @@ struct F1WidgetContent: View {
         switch self.family {
         case .accessoryInline:
             Text(([self.state.map { F1WidgetText.short($0.title) } ?? "Formula 1"] + (days.map { [$0 > 0 ? GGStrings.Formula1.daysToGo(count: $0) : GGStrings.Formula1.raceToday] } ?? [])).joined(separator: " · "))
-        case .accessoryCircular:
-            ZStack {
-                AccessoryWidgetBackground()
-                if let days, days > 0 {
-                    VStack(spacing: -1) {
-                        Text(String(days)).font(.system(size: 23, weight: .bold)).minimumScaleFactor(0.6)
-                        Text(F1WidgetText.daysToGo(days)).font(.system(size: 9, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 5)
-                    }
-                } else {
-                    VStack(spacing: 1) {
-                        Image(systemName: "flag.checkered").font(.system(size: 18, weight: .bold))
-                        if race != nil { Text(GGStrings.Formula1.raceToday).font(.system(size: 9, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 5) }
-                    }
-                }
-            }
         default:
             self.rectangle(race)
         }
@@ -619,14 +604,9 @@ struct F1WidgetContent: View {
     @ViewBuilder private func rectangle(_ race: Date?) -> some View {
         if let state = self.state {
             if self.section == .next {
-                HStack(spacing: 9) {
-                    if let geometry = self.circuit(state) { F1CircuitArt(geometry: geometry, tint: .white, dimensional: false).frame(width: 52, height: 52) }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(F1WidgetText.short(state.title)).font(.system(size: 15, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
-                        Text(race.map { F1WidgetText.moment($0, hasTime: state.raceHasTime ?? true) } ?? state.subtitle).font(.system(size: 12.5, weight: .medium)).lineLimit(2).minimumScaleFactor(0.75).opacity(0.85)
-                    }
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                let days = race.map { F1WidgetText.days(self.entry.date, $0) }
+                F1NextRaceView(title: F1WidgetText.short(state.title), moment: race.map { F1WidgetText.moment($0, hasTime: state.raceHasTime ?? true) } ?? state.subtitle,
+                               geometry: self.circuit(state), days: days, daysLabel: days.map(F1WidgetText.daysToGo) ?? "", todayLabel: GGStrings.Formula1.raceToday)
             } else if state.hidden && self.section != .weekend && self.section != .quiz {
                 Text(state.hiddenLabel).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {

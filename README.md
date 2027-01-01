@@ -11,15 +11,16 @@ FlashGram is an unofficial Telegram client for iPhone (iOS 15 and later). It is 
 ## Features
 
 - **Flash and Reverse-Flash themes** with a living storm: moving clouds and lightning in chats, lists, profiles and players.
-- **Music.** Search in YouTube Music, playlists, tracks from Telegram channels and public Spotify playlists, offline files, lyrics, an equalizer and a sleep timer.
+- **Music.** Search in YouTube Music, playlists, tracks from Telegram channels and public Spotify playlists, offline files, lyrics, an equalizer and a sleep timer. Songs play at once, without being downloaded first.
 - **Formula 1** in its own tab: calendar, timing, standings, 3D cars and circuits, the 22 drivers and a start-light reaction game.
 - **Widgets** for the Home Screen and Lock Screen: a turning 3D car of the team you choose, sessions, standings and the music player, which iOS 26 also shows in CarPlay.
-- **FlashGram AI**, an assistant whose model runs on the iPhone after a download. It finds and changes FlashGram's settings.
+- **FlashGram AI**, an assistant whose model runs on the iPhone after a download. It understands plain speech: it finds and changes FlashGram's settings, removes tabs of the bottom bar and brings them back, plays music and opens chats. It answers in the language you write in.
 - **Ghost mode and privacy.** Read messages and view stories without marking them, hide "typing", put a passcode or Face ID on chosen chats, keep a secret folder.
 - **Messages.** Deleted and edited messages are kept, translation before sending, word replacement, chat export to HTML and JSON.
 - **Voice and camera.** Voice presets, transcription on the device, camera masks for calls and video messages, call recording.
 - **VPN by subscription** through your own VLESS servers.
 - **Signing Manager (AltStore)** signs, installs and renews apps with your Apple ID or your own certificate.
+- **Share → FlashGram** in other apps sends a photo, a file, a link or a text to any chat (in builds with the widgets).
 
 The interface is available in English, Ukrainian, Russian and Arabic.
 
@@ -29,7 +30,7 @@ There is no App Store version. GitHub can build the app for you:
 
 1. Fork this repository.
 2. Create your own API ID and hash at [my.telegram.org](https://my.telegram.org) and add them in **Settings → Secrets and variables → Actions** as `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`.
-3. Open **Actions → Build FlashGram → Run workflow**. Turn on `include_widgets` if you want the widgets.
+3. Open **Actions → Build FlashGram → Run workflow**. Turn on `include_widgets` if you want the widgets and **Share → FlashGram**.
 4. When the build is done, download `FlashGram.ipa` from **Artifacts** and install it with any sideloading tool, which signs it with your Apple ID.
 
 Step by step, in Ukrainian: [build-system/BUILD-WITHOUT-MAC.md](build-system/BUILD-WITHOUT-MAC.md).
@@ -51,6 +52,20 @@ build-system/FlashGramBuildRelease.sh 1   # iPhone, build number 1
 ```
 
 The iPhone build needs a distribution certificate and provisioning profiles in `build-system/flashgram-codesigning/` (or in the folder that `GG_CODESIGN` names) and writes `build-output/ipa/FlashGram.ipa`.
+
+### FlashGram for the Mac
+
+The same app also runs on a Mac with Apple silicon (macOS 12 and later). It is packed from the iPhone build and has no Formula 1 and no Signing Manager:
+
+```sh
+export TELEGRAM_API_ID=…  TELEGRAM_API_HASH=…
+python3 build-system/Make/FlashGramCloudBuild.py --configuration release_arm64 --override-xcode-version --ipa-output build-output/ipa/FlashGram.ipa
+python3 build-system/FlashGramMac.py build-output/ipa/FlashGram.ipa build-output/mac/FlashGram.app --dmg
+```
+
+In its window the chat folders form a column at the side, the music takes the whole window, and a two-finger click on a message or a chat opens its menu.
+
+The app runs in the macOS sandbox: its chats and files are in a folder of its own, and it reads other files only when you choose them.
 
 ## Where things are
 

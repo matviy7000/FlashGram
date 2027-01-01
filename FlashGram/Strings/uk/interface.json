@@ -310,5 +310,10 @@
   "interface.tabBar.renameTitle": "Назва вкладки",
   "interface.tabBar.resetText": "Порядок, назви та приховані вкладки повернуться як у Telegram.",
   "interface.tabBar.tabsFooter": "Перетягніть вкладку за ≡, щоб змінити порядок. Натисніть на неї, щоб перейменувати або сховати. «Чати» й «Налаштування» сховати не можна.",
-  "interface.tabBar.tabsHeader": "Порядок і назви"
+  "interface.tabBar.tabsHeader": "Порядок і назви",
+  "interface.tabBar.contactsTab": "Вкладка «Контакти»",
+  "interface.tabBar.callsTab": "Вкладка «Дзвінки»",
+  "interface.tabBar.musicTab": "Вкладка «Музика»",
+  "interface.menu.foldersAtSide": "Папки збоку",
+  "interface.menu.foldersAtSideInfo": "Стовпчик із папками ліворуч від чатів, як у Telegram для macOS"
 }

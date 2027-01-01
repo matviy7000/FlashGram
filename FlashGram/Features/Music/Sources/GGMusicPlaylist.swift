@@ -76,6 +76,8 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     private var tracks: [GGMusicTrack]
     private let resolver: (GGMusicTrack) -> Signal<FileMediaReference?, NoError>
     private let albumArtResolver: ((GGMusicTrack, FileMediaReference) -> Signal<SharedMediaPlaybackAlbumArt?, NoError>)?
+    /// Whether a song can sound now. Without a connection the queue goes on with the downloaded songs.
+    private let isAvailable: (GGMusicTrack) -> Bool
     private var addedTracks: [GGMusicTrack] = []
     private var addedResolvers: [String: () -> Signal<FileMediaReference?, NoError>] = [:]
     private var playNextIDs: [String] = []
@@ -92,13 +94,17 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
     private var invalidated = false
     private let promise = GGMusicValue<SharedMediaPlaylistState>()
     var currentItemDisappeared: (() -> Void)?
+    /// The song somebody has chosen, when it gives no sound.
+    private(set) var failedTrack: GGMusicTrack?
 
     init(id: String, tracks: [GGMusicTrack], startId: String, session: GGMusicSession? = nil,
          albumArt: ((GGMusicTrack, FileMediaReference) -> Signal<SharedMediaPlaybackAlbumArt?, NoError>)? = nil,
+         isAvailable: @escaping (GGMusicTrack) -> Bool = { _ in true },
          resolver: @escaping (GGMusicTrack) -> Signal<FileMediaReference?, NoError>) {
         self.identity = GGMusicPlaylistIdentity(value: id, session: session)
-        self.tracks = tracks.filter { $0.externalURL == nil }
+        self.tracks = tracks.filter(\.isPlayable)
         self.albumArtResolver = albumArt
+        self.isAvailable = isAvailable
         self.resolver = resolver
         self.indices = Array(self.tracks.indices)
         self.position = self.tracks.firstIndex(where: { $0.id == startId }) ?? 0
@@ -127,7 +133,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
 
     @discardableResult
     func playNext(_ track: GGMusicTrack, resolve: (() -> Signal<FileMediaReference?, NoError>)? = nil) -> Bool {
-        guard !self.invalidated, !self.ended, track.externalURL == nil,
+        guard !self.invalidated, !self.ended, track.isPlayable,
               let current = self.selectedTrack, current.id != track.id else { return false }
         if !self.tracks.contains(where: { $0.id == track.id }) {
             self.indices.append(self.tracks.count)
@@ -161,7 +167,9 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         self.promise.set(SharedMediaPlaylistState(loading: self.loading, playedToEnd: self.ended, item: self.current, nextItem: self.track(at: self.position + 1).map { GGMusicPlaybackItem(track: $0, reference: nil) }, previousItem: self.track(at: self.position - 1).map { GGMusicPlaybackItem(track: $0, reference: nil) }, order: self.order, looping: self.looping))
     }
 
-    private func loadCurrent() {
+    /// `skipped` counts the songs in a row that could not be played while the queue goes on by itself. It is `nil` for the
+    /// song somebody has chosen: that one never turns into another.
+    private func loadCurrent(skipped: Int? = nil) {
         guard !self.invalidated else { return }
         self.generation = UUID()
         let token = self.generation
@@ -179,6 +187,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         }
         self.loading = true
         self.ended = false
+        self.failedTrack = nil
         self.playNextIDs.removeAll { $0 == track.id }
         self.publish()
         // Promise and main-queue delivery can call back synchronously. A subscriber
@@ -187,12 +196,19 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         let signal = self.addedResolvers[track.id]?() ?? self.resolver(track)
         guard self.generation == token, !self.invalidated else { return }
         request.set((signal |> then(.single(nil)) |> take(1)
-        |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
+        |> timeout(skipped == nil ? 60.0 : 15.0, queue: .mainQueue(), alternate: .single(nil))
         |> deliverOnMainQueue).start(next: { [weak self] reference in
             guard let self, self.generation == token, !self.invalidated else { return }
+            // One deleted post or a poor connection must not end the music.
+            if reference == nil, let skipped, skipped + 1 < self.indices.count, let next = self.nextPosition(from: self.position) {
+                self.position = next
+                self.loadCurrent(skipped: skipped + 1)
+                return
+            }
             self.loading = false
             self.ended = reference == nil
             self.current = reference.map { GGMusicPlaybackItem(track: track, reference: $0) }
+            if reference == nil, skipped == nil { self.failedTrack = track }
             self.publish()
             guard self.generation == token, !self.invalidated,
                   let reference, let albumArtResolver = self.albumArtResolver else { return }
@@ -209,6 +225,15 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         }))
     }
 
+    /// The song after `position`, or the first one after it that can sound now.
+    private func nextPosition(from position: Int) -> Int? {
+        guard self.track(at: position + 1) != nil else { return nil }
+        let count = self.indices.count
+        let candidates = self.looping == .all ? Array(position + 1 ..< position + count) : Array(position + 1 ..< count)
+        let next = candidates.first { self.track(at: $0).map(self.isAvailable) == true } ?? position + 1
+        return (next + count) % count
+    }
+
     func updateArtwork(_ albumArt: SharedMediaPlaybackAlbumArt, trackID: String) {
         guard !self.invalidated, let current = self.current, current.track.id == trackID,
               let reference = current.reference, current.albumArt != albumArt,
@@ -221,7 +246,10 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
         guard !self.invalidated else { return }
         let delta: Int
         switch action { case .next: delta = 1; case .previous: delta = -1 }
-        if self.track(at: self.position + delta) != nil {
+        if delta > 0, let next = self.nextPosition(from: self.position) {
+            self.position = next
+            self.loadCurrent(skipped: 0)
+        } else if delta < 0, self.track(at: self.position + delta) != nil {
             self.position = (self.position + delta + self.indices.count) % self.indices.count
             self.loadCurrent()
         } else if delta > 0 {
@@ -237,6 +265,12 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
             guard self.generation == token, !self.invalidated else { return }
             self.publish()
         }
+    }
+
+    /// The same song from another recording.
+    func reloadCurrent() {
+        guard !self.invalidated, !self.ended else { return }
+        self.loadCurrent()
     }
 
     func setOrder(_ order: MusicPlaybackSettingsOrder) {
@@ -259,7 +293,7 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
 
     func updateTracks(_ tracks: [GGMusicTrack]) {
         guard !self.invalidated else { return }
-        let libraryTracks = tracks.filter { $0.externalURL == nil }
+        let libraryTracks = tracks.filter(\.isPlayable)
         let ids = Set(libraryTracks.map(\.id))
         let tracks = libraryTracks + self.addedTracks.filter { !ids.contains($0.id) }
         guard self.tracks != tracks else { return }
@@ -277,7 +311,8 @@ final class GGMusicPlaybackPlaylist: SharedMediaPlaylist {
             let previousIds = Set(previousOrder)
             self.indices = retained + self.tracks.indices.filter { !previousIds.contains(self.tracks[$0].id) }.shuffled()
         }
-        guard let selected, let position = self.indices.firstIndex(where: { self.tracks[$0] == selected }) else {
+        // The row may have been downloaded, renamed or given a cover meanwhile. Only its removal ends the music.
+        guard let selected, let position = self.indices.firstIndex(where: { self.tracks[$0].id == selected.id && self.tracks[$0].message == selected.message }) else {
             self.invalidate()
             return
         }

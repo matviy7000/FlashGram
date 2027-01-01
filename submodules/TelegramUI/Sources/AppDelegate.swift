@@ -694,7 +694,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             },
             autolockDeadine: autolockDeadine,
             encryptionProvider: OpenSSLEncryptionProvider(),
-            deviceModelName: nil,
+            deviceModelName: GGMacModel.name, // GHOST: a Mac is not an iPhone simulator
             useBetaFeatures: !buildConfig.isAppStoreBuild,
             isICloudEnabled: buildConfig.isICloudEnabled,
             // Only the main app passes a factory: extensions stay on MtProtoKit. Whether the Rust
@@ -2293,6 +2293,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     private func refreshFlashGramBackgroundMessages(_ task: BGTask) {
+        MediaManagerImpl.pausedMusicMayGiveWay()
         let refresh = MetaDisposable()
         var finished = false
         let finish: (Bool) -> Void = { success in

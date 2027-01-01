@@ -255,7 +255,9 @@ final class F1LiveModel: ObservableObject {
     }
 
     private func tick(gateway: String) async {
-        if UIApplication.shared.applicationState == .active, mode != nil {
+        // On a Mac the race goes on while another app is in front.
+        let state = UIApplication.shared.applicationState
+        if state == .active || (GGCore.isMac && state != .background), mode != nil {
             let now = Date()
             if mode == .live || mode == .replay {
                 let interval = min(30.0, 3 * pow(2, Double(attempt)))
@@ -460,7 +462,7 @@ struct F1LiveScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                F1PageStack {
                     summary
                     if allowed, let alertText {
                         F1Card(colors: colors) { Label(alertText, systemImage: "flag.fill").font(.subheadline.weight(.semibold)) }
@@ -494,7 +496,7 @@ struct F1LiveScreen: View {
                         }
                         Text(GGStrings.Formula1.timingSource).font(.caption).foregroundColor(colors.secondary)
                     }
-                }.padding(16).frame(maxWidth: 1000).frame(maxWidth: .infinity)
+                }.padding(16).frame(maxWidth: max(1000, F1Wide.content)).frame(maxWidth: .infinity)
             }
         }
         .task(id: reload) {
@@ -532,7 +534,7 @@ struct F1LiveScreen: View {
         }
         .onDisappear { live.stopAudio() }
         .onChange(of: scenePhase) { phase in if phase != .active { live.stopAudio() } }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 
     private var status: String {

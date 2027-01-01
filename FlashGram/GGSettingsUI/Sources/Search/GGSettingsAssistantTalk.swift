@@ -142,7 +142,7 @@ enum GGSettingsAssistantTalk: Equatable {
 
     /// Read from what was typed: a name and a message keep their capital letters.
     private static func chat(_ input: String) -> Self? {
-        var raw = input.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var raw = input.prefix(400).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         // The polite words before the request, by their length in the cleaned phrase.
         let clean = GGSettingsAssistantCommand.cleanPhrase(input)
         if let start = raw.range(of: String(clean.prefix(6)), options: [.caseInsensitive, .widthInsensitive])?.lowerBound { raw = String(raw[start...]) }
@@ -249,6 +249,7 @@ enum GGSettingsAssistantPlan: Equatable {
     enum Step: Equatable {
         case talk(GGSettingsAssistantTalk)
         case edit(GGSettingsAssistantCommand)
+        case tabs(GGSettingsAssistantTabs.Request)
     }
 
     case talk(GGSettingsAssistantTalk)
@@ -260,6 +261,7 @@ enum GGSettingsAssistantPlan: Equatable {
 
     static func make(_ input: String) -> Self {
         let parts = GGSettingsAssistantCommand.parts(of: input)
+        if let tabs = GGSettingsAssistantTabs.parse(input), parts.count == 1 || GGSettingsAssistantTabs.isWhole(input) { return .steps([.tabs(tabs)], isGuess: false) }
         if let talk = GGSettingsAssistantTalk.parse(input) {
             // A question is recognised by its words anywhere: "вимкни сніг і скажи, коли гонка" is two requests.
             let hidesEdit = parts.count > 1 && parts.contains { part in
@@ -270,6 +272,11 @@ enum GGSettingsAssistantPlan: Equatable {
         guard (2 ... GGSettingsAssistantCommand.maximumEdits).contains(parts.count) else { return .setting }
         var steps: [Step] = [], verb: GGSettingsAssistantCommand.Operation?, isGuess = false
         for part in parts {
+            if let tabs = GGSettingsAssistantTabs.parse(part), GGSettingsAssistantTabs.isWhole(part) {
+                steps.append(.tabs(tabs))
+                verb = nil
+                continue
+            }
             if let talk = GGSettingsAssistantTalk.parse(part) {
                 if talk != .greeting, talk != .thanks { steps.append(.talk(talk)) }
                 verb = nil

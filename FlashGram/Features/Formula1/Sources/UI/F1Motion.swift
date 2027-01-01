@@ -23,7 +23,17 @@ private struct F1EntranceKey: EnvironmentKey {
     static let defaultValue: F1Entrance? = nil
 }
 
+private struct F1IsShownKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
+    /// Whether the page this view is on is the one in sight.
+    var f1IsShown: Bool {
+        get { self[F1IsShownKey.self] }
+        set { self[F1IsShownKey.self] = newValue }
+    }
+
     var f1Entrance: F1Entrance? {
         get { self[F1EntranceKey.self] }
         set { self[F1EntranceKey.self] = newValue }

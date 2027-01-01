@@ -140,6 +140,16 @@ public enum GGGhostPolicy {
         }
     }
 
+    /// Whether the read mark of the chat's history stays on the device. Nobody sees who reads a channel, so there the server may
+    /// tell the account's other devices, unless the chat was put into ghost mode by hand.
+    public static func hidesHistoryRead(peerId: PeerId, account: GGAccountID) -> Bool {
+        guard GGGhostPolicy.hides(.readReceipts, peerId: peerId, account: account) else {
+            return false
+        }
+        return !(GGGhostSettings.syncReads.value(for: account) && GGGhostPeerTraits.shared.kind(of: peerId, account: account) == .channel
+            && GGGhostPolicy.exceptionSource(for: peerId, account: account) != .forced)
+    }
+
     /// Statuses still sent in the chat while «печатает» is hidden there.
     public static func shownActivities(for peerId: PeerId, account: GGAccountID) -> Set<GGGhostActivityKind> {
         if let exception = GGGhostPolicy.effectiveException(for: peerId, account: account), let own = exception.ownShownActivities {

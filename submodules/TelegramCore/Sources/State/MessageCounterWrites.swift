@@ -134,6 +134,10 @@ private func writeServerMessageCounter(transaction: Transaction, key: MessageCou
         transaction.setMessageCounterConfirmed(key, confirmed: false)
         return
     }
+    // GHOST: the server goes on counting the mentions seen here in ghost mode (GGPresenceHooks.seenMentions)
+    var isReset = false
+    if case .reset = kind { isReset = true }
+    let count = ggMentionCountWithoutSeen(transaction: transaction, key: key, count: count, isFreshStart: isReset)
     if case .page = kind, let stats = transaction.getMessageCounterStats(key), stats.count == count {
         transaction.setMessageCounterConfirmed(key, confirmed: true)
     } else {

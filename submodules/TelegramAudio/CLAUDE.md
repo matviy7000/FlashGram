@@ -39,6 +39,12 @@ None of the following shows up as a build error:
   `systemInterrupted` stays set, everything pushed is silent. So a `.routeDisconnected` interruption ends at once (the
   player pauses, and the next Play works), a push takes the session back (`reclaimInterruptedSession`; during a phone
   call activation fails and the wait goes on), and Play in a player that seems to play calls `reclaimAfterInterruption()`.
+- **Music keeps the session while nothing sounds (FlashGram, `// GHOST:`).** iOS takes the controls of the lock screen, the
+  headphones and the car away from an app that gives up its session, and refuses it to an app in the background. A holder with
+  `keepsSessionWhenIdle` (the music player) therefore leaves the session active on pause and between two songs, as long as
+  `MediaManager` reports so with `setIdlePlayback`. On pause `isActive()` says false all the same: the app must not count as
+  playing, or it would be suspended with its database and connections open. Between two songs it says true, `MediaManager`
+  keeps the Now Playing info and the commands, and a background task covers the time until the next song sounds.
 - **CallKit deactivates its session at every call's end, and that stops all audio in the app.** Clients that pass
   `restartsAudioOnActivation` are not deactivated then: the concurrent session hands the session back and re-runs
   their `manualActivate`, so their activation must be safe to re-run and must restart audio the system stopped.

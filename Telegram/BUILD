@@ -1401,6 +1401,73 @@ ios_extension(
     ],
 )
 
+# GHOST: «Share → FlashGram» of a sideload. Telegram's own extension opens the accounts in the App Group, which a sideload keeps
+# in the app's private storage (AppDelegate). This one hands the shared items to the app instead and needs no App Group.
+plist_fragment(
+    name = "FlashGramShareInfoPlist",
+    extension = "plist",
+    template =
+    """
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleIdentifier</key>
+    <string>{telegram_bundle_id}.Share</string>
+    <key>CFBundleName</key>
+    <string>FlashGram</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>NSExtensionActivationRule</key>
+            <string>SUBQUERY (
+    extensionItems,
+    $extensionItem,
+    SUBQUERY (
+        $extensionItem.attachments,
+        $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.text" ||
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data"
+    ).@count == $extensionItem.attachments.@count
+).@count &gt; 0</string>
+        </dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.share-services</string>
+        <key>NSExtensionPrincipalClass</key>
+        <string>GGShareExtensionController</string>
+    </dict>
+    """.format(
+        telegram_bundle_id = telegram_bundle_id,
+    )
+)
+
+ios_extension(
+    name = "FlashGramShareExtension",
+    bundle_id = "{telegram_bundle_id}.Share".format(
+        telegram_bundle_id = telegram_bundle_id,
+    ),
+    families = [
+        "iphone",
+        "ipad",
+    ],
+    infoplists = [
+        ":FlashGramShareInfoPlist",
+        ":VersionInfoPlist",
+        ":RequiredDeviceCapabilitiesPlist",
+        ":BuildNumberInfoPlist",
+        ":AppNameInfoPlist",
+    ],
+    minimum_os_version = minimum_os_version,
+    provisioning_profile = select({
+        ":disableProvisioningProfilesSetting": None,
+        "//conditions:default": "@build_configuration//provisioning:Share.mobileprovision",
+    }),
+    deps = ["//FlashGram/Features/Share:GGShareExtension"],
+)
+
 plist_fragment(
     name = "NotificationContentInfoPlist",
     extension = "plist",
@@ -2412,7 +2479,7 @@ ios_application(
         ":AppStringResources",
     ],
     extensions = select({
-        ":sideloadWidgetsSetting": [":WidgetExtension"],
+        ":sideloadWidgetsSetting": [":WidgetExtension", ":FlashGramShareExtension"], # GHOST: FlashGramShareExtension
         ":sideloadSetting": [],
         ":disableExtensionsSetting": [],
         "//conditions:default": [

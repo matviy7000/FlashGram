@@ -1623,7 +1623,6 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let theme = self.presentationData.theme
         let active = GGFlashStormView.isDesignEnabled && theme.overallDarkAppearance
         self.flashStormView.configure(active: active, animate: active && GGFlashStormView.isAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled, isDark: theme.overallDarkAppearance)
-        self.flashStormView.setChatListShadeOpacity(ggChatListStormWashColor(theme: theme).cgColor.alpha)
     }
 
     private func updateNavigationBar(layout: ContainerViewLayout, deferScrollApplication: Bool, transition: ComponentTransition) -> (navigationHeight: CGFloat, storiesInset: CGFloat) {

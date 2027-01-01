@@ -174,6 +174,8 @@ public enum GGGhostSettings {
     public static let hideOnline = GGAccountSetting<Bool>("ghostMode.hideOnline", default: false, flags: [.extensions])
     public static let hideTyping = GGAccountSetting<Bool>("ghostMode.hideTyping", default: false, flags: [.extensions])
     public static let readOnAction = GGAccountSetting<Bool>("ghostMode.readOnAction", default: false, flags: [.extensions])
+    /// What is read in ghost mode is read on the account's other devices too (`GGGhostReadNote`).
+    public static let syncReads = GGAccountSetting<Bool>("ghostMode.syncReads", default: true, flags: [.extensions])
 
     /// Statuses still sent while «Не отправлять «печатает»» is on. One switch per status.
     public static let shownActivities: [GGGhostActivityKind: GGAccountSetting<Bool>] = {
@@ -200,6 +202,8 @@ public enum GGGhostSettings {
     public static let serverReads = GGAccountSetting<[String: Int32]>("ghostMode.serverReads", default: [:], flags: [.extensions, .noExport])
     /// «Прочитать локально»: chat → max id read on the device only. A later read past it goes out normally.
     public static let localReads = GGAccountSetting<[String: Int32]>("ghostMode.localReads", default: [:], flags: [.extensions, .noExport])
+    /// Mentions seen here that the server still counts: `<peer>` → entries (`GGGhostSeenMentions`).
+    public static let seenMentions = GGAccountSetting<[String: [GGGhostSeenMention]]>("ghostMode.seenMentions", default: [:], flags: [.extensions, .noExport])
     /// Old exception ids without a namespace, resolved against the account's database later.
     public static let legacyUnresolvedPeers = GGAccountSetting<[Int64]>("ghostMode.legacyUnresolvedPeers", default: [], flags: [.noExport])
     public static let peekRestore = GGAccountSetting<GGGhostPeekRestore?>("ghostMode.peekRestore", default: nil, flags: [.noExport])
@@ -230,6 +234,7 @@ public enum GGGhostSettings {
         let _ = GGGhostSettings.hideOnline
         let _ = GGGhostSettings.hideTyping
         let _ = GGGhostSettings.readOnAction
+        let _ = GGGhostSettings.syncReads
         let _ = GGGhostSettings.shownActivities
         let _ = GGGhostSettings.exceptions
         let _ = GGGhostSettings.exceptAllChannels
@@ -238,6 +243,7 @@ public enum GGGhostSettings {
         let _ = GGGhostSettings.keptReads
         let _ = GGGhostSettings.serverReads
         let _ = GGGhostSettings.localReads
+        let _ = GGGhostSettings.seenMentions
         let _ = GGGhostSettings.legacyUnresolvedPeers
         let _ = GGGhostSettings.peekRestore
         let _ = GGGhostSettings.alwaysOnline
@@ -254,6 +260,8 @@ public enum GGGhostSettings {
         return GGGhostSettings.shownActivities[kind]!
     }
 }
+
+extension GGGhostSeenMention: GGSettingValue {}
 
 public extension PeerId {
     /// Key of a chat in the ghost-mode tables.

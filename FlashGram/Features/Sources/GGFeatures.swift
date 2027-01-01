@@ -1,4 +1,5 @@
 import Foundation
+import GGCore
 import GGSettingsUI
 import GGFormula1
 import GGFeaturesShared
@@ -18,6 +19,7 @@ import GGVless
 import GGProfileExport
 import GGExtras
 import GGRegDate
+import GGShare
 
 /// Aggregator of the feature modules, called from `AppDelegate` (see FOUNDATION_SPEC §2):
 /// `GGCore.bootstrap` → `GGFeatures.registerAll()` → `GGCore.runGlobalMigrations()` →
@@ -36,7 +38,8 @@ public enum GGFeatures {
         GGInterfaceModule.register()
         GGVoiceModule.register()
         GGMusicModule.register()
-        GGSigningManagerModule.register()
+        // It installs apps on the iPhone it runs on.
+        if !GGCore.isMac { GGSigningManagerModule.register() }
         GGCameraMasksModule.register()
         GGCallsMediaModule.register()
         GGSecurityModule.register()
@@ -47,5 +50,7 @@ public enum GGFeatures {
         GGExtrasModule.register()
         // W7-RD2: «Дата регистрации».
         GGRegDateModule.register()
+        // «Share → FlashGram» in other apps.
+        GGShareModule.register()
     }
 }

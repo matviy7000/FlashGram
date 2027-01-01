@@ -1,4 +1,5 @@
 import UIKit
+import Display
 
 @objc(SceneDelegate) final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -19,20 +20,7 @@ import UIKit
         guard let appDelegate = self.appDelegate else {
             return
         }
-        #if targetEnvironment(macCatalyst)
-        if let titlebar = windowScene.titlebar {
-            if #available(macCatalyst 17.0, *) {
-                titlebar.titleVisibility = .hidden
-                titlebar.toolbar = nil
-                titlebar.separatorStyle = .none
-            } else {
-                // A native title bar supplies dragging until UIWindowSceneDragInteraction is available.
-                titlebar.toolbarStyle = .unified
-                titlebar.toolbar = NSToolbar(identifier: "TelegramMainWindow")
-                titlebar.autoHidesToolbarInFullScreen = true
-            }
-        }
-        #endif
+        catalystUseInlineTitlebar(windowScene) // GHOST: on a Mac
         self.isPrimaryScene = true
         appDelegate.attach(scene: windowScene, connectionOptions: connectionOptions)
         self.window = appDelegate.window

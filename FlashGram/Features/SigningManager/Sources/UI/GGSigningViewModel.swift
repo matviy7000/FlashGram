@@ -55,6 +55,8 @@ final class GGSigningViewModel: ObservableObject {
     @Published private(set) var pendingInstallID: UUID?
     @Published private(set) var installRepair: InstallRepair?
     private var pendingRenewal = false
+    /// Signing that failed only because the Apple account is missing. It goes on by itself after the sign-in.
+    private var workWaitingForAccount: ((GGSigningViewModel) -> Void)?
     @Published private(set) var export: Export?
     @Published var errorMessage: String?
     @Published var successMessage: String?
@@ -62,6 +64,8 @@ final class GGSigningViewModel: ObservableObject {
     @Published private(set) var offer: Offer?
     /// The old certificate is gone, and this copy of FlashGram still carries it.
     @Published private(set) var certificateReplacementUnfinished = false
+    /// Certificates that had to make room for a new one during the current operation.
+    private var revokedCertificates: [String] = []
     @Published private(set) var isReplacingCertificate = false
     private var replacementTask = UIBackgroundTaskIdentifier.invalid
     private var idleTimerWasDisabled = false
@@ -549,6 +553,9 @@ final class GGSigningViewModel: ObservableObject {
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
         if replacingCertificate { self.beginCertificateReplacement() }
         self.runAsyncSigningOperation(
+            afterSignIn: replacingCertificate ? nil : {
+                $0.refreshCurrentApplication(install: install, deviceUDID: device, revokeCertificateID: revokeCertificateID)
+            },
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
                     self?.refreshCurrentApplication(install: install, deviceUDID: device, revokeCertificateID: chosenID, replacingCertificate: replacingCertificate)
@@ -759,7 +766,7 @@ final class GGSigningViewModel: ObservableObject {
         case .success:
             self.installedInThisSession.insert(id)
             if self.pendingInstallID == id { self.clearPendingInstall() }
-            self.successMessage = GGStrings.SigningManager.installSuccess
+            self.successMessage = self.withRevokedCertificates(GGStrings.SigningManager.installSuccess)
             self.refreshInstallationReceipts()
         case let .failure(error):
             guard (error as? GGSigningError) != .cancelled else { return }
@@ -782,7 +789,9 @@ final class GGSigningViewModel: ObservableObject {
         }
         if let provisioning = error as? GGSigningProvisioningError {
             switch provisioning {
-            case .notSignedIn, .unauthorized, .portal(.unauthorized): self.installRepair = .account
+            case _ where Self.needsAccount(provisioning):
+                self.installRepair = .account
+                Self.endSession(after: provisioning)
             case .currentApplicationCertificate:
                 if self.canReplaceCertificate {
                     self.installRepair = .certificate
@@ -877,7 +886,7 @@ final class GGSigningViewModel: ObservableObject {
                     guard self.cancellation === cancellation else { return }
                     self.operation = .provisioning
                 }
-            }, onMaterialChange: { change in
+            }, onCertificateRevoked: self.certificateRevoked(cancellation), onMaterialChange: { change in
                 DispatchQueue.main.async {
                     GGSigningExpiryReminders.shared.materialsChanged(change)
                     GGSigningAutomaticRenewal.shared.materialsDidChange()
@@ -910,7 +919,11 @@ final class GGSigningViewModel: ObservableObject {
             }) else { return }
         }
         let installedReceipts = self.installationReceipts.filter { $0.value.deviceUDID.caseInsensitiveCompare(device) == .orderedSame }
+        let afterSignIn: (GGSigningViewModel) -> Void = {
+            $0.signLocally(requests, includeCurrent: includeCurrent, deviceUDID: device, batch: batch, revokeCertificateID: revokeCertificateID)
+        }
         self.runAsyncSigningOperation(
+            afterSignIn: afterSignIn,
             onCertificateLimit: { [weak self] certs in
                 self?.certificateRevocationPrompt = CertificateRevocationPrompt(certificates: certs) { chosenID in
                     self?.signLocally(requests, includeCurrent: includeCurrent, deviceUDID: device, batch: batch, revokeCertificateID: chosenID)
@@ -1059,14 +1072,18 @@ final class GGSigningViewModel: ObservableObject {
                     let summary = GGStrings.SigningManager.localSigningBatchResult(signed: completed.count.formatted(), failed: failures.formatted())
                     if self.offerReplacement(for: firstError) { return }
                     if let firstError {
+                        if Self.needsAccount(firstError) {
+                            self.workWaitingForAccount = afterSignIn
+                            Self.endSession(after: firstError)
+                        }
                         let detail = firstError is GGSigningOnDeviceInstaller.Failure
                             ? GGSigningUI.deviceErrorText(firstError, pairing: false) : GGSigningUI.localSigningErrorText(firstError)
                         self.errorMessage = summary + "\n" + detail
                     } else {
-                        self.successMessage = summary
+                        self.successMessage = self.withRevokedCertificates(summary)
                     }
                 } else {
-                    self.successMessage = GGStrings.SigningManager.localSigningSuccess
+                    self.successMessage = self.withRevokedCertificates(GGStrings.SigningManager.localSigningSuccess)
                 }
             }
         )
@@ -1144,7 +1161,7 @@ final class GGSigningViewModel: ObservableObject {
 
         self.operation = .provisioning
         self.progress = max(self.progress, 0.15)
-        _ = try await GGSigningProvisioner.provision(
+        let outcome = try await GGSigningProvisioner.provision(
             targets: targets,
             deviceUDID: deviceUDID,
             deviceName: deviceName,
@@ -1154,6 +1171,7 @@ final class GGSigningViewModel: ObservableObject {
             materialsRoot: materialsRoot,
             accountStorage: accountStorage,
             cancellation: cancellation,
+            onCertificateRevoked: self.certificateRevoked(cancellation),
             onMaterialChange: { change in
                 DispatchQueue.main.async {
                     GGSigningExpiryReminders.shared.materialsChanged(change)
@@ -1163,8 +1181,26 @@ final class GGSigningViewModel: ObservableObject {
                 }
             }
         )
+        GGSigningListedCertificate.remember(outcome.certificateSHA256)
         GGSigningMaterialsViewModel.shared.load()
         GGSigningAccountViewModel.shared.load()
+    }
+
+    private func certificateRevoked(_ cancellation: GGSigningCancellation) -> @Sendable (String) -> Void {
+        return { name in
+            DispatchQueue.main.async {
+                guard self.cancellation === cancellation else { return }
+                self.revokedCertificates.append(name)
+            }
+        }
+    }
+
+    /// Says which certificates are gone, since other programs may have used them.
+    private func withRevokedCertificates(_ message: String) -> String {
+        guard !self.revokedCertificates.isEmpty else { return message }
+        let names = self.revokedCertificates.map { "«\($0)»" }.joined(separator: ", ")
+        self.revokedCertificates = []
+        return message + "\n\n" + GGStrings.SigningManager.certificatesReplaced(names: names)
     }
 
     private func runOnWorker<Value: Sendable>(_ work: @Sendable @escaping (GGSigningLibraryStore) throws -> Value) async throws -> Value {
@@ -1177,13 +1213,39 @@ final class GGSigningViewModel: ObservableObject {
         }
     }
 
-    private func runAsyncSigningOperation<Value>(onCertificateLimit: @escaping ([GGSigningApplePortalCertificate]) -> Void,
+    private static func needsAccount(_ error: Error) -> Bool {
+        switch error as? GGSigningProvisioningError {
+        case .notSignedIn?, .unauthorized?, .portal(.unauthorized)?: return true
+        default: return false
+        }
+    }
+
+    private static func endSession(after error: Error) {
+        guard error as? GGSigningProvisioningError != .notSignedIn else { return }
+        GGSigningAccountViewModel.shared.sessionEnded()
+    }
+
+    var waitsForAccount: Bool { self.installRepair == .account || self.workWaitingForAccount != nil }
+
+    func resumeAfterSignIn() {
+        if self.installRepair == .account {
+            self.resumePendingInstall()
+        } else if let work = self.workWaitingForAccount, self.canChooseFile {
+            self.workWaitingForAccount = nil
+            work(self)
+        }
+    }
+
+    private func runAsyncSigningOperation<Value>(afterSignIn: ((GGSigningViewModel) -> Void)? = nil,
+                                                 onCertificateLimit: @escaping ([GGSigningApplePortalCertificate]) -> Void,
                                                  perform: @escaping @MainActor (GGSigningCancellation) async throws -> Value,
                                                  onFailure: ((Error) -> Void)? = nil,
                                                  completed: @escaping (Value) -> Void) {
         self.operation = .signing
+        self.workWaitingForAccount = nil
         self.errorMessage = nil
         self.successMessage = nil
+        self.revokedCertificates = []
         self.certificateRevocationPrompt = nil
         self.offer = nil
         self.progress = 0
@@ -1215,6 +1277,10 @@ final class GGSigningViewModel: ObservableObject {
                 }
                 if let onFailure { onFailure(error) }
                 else if !self.offerReplacement(for: error) {
+                    if Self.needsAccount(error) {
+                        self.workWaitingForAccount = afterSignIn
+                        Self.endSession(after: error)
+                    }
                     self.errorMessage = !(error is GGSigningOnDeviceInstaller.Failure)
                         ? GGSigningUI.localSigningErrorText(error)
                         : GGSigningUI.deviceErrorText(error, pairing: false)

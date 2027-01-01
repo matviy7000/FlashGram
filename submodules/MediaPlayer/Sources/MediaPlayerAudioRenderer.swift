@@ -284,6 +284,8 @@ final class AudioPlayerRendererContext {
     var ambient: Bool
     var volume: Double = 1.0
     let mixWithOthers: Bool
+    // GHOST: music keeps the audio session between two songs and on pause (ManagedAudioSessionIdlePlayback)
+    let keepsSessionWhenIdle: Bool
     var forceAudioToSpeaker: Bool {
         didSet {
             if !self.stopState.isStopped && self.forceAudioToSpeaker != oldValue {
@@ -297,7 +299,7 @@ final class AudioPlayerRendererContext {
         }
     }
     
-    init(controlTimebase: CMTimebase, audioSession: MediaPlayerAudioSessionControl, forAudioVideoMessage: Bool, playAndRecord: Bool, useVoiceProcessingMode: Bool, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, forceAudioToSpeaker: Bool, baseRate: Double, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap?, updatedRate: @escaping () -> Void, audioPaused: @escaping () -> Void, ggEqualizerKind: GGPlaybackEqualizerKind? = nil) { // GHOST: playback equalizer kind (W3-1)
+    init(controlTimebase: CMTimebase, audioSession: MediaPlayerAudioSessionControl, forAudioVideoMessage: Bool, playAndRecord: Bool, useVoiceProcessingMode: Bool, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, forceAudioToSpeaker: Bool, baseRate: Double, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap?, updatedRate: @escaping () -> Void, audioPaused: @escaping () -> Void, ggEqualizerKind: GGPlaybackEqualizerKind? = nil, keepsSessionWhenIdle: Bool = false) { // GHOST: playback equalizer kind (W3-1)
         assert(audioPlayerRendererQueue.isCurrent())
         
         self.audioSession = audioSession
@@ -316,6 +318,7 @@ final class AudioPlayerRendererContext {
         self.soundMuted = soundMuted
         self.ambient = ambient
         self.mixWithOthers = mixWithOthers
+        self.keepsSessionWhenIdle = keepsSessionWhenIdle
         
         self.audioStreamDescription = audioRendererNativeStreamDescription()
         
@@ -516,7 +519,7 @@ final class AudioPlayerRendererContext {
         let holder: Disposable
         switch self.audioSession {
             case let .manager(manager):
-                holder = manager.push(audioSessionType: self.ambient ? .ambient : (self.playAndRecord ? .playWithPossiblePortOverride : .play(mixWithOthers: self.mixWithOthers)), outputMode: self.forceAudioToSpeaker ? .speakerIfNoHeadphones : .system, once: self.ambient, restartsAudioOnActivation: true, manualActivate: { [weak self] control in
+                holder = manager.push(audioSessionType: self.ambient ? .ambient : (self.playAndRecord ? .playWithPossiblePortOverride : .play(mixWithOthers: self.mixWithOthers)), outputMode: self.forceAudioToSpeaker ? .speakerIfNoHeadphones : .system, once: self.ambient, restartsAudioOnActivation: true, keepsSessionWhenIdle: self.keepsSessionWhenIdle, manualActivate: { [weak self] control in
                     audioPlayerRendererQueue.async {
                         if let strongSelf = self, !strongSelf.stopState.isStopped, strongSelf.sessionGeneration == generation {
                             strongSelf.audioSessionControl = control
@@ -1145,7 +1148,7 @@ public final class MediaPlayerAudioRenderer {
     private let audioClock: CMClock
     public let audioTimebase: CMTimebase
     
-    public init(audioSession: MediaPlayerAudioSessionControl, forAudioVideoMessage: Bool = false, playAndRecord: Bool, useVoiceProcessingMode: Bool = false, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, forceAudioToSpeaker: Bool, baseRate: Double, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap? = nil, updatedRate: @escaping () -> Void, audioPaused: @escaping () -> Void, ggEqualizerKind: GGPlaybackEqualizerKind? = nil) { // GHOST: playback equalizer kind (W3-1)
+    public init(audioSession: MediaPlayerAudioSessionControl, forAudioVideoMessage: Bool = false, playAndRecord: Bool, useVoiceProcessingMode: Bool = false, soundMuted: Bool, ambient: Bool, mixWithOthers: Bool, forceAudioToSpeaker: Bool, baseRate: Double, audioLevelPipe: ValuePipe<Float>, audioFeatureTap: MediaPlayerAudioFeatureTap? = nil, updatedRate: @escaping () -> Void, audioPaused: @escaping () -> Void, ggEqualizerKind: GGPlaybackEqualizerKind? = nil, keepsSessionWhenIdle: Bool = false) { // GHOST: playback equalizer kind (W3-1)
         var audioClock: CMClock?
         CMAudioClockCreate(allocator: nil, clockOut: &audioClock)
         if audioClock == nil {
@@ -1162,7 +1165,7 @@ public final class MediaPlayerAudioRenderer {
         self.audioTimebase = audioTimebase!
         
         audioPlayerRendererQueue.async {
-            let context = AudioPlayerRendererContext(controlTimebase: audioTimebase!, audioSession: audioSession, forAudioVideoMessage: forAudioVideoMessage, playAndRecord: playAndRecord, useVoiceProcessingMode: useVoiceProcessingMode, soundMuted: soundMuted, ambient: ambient, mixWithOthers: mixWithOthers, forceAudioToSpeaker: forceAudioToSpeaker, baseRate: baseRate, audioLevelPipe: audioLevelPipe, audioFeatureTap: audioFeatureTap, updatedRate: updatedRate, audioPaused: audioPaused, ggEqualizerKind: ggEqualizerKind) // GHOST: playback equalizer kind
+            let context = AudioPlayerRendererContext(controlTimebase: audioTimebase!, audioSession: audioSession, forAudioVideoMessage: forAudioVideoMessage, playAndRecord: playAndRecord, useVoiceProcessingMode: useVoiceProcessingMode, soundMuted: soundMuted, ambient: ambient, mixWithOthers: mixWithOthers, forceAudioToSpeaker: forceAudioToSpeaker, baseRate: baseRate, audioLevelPipe: audioLevelPipe, audioFeatureTap: audioFeatureTap, updatedRate: updatedRate, audioPaused: audioPaused, ggEqualizerKind: ggEqualizerKind, keepsSessionWhenIdle: keepsSessionWhenIdle) // GHOST: playback equalizer kind
             self.contextRef = Unmanaged.passRetained(context)
         }
     }

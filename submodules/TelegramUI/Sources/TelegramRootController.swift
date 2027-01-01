@@ -33,6 +33,7 @@ import PeerInfoScreen
 import PeerInfoStoryGridScreen
 import ShareWithPeersScreen
 import ChatEmptyNode
+import GGCore // GHOST: the storm beside the list
 import GGHooks // GHOST: root and lifecycle points
 import NewsScreen
 
@@ -42,6 +43,9 @@ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceh
     
     let wallpaperBackgroundNode: WallpaperBackgroundNode
     let emptyNode: ChatEmptyNode
+    // GHOST: the storm of the chats, which goes on from the list beside it
+    private let stormView = GGFlashStormView(style: .chat)
+    private var stormDisposable: Disposable?
     
     init(context: AccountContext) {
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -53,7 +57,22 @@ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceh
         super.init()
         
         self.addSubnode(self.wallpaperBackgroundNode)
+        self.view.addSubview(self.stormView)
         self.addSubnode(self.emptyNode)
+        
+        self.stormDisposable = (GGSettingsStore.shared.revision
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.updateStorm()
+        })
+        self.updateStorm()
+    }
+    
+    deinit {
+        self.stormDisposable?.dispose()
+    }
+    
+    private func updateStorm() {
+        self.stormView.configure(active: GGFlashStormView.isDesignEnabled, animate: GGFlashStormView.isAnimationsEnabled, isDark: self.presentationData.theme.overallDarkAppearance)
     }
     
     func updatePresentationData(_ presentationData: PresentationData) {
@@ -62,12 +81,14 @@ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceh
         self.presentationInterfaceState = ChatPresentationInterfaceState(chatWallpaper: self.presentationData.chatWallpaper, theme: self.presentationData.theme, preferredGlassType: preferredGlassType, strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat, nameDisplayOrder: self.presentationData.nameDisplayOrder, limitsConfiguration: self.presentationInterfaceState.limitsConfiguration, fontSize: self.presentationData.chatFontSize, bubbleCorners: self.presentationData.chatBubbleCorners, accountPeerId: self.presentationInterfaceState.accountPeerId, mode: .standard(.default), chatLocation: self.presentationInterfaceState.chatLocation, subject: nil, greetingData: nil, pendingUnpinnedAllMessages: false, activeGroupCallInfo: nil, hasActiveGroupCall: false, threadData: nil, isGeneralThreadClosed: nil, replyMessage: nil, accountPeerColor: nil, businessIntro: nil)
         
         self.wallpaperBackgroundNode.update(wallpaper: presentationData.chatWallpaper, animated: false)
+        self.updateStorm()
     }
     
     func updateLayout(size: CGSize, needsTiling: Bool, transition: ContainedViewLayoutTransition) {
         let contentBounds = CGRect(origin: .zero, size: size)
         self.wallpaperBackgroundNode.updateLayout(size: size, displayMode: needsTiling ? .aspectFit : .aspectFill, transition: transition)
         transition.updateFrame(node: self.wallpaperBackgroundNode, frame: contentBounds)
+        self.stormView.frame = contentBounds
         
         self.emptyNode.updateLayout(interfaceState: self.presentationInterfaceState, subject: .detailsPlaceholder, loadingNode: nil, backgroundNode: self.wallpaperBackgroundNode, size: contentBounds.size, insets: .zero, leftInset: 0.0, rightInset: 0.0, transition: transition)
         transition.updateFrame(node: self.emptyNode, frame: CGRect(origin: .zero, size: size))

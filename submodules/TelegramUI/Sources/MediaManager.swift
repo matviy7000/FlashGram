@@ -218,6 +218,9 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     default:
                         break
                     }
+                } else if state.2 == .music {
+                    // GHOST: the next song is loading. In the background a pause gives up the audio session and the network.
+                    isPlaying = true
                 }
                 return (state.0.id, isPlaying)
             }
@@ -247,6 +250,25 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     private let globalControlsArtwork = Promise<(Account, SharedMediaPlaybackAlbumArt)?>(nil)
     private let globalControlsStatusDisposable = MetaDisposable()
     private let globalAudioSessionForegroundDisposable = MetaDisposable()
+    // GHOST: music between two songs and on pause
+    private let idleMusicDisposable = MetaDisposable()
+    private var musicBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var needsMusicBackgroundTime = false
+    // GHOST: the button of the headphones while music is paused, see `PausedMusicRole`.
+    /// Set by the wakeup manager: an inaudible sound keeps the app connected in the background.
+    static var deliversInBackground = false
+    /// The inaudible sound has to be silent as well, or iOS would not see a pause.
+    static let pausedMusicSleeps = ValuePromise<Bool>(false, ignoreRepeated: true)
+    private static let pausedMusicIsLongAgo = ValuePromise<Bool>(false, ignoreRepeated: true)
+    private static var pausedMusicFallsAsleep: Date?
+    private let externalOutput = ValuePromise<String?>(nil, ignoreRepeated: true)
+    private let toggleOutputs = ValuePromise<Set<String>>([], ignoreRepeated: true)
+    private var toggleOutputsValue = Set<String>()
+    /// While paused, a Pause has arrived: the button on the lock screen, or an earbud that was taken out.
+    private let hasPausedAgain = ValuePromise<Bool>(false, ignoreRepeated: true)
+    private var musicIsPaused = false
+    private var routeObserver: NSObjectProtocol?
+    private var pausedMusicTask: UIBackgroundTaskIdentifier = .invalid
 
     private var musicListenTracker: MusicListenTracker?
     private let musicListenTrackingDisposable = MetaDisposable()
@@ -311,6 +333,11 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         
         self.globalControlsDisposable.set((combineLatest(self.globalMediaPlayerState, self.presentationData)
         |> deliverOnMainQueue).startStrict(next: { stateAndType, presentationData in
+            // GHOST: between two songs the lock screen, the headphones and the car keep the player and its buttons. Taking them
+            // away for that moment made the song vanish there, and iOS then handed the buttons to another app.
+            if let (_, stateOrLoading, type) = stateAndType, type == .music, case .loading = stateOrLoading, baseNowPlayingInfo != nil {
+                return
+            }
             var updatedGlobalControlOptions = GlobalControlOptions()
             if let (_, stateOrLoading, type) = stateAndType, case .state = stateOrLoading {
                 if type == .music {
@@ -479,6 +506,9 @@ public final class MediaManagerImpl: NSObject, MediaManager {
                     default:
                         break
                 }
+            } else if let (_, _, type) = stateAndType, type == .music {
+                // GHOST: the next song is loading.
+                isPlaying = true
             }
             if !inForeground {
                 if !isPlaying {
@@ -530,6 +560,45 @@ public final class MediaManagerImpl: NSObject, MediaManager {
             self?.musicListenTracker?.update(with: stateAndType)
         }))
 
+        // GHOST: what the audio session and iOS have to keep for music while nothing sounds.
+        self.toggleOutputsValue = Set(UserDefaults.standard.stringArray(forKey: MediaManagerImpl.toggleOutputsKey) ?? [])
+        self.toggleOutputs.set(self.toggleOutputsValue)
+        self.externalOutput.set(MediaManagerImpl.currentExternalOutput())
+        self.routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
+            self?.externalOutput.set(MediaManagerImpl.currentExternalOutput())
+        })
+        let sendsToggle = combineLatest(queue: Queue.mainQueue(), self.externalOutput.get(), self.toggleOutputs.get(), self.hasPausedAgain.get())
+        |> map { output, toggleOutputs, hasPausedAgain -> (Bool, Bool) in
+            return (output != nil, output.map(toggleOutputs.contains) == true && !hasPausedAgain)
+        }
+        self.idleMusicDisposable.set((combineLatest(queue: Queue.mainQueue(), self.musicMediaPlayerState, inForeground, sendsToggle, MediaManagerImpl.pausedMusicIsLongAgo.get())
+        |> map { stateAndType, inForeground, output, isLongAgo -> (ManagedAudioSessionIdlePlayback, Bool, PausedMusicRole?) in
+            guard let (_, stateOrLoading, type) = stateAndType, type == .music else {
+                return (.none, false, nil)
+            }
+            guard case let .state(state) = stateOrLoading else {
+                return (.continuing, !inForeground, nil)
+            }
+            switch state.status.status {
+            case .playing:
+                return (.continuing, false, nil)
+            case let .buffering(_, whilePlaying, _, _) where whilePlaying:
+                return (.continuing, !inForeground, nil)
+            case .buffering, .paused:
+                let role = pausedMusicRole(inForeground: inForeground, deliversInBackground: MediaManagerImpl.deliversInBackground,
+                                           hasExternalOutput: output.0, sendsToggle: output.1, isLongAgo: isLongAgo)
+                return (role == .released ? .none : .paused, false, role)
+            }
+        }
+        |> distinctUntilChanged(isEqual: { $0 == $1 })).startStrict(next: { [weak self] idlePlayback, needsBackgroundTime, role in
+            guard let self else {
+                return
+            }
+            self.audioSession.setIdlePlayback(idlePlayback)
+            self.setNeedsBackgroundTimeForMusic(needsBackgroundTime)
+            self.setPausedMusicRole(role)
+        }))
+
         self.globalAudioSessionForegroundDisposable.set((shouldKeepAudioSession |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             guard let strongSelf = self else {
                 return
@@ -556,6 +625,116 @@ public final class MediaManagerImpl: NSObject, MediaManager {
         self.musicListenTrackingDisposable.dispose()
         self.globalAudioSessionForegroundDisposable.dispose()
         self.voiceMediaPlayerStateDisposable.dispose()
+        self.idleMusicDisposable.dispose()
+        if let routeObserver = self.routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+        }
+    }
+
+    // GHOST: headphones, a speaker or a car: whatever can have a button.
+    private static func currentExternalOutput() -> String? {
+        return AVAudioSession.sharedInstance().currentRoute.outputs.first(where: { $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver })?.uid
+    }
+
+    private static let toggleOutputsKey = "flashgram.music.toggleOutputs"
+
+    /// GHOST: a button that says "toggle" once says it always, whatever iOS takes the music for.
+    private func noteToggleCommand() {
+        guard let output = MediaManagerImpl.currentExternalOutput(), !self.toggleOutputsValue.contains(output) else {
+            return
+        }
+        self.toggleOutputsValue.insert(output)
+        UserDefaults.standard.set(Array(self.toggleOutputsValue.prefix(30)), forKey: MediaManagerImpl.toggleOutputsKey)
+        self.toggleOutputs.set(self.toggleOutputsValue)
+    }
+
+    private func setPausedMusicRole(_ role: PausedMusicRole?) {
+        self.musicIsPaused = role != nil
+        if role == nil {
+            self.hasPausedAgain.set(false)
+            MediaManagerImpl.pausedMusicIsLongAgo.set(false)
+        }
+        let sleeps = role == .keptAsleep
+        MediaManagerImpl.pausedMusicSleeps.set(sleeps)
+        if !sleeps {
+            MediaManagerImpl.pausedMusicFallsAsleep = nil
+            self.endPausedMusicTask()
+        } else if self.pausedMusicTask == .invalid {
+            MediaManagerImpl.pausedMusicFallsAsleep = Date()
+            // Headphones are often put away right after the pause. The app has to notice that before it is suspended: messages
+            // go on arriving then.
+            let task = UIApplication.shared.beginBackgroundTask(withName: "music-paused", expirationHandler: { [weak self] in
+                self?.endPausedMusicTask()
+            })
+            self.pausedMusicTask = task
+            Queue.mainQueue().after(25.0, { [weak self] in
+                guard let self, self.pausedMusicTask == task else {
+                    return
+                }
+                self.endPausedMusicTask()
+            })
+        }
+    }
+
+    private func endPausedMusicTask() {
+        let task = self.pausedMusicTask
+        self.pausedMusicTask = .invalid
+        if task != .invalid {
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    /// GHOST: iOS woke the app for something else. Music that was paused long ago no longer keeps the messages waiting.
+    static func pausedMusicMayGiveWay() {
+        assert(Queue.mainQueue().isCurrent())
+        if let date = self.pausedMusicFallsAsleep, Date().timeIntervalSince(date) > 30.0 * 60.0 {
+            self.pausedMusicIsLongAgo.set(true)
+        }
+    }
+
+    /// GHOST: iOS lets a woken app run for a command only until its handler returns, and the sound starts a moment later.
+    private func stayAwakeForCommand() {
+        var task: UIBackgroundTaskIdentifier = .invalid
+        let end: () -> Void = {
+            let ended = task
+            task = .invalid
+            if ended != .invalid {
+                UIApplication.shared.endBackgroundTask(ended)
+            }
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "music-command", expirationHandler: end)
+        Queue.mainQueue().after(20.0, end)
+    }
+
+    // GHOST: iOS suspends an app in the background within seconds once its sound stops, and the next song would never come.
+    private func setNeedsBackgroundTimeForMusic(_ value: Bool) {
+        assert(Queue.mainQueue().isCurrent())
+        if value {
+            guard self.musicBackgroundTask == .invalid else {
+                return
+            }
+            self.musicBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "music-next-song", expirationHandler: { [weak self] in
+                self?.endMusicBackgroundTask()
+            })
+        } else if self.musicBackgroundTask != .invalid {
+            // The output starts a moment after the player says that it plays.
+            let task = self.musicBackgroundTask
+            Queue.mainQueue().after(2.0, { [weak self] in
+                guard let self, self.musicBackgroundTask == task, !self.needsMusicBackgroundTime else {
+                    return
+                }
+                self.endMusicBackgroundTask()
+            })
+        }
+        self.needsMusicBackgroundTime = value
+    }
+
+    private func endMusicBackgroundTask() {
+        let task = self.musicBackgroundTask
+        self.musicBackgroundTask = .invalid
+        if task != .invalid {
+            UIApplication.shared.endBackgroundTask(task)
+        }
     }
     
     public func audioRecorder(
@@ -841,6 +1020,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     }
     
     @objc func playCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
+        self.stayAwakeForCommand() // GHOST
         Queue.mainQueue().async { [weak self] in
             self?.playlistControl(.playback(.play), type: .music)
         }
@@ -850,6 +1030,11 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     
     @objc func pauseCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
         Queue.mainQueue().async { [weak self] in
+            // GHOST: for iOS the paused music still plays, see `PausedMusicRole`.
+            if let self, self.musicIsPaused {
+                self.hasPausedAgain.set(true)
+                return
+            }
             self?.playlistControl(.playback(.pause), type: .music)
         }
         
@@ -857,6 +1042,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     }
     
     @objc func previousTrackCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
+        self.stayAwakeForCommand() // GHOST
         Queue.mainQueue().async { [weak self] in
             self?.playlistControl(.previous, type: .music)
         }
@@ -865,6 +1051,7 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     }
     
     @objc func nextTrackCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
+        self.stayAwakeForCommand() // GHOST
         Queue.mainQueue().async { [weak self] in
             self?.playlistControl(.next, type: .music)
         }
@@ -873,7 +1060,9 @@ public final class MediaManagerImpl: NSObject, MediaManager {
     }
     
     @objc func togglePlayPauseCommandEvent(_ command: AnyObject) -> MPRemoteCommandHandlerStatus {
+        self.stayAwakeForCommand() // GHOST
         Queue.mainQueue().async { [weak self] in
+            self?.noteToggleCommand() // GHOST
             self?.playlistControl(.playback(.togglePlayPause), type: .music)
         }
         

@@ -80,7 +80,8 @@ public enum GGAppearanceSettings {
     public static let stormCitySilhouette = GGSetting<Bool>("appearance.flash.stormCity", default: true)
     /// Off: the storm as it was before its clouds began to move.
     public static let livingStorm = GGSetting<Bool>("appearance.flash.livingStorm", default: true)
-    public static let chatListTransparency = GGSetting<Double>("appearance.flash.chatListTransparency", default: 20.0)
+    /// On a Mac the list is one half of the window, and a shade of its own would cut the storm in two.
+    public static let chatListTransparency = GGSetting<Double>("appearance.flash.chatListTransparency", default: GGCore.isMac ? 100.0 : 20.0)
 
     public static let amoled = GGSetting<Bool>("appearance.theme.amoled", default: false)
     public static let amoledKeyboard = GGSetting<Bool>("appearance.theme.amoledKeyboard", default: false)

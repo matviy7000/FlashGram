@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import GGCore
 import GGFormula1Core
 #if canImport(AlarmKit)
 import AlarmKit
@@ -31,7 +32,7 @@ enum F1Alarms {
 
     static func isScheduled(account: Int64, sessionID: String) -> Bool {
         #if canImport(AlarmKit)
-        if #available(iOS 26.1, *), let record = load(account)[sessionID], let alarms = try? AlarmManager.shared.alarms {
+        if #available(iOS 26.1, *), supported, let record = load(account)[sessionID], let alarms = try? AlarmManager.shared.alarms {
             return alarms.contains { $0.id == record.id }
         }
         #endif
@@ -40,14 +41,15 @@ enum F1Alarms {
 
     static var supported: Bool {
         #if canImport(AlarmKit)
-        if #available(iOS 26.1, *) { return true }
+        // The Clock app, which rings them, is the iPhone's.
+        if #available(iOS 26.1, *) { return !GGCore.isMac }
         #endif
         return false
     }
 
     static func toggle(account: Int64, event: F1Event, session: F1Session, minutes: Int) async -> Bool {
         #if canImport(AlarmKit)
-        if #available(iOS 26.1, *) {
+        if #available(iOS 26.1, *), supported {
             var records = load(account)
             if let record = records[session.id], isScheduled(account: account, sessionID: session.id) {
                 do { try AlarmManager.shared.cancel(id: record.id); records.removeValue(forKey: session.id); save(records, account: account); return true }
@@ -71,7 +73,7 @@ enum F1Alarms {
 
     static func reconcile(account: Int64, events: [F1Event], minutes: Int) async {
         #if canImport(AlarmKit)
-        if #available(iOS 26.1, *) {
+        if #available(iOS 26.1, *), supported {
             var records = load(account)
             guard let alarms = try? AlarmManager.shared.alarms else { return }
             let ids = Set(alarms.map(\.id))
@@ -99,7 +101,7 @@ enum F1Alarms {
 
     static func remove(account: Int64) {
         #if canImport(AlarmKit)
-        if #available(iOS 26.1, *) {
+        if #available(iOS 26.1, *), supported {
             for record in load(account).values { try? AlarmManager.shared.cancel(id: record.id) }
         }
         #endif

@@ -20,7 +20,7 @@ on:
           - xcode-27
           - xcode-27-xlarge
       include_widgets:
-        description: Include WidgetKit extension (requires a shared App Group when signing)
+        description: Include the widgets and «Share → FlashGram» (two more App IDs when signing; the widgets use an App Group)
         type: boolean
         default: false
       include_carplay_audio:

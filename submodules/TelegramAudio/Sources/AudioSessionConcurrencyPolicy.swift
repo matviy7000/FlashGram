@@ -306,6 +306,35 @@ func audioSessionRouteOwner(_ types: [ManagedAudioSessionType]) -> Int? {
     return result
 }
 
+// GHOST: what paused music asks for. iOS gives the button of the headphones to the app whose session does not mix with others,
+// and takes for "playing" whatever such an app outputs, also the inaudible sound that keeps a sideloaded app connected.
+public enum PausedMusicRole: Equatable {
+    /// The session stays the music's. Nothing else uses it.
+    case kept
+    /// The session stays the music's, and the app goes on running. For iOS it plays: only a button that says "toggle"
+    /// means Play then.
+    case keptAwake
+    /// The session stays the music's, and nothing is output: for iOS it is paused, as every other player is. The app is
+    /// suspended until somebody presses Play.
+    case keptAsleep
+    /// The music gives its place up, and messages go on arriving.
+    case released
+}
+
+public func pausedMusicRole(inForeground: Bool, deliversInBackground: Bool, hasExternalOutput: Bool, sendsToggle: Bool, isLongAgo: Bool) -> PausedMusicRole {
+    if inForeground || !deliversInBackground {
+        return .kept
+    }
+    // Without headphones, a speaker or a car there is no button to answer.
+    guard hasExternalOutput else {
+        return .released
+    }
+    if sendsToggle {
+        return .keptAwake
+    }
+    return isLongAgo ? .released : .keptAsleep
+}
+
 /// The one configuration that serves every admitted holder (oldest first), or nil if there is none.
 ///
 /// - A call is a fixed point: with a call admitted the configuration is exactly the call's. The

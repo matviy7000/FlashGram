@@ -37,11 +37,11 @@ build-system/FlashGramXcodeConfig.sh || exit 1
 # Each is applied once per checkout; an already-applied patch is left alone.
 apply_patch() {
     local dir="$1" patch="$2"
-    local abs_patch
-    abs_patch="$(pwd)/$patch"
-    if git -C "$dir" apply --check "$abs_patch" 2>/dev/null; then
-        git -C "$dir" apply "$abs_patch" && echo "patched    : $dir ($patch)"
-    elif ! git -C "$dir" apply --reverse --check "$abs_patch" 2>/dev/null; then
+    # From the root: a checkout copied from another Mac keeps `.git` files of submodules that point nowhere, and git
+    # refuses to do anything inside of such a folder.
+    if git apply --directory="$dir" --check "$patch" 2>/dev/null; then
+        git apply --directory="$dir" "$patch" && echo "patched    : $dir ($patch)"
+    elif ! git apply --directory="$dir" --reverse --check "$patch" 2>/dev/null; then
         echo "ERROR: $patch neither applies nor is already applied — $dir changed, update the patch." >&2
         exit 1
     fi

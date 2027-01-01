@@ -42,9 +42,13 @@ struct GGSettingsAssistantMessage: Codable, Equatable {
     let card: Card?
     /// Said above the card; `text` is the whole answer in words.
     let note: String?
+    /// The language of the conversation when this was said. The card of the message is drawn in it.
+    var language: String?
+    /// A screen of Telegram's settings this message offers to open.
+    let link: String?
 
     init(_ text: String, isUser: Bool = false, settingId: String? = nil, clarification: Clarification? = nil, showOpenAction: Bool? = nil, change: Change? = nil, undone: [UUID]? = nil,
-         place: GGSettingsAssistantTalk.Place? = nil, card: Card? = nil, note: String? = nil, date: Date = Date()) {
+         place: GGSettingsAssistantTalk.Place? = nil, card: Card? = nil, note: String? = nil, link: String? = nil, date: Date = Date()) {
         self.id = UUID()
         self.date = date
         self.isUser = isUser
@@ -57,6 +61,7 @@ struct GGSettingsAssistantMessage: Codable, Equatable {
         self.place = place
         self.card = card
         self.note = note
+        self.link = link
     }
 
     /// What "поверни як було" is about: everything the last request changed and nobody has taken back yet, the last first.

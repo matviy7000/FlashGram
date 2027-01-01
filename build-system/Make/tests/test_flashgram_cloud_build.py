@@ -106,6 +106,7 @@ class FlashGramCloudBuildTests(unittest.TestCase):
             ipa = Path(work) / 'Telegram.ipa'
             output = Path(work) / 'FlashGram.ipa'
             widget_plist = cloud.APP_ROOT + 'PlugIns/Widget.appex/Info.plist'
+            share_plist = cloud.APP_ROOT + 'PlugIns/Share.appex/Info.plist'
             with zipfile.ZipFile(ipa, 'w') as archive:
                 archive.writestr(cloud.APP_INFO_PLIST, plistlib.dumps({
                     'CFBundleIdentifier': cloud.FIXTURE_BUNDLE_ID,
@@ -118,6 +119,11 @@ class FlashGramCloudBuildTests(unittest.TestCase):
                     'CFBundleVersion': '1',
                     'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'},
                 }))
+                archive.writestr(share_plist, plistlib.dumps({
+                    'CFBundleIdentifier': cloud.FIXTURE_BUNDLE_ID + '.Share',
+                    'CFBundleVersion': '1',
+                    'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.share-services'},
+                }))
                 archive.writestr(cloud.APP_ROOT + 'Telegram', b'fixture')
                 for name in ('GGDeviceInstaller', 'GGXrayCore'):
                     archive.writestr(f'{cloud.APP_ROOT}Frameworks/{name}.framework/{name}', b'fixture')
@@ -127,7 +133,7 @@ class FlashGramCloudBuildTests(unittest.TestCase):
             cloud.package_ipa(ipa, output, credentials, '3740', include_widgets=True)
             self.assertEqual(ipa.read_bytes(), original)
             with zipfile.ZipFile(output) as archive:
-                for path in (widget_plist, cloud.APP_INFO_PLIST):
+                for path in (widget_plist, share_plist, cloud.APP_INFO_PLIST):
                     self.assertEqual(plistlib.loads(archive.read(path))['CFBundleVersion'], '3740')
         with patch.object(cloud.platform, 'machine', return_value='arm64'), patch.object(cloud.subprocess, 'run') as run:
             cloud.compile_ipa(credentials, '3740', 'debug_arm64', include_widgets=True)

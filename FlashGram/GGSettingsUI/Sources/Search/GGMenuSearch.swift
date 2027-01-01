@@ -92,13 +92,9 @@ func ggMenuSearchIndex(menuContext: GGMenuContext, labelsIn language: String? = 
     }
     ggMenuSearchIndexLock.unlock()
 
-    let entries: [GGMenuSearchEntry]
-    if resolvedLanguage != GGLocalization.shared.languageCode {
-        entries = GGLocalization.shared.withLookupLanguage(resolvedLanguage) {
-            ggBuildMenuSearchIndex(menuContext: menuContext)
-        }
-    } else {
-        entries = ggBuildMenuSearchIndex(menuContext: menuContext)
+    // Always said: the assistant asks from inside a lookup in the language of its conversation.
+    let entries = GGLocalization.shared.withLookupLanguage(resolvedLanguage) {
+        ggBuildMenuSearchIndex(menuContext: menuContext)
     }
 
     ggMenuSearchIndexLock.lock()

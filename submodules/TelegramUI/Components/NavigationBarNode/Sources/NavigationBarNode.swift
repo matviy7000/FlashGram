@@ -87,9 +87,7 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
     /// stays in its screen as the containing view. Hosts group what a transition role hides or fades.
     let contentView: UIView
     private let backdropHost: UIView
-    #if targetEnvironment(macCatalyst)
     private let windowDragView = UIView()
-    #endif
     private let rowHost: SparseContainerView
     private let titleHost: SparseContainerView
     private let contentNodeHost: SparseNode
@@ -169,10 +167,10 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         self.contentView.addSubview(self.glassContainer)
         self.glassContainer.contentView.addSubview(self.customOverBackgroundContentView)
         self.glassContainer.contentView.addSubview(self.rowHost)
-        #if targetEnvironment(macCatalyst)
-        self.rowHost.addSubview(self.windowDragView)
-        catalystEnableWindowDragging(on: self.windowDragView)
-        #endif
+        if isRunningOnMac {
+            self.rowHost.addSubview(self.windowDragView)
+            catalystEnableWindowDragging(on: self.windowDragView)
+        }
         self.glassContainer.contentView.addSubview(self.titleHost)
         self.contentView.addSubnode(self.clippingNode)
         self.contentView.addSubnode(self.additionalContentNode)
@@ -431,6 +429,7 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
             self.edgeEffectViewImpl.isHidden = false
 
             let edgeEffectHeight: CGFloat = size.height + layout.additionalBackgroundHeight + 24.0
+            self.edgeEffectViewImpl.stormOverhang = 24.0 // GHOST: the rows at rest are not faded
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: -20.0), size: CGSize(width: size.width, height: 20.0 + edgeEffectHeight))
             transition.updatePosition(layer: self.edgeEffectViewImpl.layer, position: edgeEffectFrame.center)
             transition.updateBounds(layer: self.edgeEffectViewImpl.layer, bounds: CGRect(origin: CGPoint(), size: edgeEffectFrame.size))
@@ -438,13 +437,8 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         }
 
         let rowFrame = CGRect(x: 0.0, y: contentVerticalOrigin + floor((NavigationBarNode.nominalHeight - 44.0) * 0.5), width: size.width, height: 44.0)
-        #if targetEnvironment(macCatalyst)
-        let placesLeadingButtonsOnRight = true
+        let placesLeadingButtonsOnRight = isRunningOnMac
         let windowControlsInset = catalystWindowControlsInset(in: self.view, rowTop: rowFrame.minY)
-        #else
-        let placesLeadingButtonsOnRight = false
-        let windowControlsInset: CGFloat = 0.0
-        #endif
 
         let apparentAdditionalHeight: CGFloat = self.secondaryContentNode != nil ? (self.secondaryContentHeight) : 0.0
 
@@ -473,14 +467,14 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         }
 
         self.currentRowFrame = rowFrame
-        #if targetEnvironment(macCatalyst)
-        self.windowDragView.frame = rowFrame
-        let isWindowHeader = self.view.window.map { window in
-            let frame = self.view.convert(rowFrame, to: window)
-            return frame.maxY > window.bounds.minY && frame.minY < window.bounds.minY + rowFrame.height
-        } ?? false
-        self.windowDragView.isHidden = !isWindowHeader || layout.appearsHidden || self.contentNode?.mode == .replacement
-        #endif
+        if isRunningOnMac {
+            self.windowDragView.frame = rowFrame
+            let isWindowHeader = self.view.window.map { window in
+                let frame = self.view.convert(rowFrame, to: window)
+                return frame.maxY > window.bounds.minY && frame.minY < window.bounds.minY + rowFrame.height
+            } ?? false
+            self.windowDragView.isHidden = !isWindowHeader || layout.appearsHidden || self.contentNode?.mode == .replacement
+        }
         let sideColumn = self.sideColumnRegion(placement: self.sideColumnPlacement)
         let content = self.makeContent()
         self.currentContent = content
@@ -560,12 +554,12 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         if rowView.primaryRightButtonsWidth != 0.0 {
             rightTitleInset = layout.rightInset + self.trailingButtonsInset + 16.0 + rowView.primaryRightButtonsWidth + 10.0
         }
-        #if targetEnvironment(macCatalyst)
-        leftTitleInset = max(layout.leftInset + 16.0, windowControlsInset)
-        rightTitleInset = max(layout.rightInset + 16.0, rightTitleInset)
-        #else
-        (leftTitleInset, rightTitleInset) = navigationBarTitleInsets(leftInset: layout.leftInset, rightInset: layout.rightInset, leftTitleInset: leftTitleInset, rightTitleInset: rightTitleInset)
-        #endif
+        if isRunningOnMac {
+            leftTitleInset = max(layout.leftInset + 16.0, windowControlsInset)
+            rightTitleInset = max(layout.rightInset + 16.0, rightTitleInset)
+        } else {
+            (leftTitleInset, rightTitleInset) = navigationBarTitleInsets(leftInset: layout.leftInset, rightInset: layout.rightInset, leftTitleInset: leftTitleInset, rightTitleInset: rightTitleInset)
+        }
 
         if let titleView = titleView as? NavigationBarTitleView {
             var titleViewTransition = transition
@@ -577,11 +571,7 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
             let titleFrame = CGRect(origin: CGPoint(x: titleX, y: contentVerticalOrigin + floorToScreenPixels((nominalHeight - titleSize.height) / 2.0)), size: titleSize)
             titleViewTransition.updateFrame(view: titleView, frame: titleFrame)
         } else {
-            #if targetEnvironment(macCatalyst)
-            let titleHorizontalFrame = (x: leftTitleInset, width: max(0.0, size.width - leftTitleInset - rightTitleInset))
-            #else
-            let titleHorizontalFrame = navigationBarFillingTitleFrame(width: size.width, leftInset: layout.leftInset, rightInset: layout.rightInset, leftTitleInset: leftTitleInset, rightTitleInset: rightTitleInset)
-            #endif
+            let titleHorizontalFrame = isRunningOnMac ? (x: leftTitleInset, width: max(0.0, size.width - leftTitleInset - rightTitleInset)) : navigationBarFillingTitleFrame(width: size.width, leftInset: layout.leftInset, rightInset: layout.rightInset, leftTitleInset: leftTitleInset, rightTitleInset: rightTitleInset)
             let titleSize = CGSize(width: titleHorizontalFrame.width, height: nominalHeight)
             let titleFrame = CGRect(origin: CGPoint(x: titleHorizontalFrame.x, y: contentVerticalOrigin + floorToScreenPixels((nominalHeight - titleSize.height) / 2.0)), size: titleSize)
             var titleViewTransition = transition
@@ -992,9 +982,9 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
     override public func didEnterHierarchy() {
         super.didEnterHierarchy()
         self.enteredHierarchy()
-        #if targetEnvironment(macCatalyst)
-        self.requestLayout()
-        #endif
+        if isRunningOnMac {
+            self.requestLayout()
+        }
     }
 
     func leftHierarchy() {
@@ -1014,6 +1004,7 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         if let edgeEffectColor = theme.edgeEffectColor, edgeEffectColor.alpha == 0.0 {
             backdropColor = nil
         }
+        if self.edgeEffectViewImpl.showsStorm { backdropColor = nil } // GHOST: no dark band over the storm while screens change
         return NavigationBarComponentTransitionState(content: content, theme: theme, strings: self.presentationData.strings, rowFrame: self.currentRowFrame, rowAlpha: self.transitionRowAlpha, leftInset: layout.leftInset + 16.0, rightInset: layout.rightInset + 16.0, trailingButtonsInset: self.trailingButtonsInset, placesLeadingButtonsOnRight: self.rowView?.placesLeadingButtonsOnRight ?? false, sideColumnFrame: self.appliedSideColumn?.frame, hidesSideColumnButtons: self.currentHidesSideColumnButtons, backdropHeight: layout.size.height + layout.additionalBackgroundHeight, backdropColor: backdropColor, backdropAlpha: self.backdropAlpha, backdropExtension: self.edgeEffectExtension, leadingPressScale: self.rowView?.detachedLeftPressScale ?? 1.0, leadingPressGlow: self.rowView?.detachedLeftPressGlow ?? 0.0, trailingPressScales: self.rowView?.detachedRightPressScales ?? [], trailingPressGlows: self.rowView?.detachedRightPressGlows ?? [], titlePill: self.transitionTitlePill)
     }
 
@@ -1067,20 +1058,16 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         }
 
         var backgroundHit = result === self.view || result === self.contentView || result === self.glassContainer || result === self.glassContainer.contentView || result === self.rowView || result === self.clippingNode.view
-        #if targetEnvironment(macCatalyst)
         backgroundHit = backgroundHit || result === self.windowDragView
-        #endif
         if backgroundHit {
             // The row spans the bar, above a screen's own controls over the background (ComposePoll's Cancel and
             // Send); they take the touches its buttons leave.
             if let result = self.customOverBackgroundContentView.hitTest(self.view.convert(point, to: self.customOverBackgroundContentView), with: event) {
                 return result
             }
-            #if targetEnvironment(macCatalyst)
-            if !self.windowDragView.isHidden, self.currentRowFrame.contains(point) {
+            if isRunningOnMac, !self.windowDragView.isHidden, self.currentRowFrame.contains(point) {
                 return self.windowDragView
             }
-            #endif
             if self.passthroughTouches {
                 return nil
             }

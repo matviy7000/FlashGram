@@ -10,6 +10,7 @@ import TelegramAnimatedStickerNode
 import SolidRoundedButtonNode
 
 final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UITextFieldDelegate {
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
     private let strings: PresentationStrings
     private let theme: PresentationTheme
     
@@ -120,7 +121,7 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
             return UITracingLayerView()
         })
         
-        self.backgroundColor = self.theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: self.theme) // GHOST: the theme behind the login screens
         
         self.codeField.textField.delegate = self
         self.codeField.textField.addTarget(self, action: #selector(self.textDidChange), for: .editingChanged)
@@ -165,6 +166,7 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: see above
         let previousInputHeight = self.layoutArguments?.0.inputHeight ?? 0.0
         let newInputHeight = layout.inputHeight ?? 0.0
         

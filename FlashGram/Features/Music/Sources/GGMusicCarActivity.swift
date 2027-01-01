@@ -52,7 +52,7 @@ final class GGMusicCarActivity {
     @available(iOS 26.0, *)
     private func end(after delay: TimeInterval) {
         guard self.ending == nil else { return }
-        let task = UIApplication.shared.beginBackgroundTask(withName: "FlashGram.Music.CarActivity", expirationHandler: nil)
+        let task = GGMusicBackgroundTask("CarActivity")
         self.ending = Task {
             // The first request may still come while iOS takes the app for one that plays in the background.
             for pause in [delay, 3.0, 6.0] {
@@ -67,7 +67,7 @@ final class GGMusicCarActivity {
                 self.hasStarted = false
                 self.ending = nil
             }
-            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            task.end()
         }
     }
     #endif

@@ -31,7 +31,7 @@ struct F1SeasonView: View {
             }
         }
         if let season = model.season, model.preferences.permitsSeason(season, now: Date()), let leader = season.driverStandings.first {
-            F1StandingHero(entry: leader, colors: colors, year: season.year, openLabel: GGStrings.Formula1.recap) { model.push(.recap) }.frame(height: 248)
+            F1StandingHero(entry: leader, colors: colors, year: season.year, openLabel: GGStrings.Formula1.recap) { model.push(.recap) }.frame(height: 248).f1Card()
         }
         HStack(spacing: 10) {
             F1Tile(GGStrings.Formula1.standings, "trophy", colors) { model.push(.standings) }
@@ -109,7 +109,7 @@ struct F1CalendarView: View {
                         Image(systemName: "chevron.right").font(.caption).foregroundColor(colors.secondary)
                     }
                 }
-            }.buttonStyle(F1PressStyle())
+            }.buttonStyle(F1PressStyle()).f1Card()
         }
     }
 }
@@ -158,7 +158,7 @@ struct F1EventView: View {
                           detail: session.cancelled ? GGStrings.Formula1.cancelled : session.endsBefore(Date()) ? GGStrings.Formula1.finished : session.start > Date() ? GGStrings.Formula1.scheduled : GGStrings.Formula1.pending,
                           symbol: session.kind == .race ? "flag.checkered" : "timer", colors: colors)
                 }
-            }.buttonStyle(F1PressStyle())
+            }.buttonStyle(F1PressStyle()).f1Card()
         }
         Text(GGStrings.Formula1.seasonSource).font(.caption).foregroundColor(colors.secondary)
         .onAppear { model.edit({ $0.viewedEvents.insert(event.id) }, publish: false) }
@@ -281,14 +281,16 @@ struct F1SessionView: View {
                             model.notice = ok ? GGStrings.Formula1.done : GGStrings.Formula1.permission
                         }
                     }
-                } else {
+                } else if !GGCore.isMac {
                     Text(GGStrings.Formula1.alarmFallback).font(.caption).foregroundColor(colors.secondary)
                 }
                 F1Action(title: GGStrings.Formula1.addCalendar, symbol: "calendar.badge.plus", colors: colors) {
                     Task { model.notice = await F1Calendar.add(event: event, session: session, account: model.account) ? GGStrings.Formula1.calendarAdded : GGStrings.Formula1.permission }
                 }
-                F1Action(title: GGStrings.Formula1.activity, symbol: "timer", colors: colors) {
-                    Task { model.notice = await F1Activities.start(event: event, session: session) ? GGStrings.Formula1.activity : GGStrings.Formula1.unavailable }
+                if F1Activities.isSupported {
+                    F1Action(title: GGStrings.Formula1.activity, symbol: "timer", colors: colors) {
+                        Task { model.notice = await F1Activities.start(event: event, session: session) ? GGStrings.Formula1.activity : GGStrings.Formula1.unavailable }
+                    }
                 }
             }
             if session.openF1Key != nil, !session.endsBefore(Date()), !model.preferences.gateway.isEmpty {
@@ -328,7 +330,9 @@ struct F1SessionView: View {
             F1Card(colors: colors) {
                 Text(startingGrid ? GGStrings.Formula1.grid : GGStrings.Formula1.classification)
                     .font(.system(size: 21, weight: .heavy)).accessibilityAddTraits(.isHeader)
+                F1RowColumns {
                 ForEach(startingGrid ? rows.sorted { ($0.grid ?? 0) == 0 ? false : ($1.grid ?? 0) == 0 || ($0.grid ?? 0) < ($1.grid ?? 0) } : rows) { row in
+                    VStack(alignment: .leading, spacing: 12) {
                     Button { model.push(.driver(row.driver.id)) } label: {
                         let tint = colors.team(row.team?.id)
                         HStack(spacing: 9) {
@@ -359,6 +363,8 @@ struct F1SessionView: View {
                         }.padding(.vertical, 8).contentShape(Rectangle())
                     }.buttonStyle(F1PressStyle())
                     Divider().overlay(colors.subtle)
+                    }
+                }
                 }
             }
             F1Action(title: GGStrings.Formula1.share, symbol: "square.and.arrow.up", colors: colors) {
@@ -384,7 +390,7 @@ struct F1SessionView: View {
         }
         Text(session.kind.resultEndpoint != nil ? GGStrings.Formula1.seasonSource : GGStrings.Formula1.timingSource).font(.caption).foregroundColor(colors.secondary)
         .task(id: allowed) { if allowed { await load(force: false) } }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 
     private func debriefPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -432,11 +438,15 @@ struct F1StandingsView: View {
                         .frame(height: 264)
                 }
                 F1Card(colors: colors) {
-                    ForEach(entries) { entry in
-                        Button { model.push(selected == 0 ? .driver(entry.id) : .team(entry.id)) } label: {
-                            F1StandingRow(entry: entry, colors: colors, leader: entries.first?.points, year: season.year)
-                        }.buttonStyle(F1PressStyle())
-                        Divider().overlay(colors.subtle)
+                    F1RowColumns {
+                        ForEach(entries) { entry in
+                            VStack(alignment: .leading, spacing: 12) {
+                                Button { model.push(selected == 0 ? .driver(entry.id) : .team(entry.id)) } label: {
+                                    F1StandingRow(entry: entry, colors: colors, leader: entries.first?.points, year: season.year)
+                                }.buttonStyle(F1PressStyle())
+                                Divider().overlay(colors.subtle)
+                            }
+                        }
                     }
                 }
                 if entries.isEmpty { F1Empty(text: GGStrings.Formula1.noResults, colors: colors) }
@@ -453,7 +463,7 @@ struct F1StandingsView: View {
             }
         } else { F1Empty(text: GGStrings.Formula1.loading, colors: colors) }
         }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 }
 
@@ -474,13 +484,13 @@ struct F1DirectoryIndex: View {
         } else {
             let season = model.season
             ForEach((season?.drivers ?? []).filter { [$0.name, $0.code ?? "", $0.number ?? ""].contains(where: { $0.localizedCaseInsensitiveContains(search) }) }) { driver in
-                Button { model.push(.driver(driver.id)) } label: { F1Card(colors: colors) { F1Row(title: driver.name, subtitle: driver.nationality, detail: driver.number, colors: colors) } }.buttonStyle(F1PressStyle())
+                Button { model.push(.driver(driver.id)) } label: { F1Card(colors: colors) { F1Row(title: driver.name, subtitle: driver.nationality, detail: driver.number, colors: colors) } }.buttonStyle(F1PressStyle()).f1Card()
             }
             ForEach((season?.teams ?? []).filter { $0.name.localizedCaseInsensitiveContains(search) }) { team in
-                Button { model.push(.team(team.id)) } label: { F1Card(colors: colors) { F1Row(title: team.name, colors: colors) } }.buttonStyle(F1PressStyle())
+                Button { model.push(.team(team.id)) } label: { F1Card(colors: colors) { F1Row(title: team.name, colors: colors) } }.buttonStyle(F1PressStyle()).f1Card()
             }
             ForEach((season?.circuits ?? []).filter { ($0.name + $0.country + $0.locality).localizedCaseInsensitiveContains(search) }) { circuit in
-                Button { model.push(.circuit(circuit.id)) } label: { F1Card(colors: colors) { F1Row(title: circuit.name, subtitle: circuit.country, colors: colors) } }.buttonStyle(F1PressStyle())
+                Button { model.push(.circuit(circuit.id)) } label: { F1Card(colors: colors) { F1Row(title: circuit.name, subtitle: circuit.country, colors: colors) } }.buttonStyle(F1PressStyle()).f1Card()
             }
         }
     }
@@ -614,7 +624,7 @@ struct F1CircuitDetail: View {
                 if let geometry = F1CircuitGeometry.match(circuit) {
                     if let line = F1TrackLibrary.line(circuit) {
                         Button { fullScreen?(F1TrackPage(circuit: circuit, line: line, tint: tint)) } label: {
-                            F1TrackView(line: line, tint: F1RacingPalette.circuitRGB(circuit.id), isInteractive: false).frame(height: 260).frame(maxWidth: .infinity)
+                            F1TrackView(line: line, tint: F1RacingPalette.circuitRGB(circuit.id), isInteractive: false).frame(height: GGCore.isMac ? 420 : 260).frame(maxWidth: .infinity)
                                 .overlay(alignment: .bottomTrailing) {
                                     Label(GGStrings.Formula1.trackModel, systemImage: "arrow.up.left.and.arrow.down.right").font(.caption.weight(.bold))
                                         .padding(.horizontal, 11).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.45)))
@@ -633,6 +643,7 @@ struct F1CircuitDetail: View {
                 }
             }.padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(.white)
                 .background { F1HeroBackground(tint: tint).clipShape(RoundedRectangle(cornerRadius: 23)) }
+                .f1Card()
             HStack(spacing: 8) {
                 if circuit.latitude != nil && circuit.longitude != nil {
                     F1Action(title: GGStrings.Formula1.map, symbol: "map", colors: colors) { withAnimation(.easeInOut(duration: 0.22)) { mapVisible.toggle() } }
@@ -653,7 +664,7 @@ struct F1CircuitDetail: View {
                 }
             }
             ForEach(model.currentEvents.filter { $0.circuit.id == id }) { event in
-                Button { model.push(.event(event.id)) } label: { F1Card(colors: colors) { F1Row(title: event.name, subtitle: model.date(event.firstDate, time: false), colors: colors) } }.buttonStyle(F1PressStyle())
+                Button { model.push(.event(event.id)) } label: { F1Card(colors: colors) { F1Row(title: event.name, subtitle: model.date(event.firstDate, time: false), colors: colors) } }.buttonStyle(F1PressStyle()).f1Card()
             }
             if let raw = circuit.infoURL, let url = URL(string: raw), url.scheme == "https" { Link(GGStrings.Formula1.openSource, destination: url) }
             Text(GGStrings.Formula1.seasonSource).font(.caption).foregroundColor(colors.secondary)

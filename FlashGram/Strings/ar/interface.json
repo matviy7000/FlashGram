@@ -314,5 +314,10 @@
   "interface.tabBar.renameTitle": "اسم علامة التبويب",
   "interface.tabBar.resetText": "سيكون الترتيب والأسماء والعلامات المخفية كما في Telegram.",
   "interface.tabBar.tabsFooter": "اسحب علامة التبويب من ≡ لتغيير الترتيب. انقر عليها لإعادة تسميتها أو إخفائها. لا يمكن إخفاء «المحادثات» و«الإعدادات».",
-  "interface.tabBar.tabsHeader": "الترتيب والأسماء"
+  "interface.tabBar.tabsHeader": "الترتيب والأسماء",
+  "interface.tabBar.contactsTab": "علامة تبويب جهات الاتصال",
+  "interface.tabBar.callsTab": "علامة تبويب المكالمات",
+  "interface.tabBar.musicTab": "علامة تبويب الموسيقى",
+  "interface.menu.foldersAtSide": "المجلدات على الجانب",
+  "interface.menu.foldersAtSideInfo": "عمود للمجلدات على يسار المحادثات، كما في تيليجرام لنظام macOS"
 }

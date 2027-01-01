@@ -95,8 +95,8 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
         self.select = select
         self.exit = exit
         for index in items.indices {
-            items[index].apply(color: UIColor(colors.primary))
-            highlightedItems[index].apply(color: UIColor(colors.accent))
+            items[index].apply(color: UIColor(colors.primary), title: F1Tab.allCases[index].title)
+            highlightedItems[index].apply(color: UIColor(colors.accent), title: F1Tab.allCases[index].title)
             buttons[index].accessibilityLabel = F1Tab.allCases[index].title
             buttons[index].accessibilityTraits = F1Tab.allCases[index] == selection ? [.button, .selected] : .button
         }
@@ -185,24 +185,41 @@ final class F1NativeNavigationView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// Icon only: the tab's name is the button's accessibility label.
+/// An icon, and the tab's name beside it where there is room: a wide window, an iPad.
 private final class F1NativeTabItem: UIView {
+    static let namedWidth: CGFloat = 96
     private let image = UIImageView()
+    private let name = UILabel()
 
     init(tab: F1Tab) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         image.contentMode = .center
         image.image = UIImage(systemName: tab.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 27, weight: .semibold))?.withRenderingMode(.alwaysTemplate)
+        name.font = .systemFont(ofSize: 11, weight: .semibold)
+        name.textAlignment = .center
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.75
         addSubview(image)
+        addSubview(name)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func apply(color: UIColor) { image.tintColor = color }
+    func apply(color: UIColor, title: String) {
+        image.tintColor = color
+        name.textColor = color
+        name.text = title
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        image.frame = bounds
+        let isNamed = bounds.width >= Self.namedWidth
+        name.isHidden = !isNamed
+        // Bounds and a scale, not a frame: the icon keeps its drawing.
+        image.transform = .identity
+        image.frame = isNamed ? CGRect(x: 0, y: -7, width: bounds.width, height: bounds.height) : bounds
+        if isNamed { image.transform = CGAffineTransform(scaleX: 0.78, y: 0.78) }
+        name.frame = CGRect(x: 6, y: bounds.height - 17, width: bounds.width - 12, height: 14)
     }
 }

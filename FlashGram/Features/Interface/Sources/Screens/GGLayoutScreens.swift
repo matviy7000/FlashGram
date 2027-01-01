@@ -9,6 +9,7 @@ import AccountContext
 import ItemListUI
 import TelegramUIPreferences
 import GGCore
+import GGSettingsUI
 
 // MARK: - Tab bar organizer (tabbar_tweaks)
 
@@ -89,14 +90,14 @@ enum GGTabBarScreens {
         return controller
     }
 
-    private static func isHidden(_ id: String, showsCallsTab: Bool) -> Bool {
+    fileprivate static func isHidden(_ id: String, showsCallsTab: Bool) -> Bool {
         if id == GGTabBarLayout.calls && !showsCallsTab {
             return true
         }
         return InterfaceSettings.hiddenTabs.value.contains(id)
     }
 
-    private static func setShowsCallsTab(_ value: Bool, context: AccountContext) {
+    fileprivate static func setShowsCallsTab(_ value: Bool, context: AccountContext) {
         let _ = updateCallListSettingsInteractively(accountManager: context.sharedContext.accountManager, { settings in
             return settings.withUpdatedShowTab(value)
         }).start()
@@ -148,6 +149,41 @@ enum GGTabBarScreens {
 
 private final class GGTabOrganizerBox {
     var showsCallsTab = true
+}
+
+/// A switch for each tab that may leave the bar: in the menu, and for «FlashGram AI» («забери знизу дзвінки»).
+enum GGTabVisibility {
+    private static weak var context: AccountContext?
+    /// Telegram's own switch of the «Calls» tab, followed since the tab bar was built.
+    private static var showsCallsTab = true
+    private static var following: Disposable?
+
+    static func follow(context: AccountContext) {
+        GGTabVisibility.context = context
+        if GGTabVisibility.following == nil {
+            GGTabVisibility.following = (GGTabBarScreens.showsCallsTab(context: context)
+            |> deliverOnMainQueue).start(next: { GGTabVisibility.showsCallsTab = $0 })
+        }
+    }
+
+    static func binding(_ id: String) -> GGMenuBinding<Bool> {
+        return .custom(
+            key: "interface.tabBar.tab." + id,
+            read: { _ in !GGTabBarScreens.isHidden(id, showsCallsTab: GGTabVisibility.showsCallsTab) },
+            write: { isShown, _ in GGTabVisibility.set(id, isShown: isShown) },
+            isDefault: { _ in !GGTabBarScreens.isHidden(id, showsCallsTab: GGTabVisibility.showsCallsTab) },
+            reset: { _ in GGTabVisibility.set(id, isShown: true) }
+        )
+    }
+
+    private static func set(_ id: String, isShown: Bool) {
+        let hidden = InterfaceSettings.hiddenTabs.value.filter { $0 != id }
+        if isShown, id == GGTabBarLayout.calls, !GGTabVisibility.showsCallsTab, let context = GGTabVisibility.context {
+            GGTabVisibility.showsCallsTab = true
+            GGTabBarScreens.setShowsCallsTab(true, context: context)
+        }
+        InterfaceSettings.hiddenTabs.set(isShown ? hidden : hidden + [id])
+    }
 }
 
 // MARK: - Settings tab rows (settings_structure: hide and order)

@@ -142,7 +142,7 @@ extension GGSigningStorage {
     }
 
     func signLocally(id: UUID, deviceUDID: String, laterThan expiry: Date? = nil, preservingInstalledIdentity: Bool = false,
-                     cancellation: GGSigningCancellation,
+                     certificates: [GGSigningLocalPlan.Certificates] = [.confirmed], cancellation: GGSigningCancellation,
                      progress: (Double) -> Void) throws -> GGSigningLocalRevision {
         return try self.signRevision(id: id, cancellation: cancellation, progress: progress,
                                      allowRepresentationMismatch: !preservingInstalledIdentity) { application, inspections, work, signed in
@@ -152,9 +152,11 @@ extension GGSigningStorage {
             let signingApplication = try self.applicationForSigning(application, inspections: inspections, deviceUDID: deviceUDID,
                 preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation)
             guard let identifier = signingApplication.mainBundle?.bundleIdentifier else { throw GGSigningError.invalidApplication }
-            let plan = try GGSigningLocalPlan.select(application: signingApplication, inspections: inspections, deviceUDID: deviceUDID,
-                                                    materialsRoot: self.root, cancellation: cancellation,
-                                                    allowIdentityRewrite: !preservingInstalledIdentity)
+            let plan = try GGSigningLocalPlan.first(of: certificates, cancellation: cancellation) { allowed in
+                try GGSigningLocalPlan.select(application: signingApplication, inspections: inspections, deviceUDID: deviceUDID,
+                                              materialsRoot: self.root, cancellation: cancellation,
+                                              allowIdentityRewrite: !preservingInstalledIdentity, allowed: allowed)
+            }
             if let expiry, plan.expiry <= expiry { throw GGSigningLocalError.renewalMaterialsRequired }
             let preflight = try GGSigningOriginalPreflight.assess(application: signingApplication, selections: plan.selections,
                 inspections: inspections, context: plan.context, cancellation: cancellation,
@@ -174,6 +176,11 @@ extension GGSigningStorage {
 extension GGSigningProvisioner {
     /// Resume at the signing stage after a recoverable material failure. A fresh
     /// profile is requested only if the local signing attempt actually failed.
+    ///
+    /// Apple's revocation service may never answer (a DNS filter or a VPN blocks it). The developer portal then says
+    /// whether the certificate is still in the account, and makes a new one if it is not; when the portal is out of
+    /// reach too, the app is signed anyway: iOS checks the certificate itself, and a refusal there brings the caller
+    /// back with `refreshRejectedSignature`.
     static func signWithRecovery(id: UUID, materialsRoot: URL, deviceUDID: String, deviceName: String,
                                  isIPad: Bool, laterThan expiry: Date?, preservingInstalledIdentity: Bool,
                                  cancellation: GGSigningCancellation,
@@ -182,44 +189,49 @@ extension GGSigningProvisioner {
                                  refreshRejectedSignature: Bool = false,
                                  allowProvisioningRecovery: Bool = true,
                                  onProvisioning: (@Sendable () -> Void)? = nil,
+                                 onCertificateRevoked: (@Sendable (String) -> Void)? = nil,
                                  onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)? = nil,
                                  progress: @Sendable @escaping (Double) -> Void) async throws -> GGSigningLocalRevision {
-        let sign: @Sendable () async throws -> GGSigningLocalRevision = {
+        let sign: @Sendable ([GGSigningLocalPlan.Certificates]) async throws -> GGSigningLocalRevision = { certificates in
             try await Self.onWorker {
                 try GGSigningStorage(root: materialsRoot).signLocally(id: id, deviceUDID: deviceUDID, laterThan: expiry,
-                    preservingInstalledIdentity: preservingInstalledIdentity, cancellation: cancellation, progress: progress)
+                    preservingInstalledIdentity: preservingInstalledIdentity, certificates: certificates,
+                    cancellation: cancellation, progress: progress)
             }
         }
+        let account = GGSigningAccountStorage(root: try GGSigningAccountStorage.defaultRoot())
+        let isSignedIn = account.loadAccount() != nil
+        let mayProvision = allowProvisioningRecovery && account.loadPreferences().autoProvision
+        let canProvision = mayProvision && isSignedIn
         var failure: Error = GGSigningLocalError.invalidProfile
         if !refreshRejectedSignature {
+            // A series of applications asks the portal once. Apple is asked twice: the phone may be changing networks.
+            var certificates: [GGSigningLocalPlan.Certificates] = GGSigningListedCertificate.current().map { [.listed($0)] } ?? []
+            certificates += [.confirmed, .confirmed]
+            if !canProvision { certificates.append(.unconfirmed) }
             do {
-                return try await sign()
+                return try await sign(certificates)
             } catch {
                 try cancellation.check()
                 failure = error
             }
         }
-        // Certificate validation can fail temporarily while the phone is changing networks.
-        for retry in 1...2 {
-            guard let trust = failure as? GGSigningAppleTrustError,
-                  trust == .revocationNotConfirmed || trust == .trustNotEstablished || trust == .staleEvaluation else { break }
-            try await Task.sleep(nanoseconds: UInt64(retry) * 1_000_000_000)
-            try cancellation.check()
-            do { return try await sign() } catch { failure = error }
-        }
-        try cancellation.check()
+        let isUnconfirmed = (failure as? GGSigningAppleTrustError)?.isInconclusive == true
         let forceRefresh: Bool
         switch failure as? GGSigningLocalError {
         case .missingMaterials?, .incompatibleMaterials?, .renewalMaterialsRequired?: forceRefresh = false
         case .invalidProfile?: forceRefresh = true
         default:
-            guard failure is GGSigningCMSBindingError || failure is GGSigningDeveloperCertificateError
+            guard isUnconfirmed || failure is GGSigningCMSBindingError || failure is GGSigningDeveloperCertificateError
                 || (failure as? GGSigningAppleTrustError) == .certificateRevoked
                 || (failure as? GGSigningMaterialError) == .invalidIdentity || (failure as? GGSigningMaterialError) == .keyMismatch else { throw failure }
-            forceRefresh = true
+            forceRefresh = !isUnconfirmed
         }
-        let account = GGSigningAccountStorage(root: try GGSigningAccountStorage.defaultRoot())
-        guard allowProvisioningRecovery, account.loadPreferences().autoProvision, account.loadAccount() != nil else { throw failure }
+        guard canProvision else {
+            // FlashGram gets all of this by itself, and only the account is missing.
+            if mayProvision, !isSignedIn { throw GGSigningProvisioningError.notSignedIn }
+            throw failure
+        }
         let loadTargets: @Sendable () async throws -> [GGSigningProvisioningBundleTarget] = {
             try await Self.onWorker {
                 let storage = GGSigningStorage(root: materialsRoot)
@@ -228,23 +240,30 @@ extension GGSigningProvisioner {
                 return Self.targets(for: application, inspections: inspections, allowIdentityRewrite: !preservingInstalledIdentity)
             }
         }
-        var targets = try await loadTargets()
-        guard !targets.isEmpty else { throw failure }
-        onProvisioning?()
-        do {
-            _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
-                minimumExpiry: expiry, forceRefreshProfiles: forceRefresh, revokeCertificateID: revokeCertificateID,
+        let provision: @Sendable ([GGSigningProvisioningBundleTarget], Bool, String?) async throws -> GGSigningProvisioningOutcome = { targets, refresh, revoke in
+            onProvisioning?()
+            let outcome = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
+                minimumExpiry: expiry, forceRefreshProfiles: refresh, revokeCertificateID: revoke,
                 replacingCurrentCertificate: replacingCurrentCertificate && preservingInstalledIdentity,
                 materialsRoot: materialsRoot, accountStorage: account,
-                cancellation: cancellation, onMaterialChange: onMaterialChange)
-        } catch let error as GGSigningProvisioningError where !preservingInstalledIdentity {
-            let unavailableID: String
-            switch error {
-            case let .bundleIdentifierUnavailable(identifier), let .invalidBundleIdentifier(identifier):
-                unavailableID = identifier
-            default:
-                throw error
-            }
+                cancellation: cancellation, onCertificateRevoked: onCertificateRevoked, onMaterialChange: onMaterialChange)
+            GGSigningListedCertificate.remember(outcome.certificateSHA256)
+            return outcome
+        }
+        // The portal has just named this certificate, which is enough when Apple's revocation service stays silent.
+        let signListed: @Sendable (GGSigningProvisioningOutcome) async throws -> GGSigningLocalRevision = { outcome in
+            try await sign(isUnconfirmed ? [.listed(outcome.certificateSHA256)] : [.confirmed, .listed(outcome.certificateSHA256)])
+        }
+        var targets = try await loadTargets()
+        guard !targets.isEmpty else {
+            if isUnconfirmed { return try await sign([.unconfirmed]) }
+            throw failure
+        }
+        var outcome: GGSigningProvisioningOutcome
+        do {
+            outcome = try await provision(targets, forceRefresh, revokeCertificateID)
+        } catch let error as GGSigningProvisioningError where !preservingInstalledIdentity && error.unavailableBundleIdentifier != nil {
+            let unavailableID = error.unavailableBundleIdentifier ?? ""
             try cancellation.check()
             let rewrote = try await Self.onWorker { () -> Bool in
                 let storage = GGSigningStorage(root: materialsRoot)
@@ -264,27 +283,42 @@ extension GGSigningProvisioner {
             guard rewrote else { throw error }
             targets = try await loadTargets()
             guard !targets.isEmpty else { throw error }
-            onProvisioning?()
-            _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
-                minimumExpiry: expiry, forceRefreshProfiles: forceRefresh, revokeCertificateID: revokeCertificateID,
-                replacingCurrentCertificate: replacingCurrentCertificate && preservingInstalledIdentity,
-                materialsRoot: materialsRoot, accountStorage: account,
-                cancellation: cancellation, onMaterialChange: onMaterialChange)
+            outcome = try await provision(targets, forceRefresh, revokeCertificateID)
+        } catch let error as GGSigningProvisioningError where isUnconfirmed && error.isPortalUnavailable {
+            try cancellation.check()
+            return try await sign([.unconfirmed])
         }
         try cancellation.check()
         do {
-            return try await sign()
+            return try await signListed(outcome)
         } catch {
             try cancellation.check()
             guard !forceRefresh, case .incompatibleMaterials? = error as? GGSigningLocalError else { throw error }
             // The first request may return an old profile with the right device
             // and certificate but outdated capabilities. Regenerate it once.
-            onProvisioning?()
-            _ = try await Self.provision(targets: targets, deviceUDID: deviceUDID, deviceName: deviceName, isIPad: isIPad,
-                minimumExpiry: expiry, forceRefreshProfiles: true, materialsRoot: materialsRoot, accountStorage: account,
-                cancellation: cancellation, onMaterialChange: onMaterialChange)
+            outcome = try await provision(targets, true, nil)
             try cancellation.check()
-            return try await sign()
+            return try await signListed(outcome)
         }
+    }
+}
+
+/// The certificate the developer portal has just listed as active, for the applications signed right after it.
+enum GGSigningListedCertificate {
+    private static let lifetime: TimeInterval = 10 * 60
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var value: (id: String, date: Date)?
+
+    static func remember(_ id: String, now: Date = Date()) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        self.value = (id, now)
+    }
+
+    static func current(now: Date = Date()) -> String? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let value = self.value, abs(now.timeIntervalSince(value.date)) < self.lifetime else { return nil }
+        return value.id
     }
 }

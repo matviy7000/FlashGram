@@ -125,6 +125,8 @@ public final class ManagedAudioSessionClientParams {
     public let recordsDuringCalls: Bool
     /// The stack activates fallback playback only when no higher-priority holder is present.
     public let fallbackPlayback: Bool
+    // GHOST: music. Its session outlives it between two songs and on pause, see `ManagedAudioSessionIdlePlayback`.
+    public let keepsSessionWhenIdle: Bool
     public let manualActivate: (ManagedAudioSessionControl) -> Void
     public let deactivate: (Bool) -> Signal<Void, NoError>
     public let headsetConnectionStatusChanged: (Bool) -> Void
@@ -138,6 +140,7 @@ public final class ManagedAudioSessionClientParams {
         restartsAudioOnActivation: Bool = false,
         recordsDuringCalls: Bool = false,
         fallbackPlayback: Bool = false,
+        keepsSessionWhenIdle: Bool = false,
         manualActivate: @escaping (ManagedAudioSessionControl) -> Void,
         deactivate: @escaping (Bool) -> Signal<Void, NoError>,
         headsetConnectionStatusChanged: @escaping (Bool) -> Void,
@@ -150,6 +153,7 @@ public final class ManagedAudioSessionClientParams {
         self.restartsAudioOnActivation = restartsAudioOnActivation
         self.recordsDuringCalls = recordsDuringCalls
         self.fallbackPlayback = fallbackPlayback
+        self.keepsSessionWhenIdle = keepsSessionWhenIdle
         self.manualActivate = manualActivate
         self.deactivate = deactivate
         self.headsetConnectionStatusChanged = headsetConnectionStatusChanged
@@ -223,6 +227,20 @@ public protocol ManagedAudioSession: AnyObject {
     var admitsVoiceMessagesDuringCalls: Bool { get }
     // GHOST: an explicit Play takes the session back from an interruption whose end was never reported.
     func reclaimAfterInterruption()
+    // GHOST: what the music player is about while nothing sounds, see `ManagedAudioSessionIdlePlayback`.
+    func setIdlePlayback(_ value: ManagedAudioSessionIdlePlayback)
+}
+
+// GHOST: music whose sound has stopped, but which is not over. iOS takes the controls of the lock screen, the headphones and
+// the car away from an app that gives up its session, and refuses the session to an app in the background. So the session
+// stays, although no client holds it.
+public enum ManagedAudioSessionIdlePlayback {
+    /// No music is open.
+    case none
+    /// Paused by the listener: Play has to find the session. The app counts as silent, and iOS may suspend it.
+    case paused
+    /// Plays, or loads its next song and goes on by itself.
+    case continuing
 }
 
 public extension ManagedAudioSession {
@@ -235,6 +253,9 @@ public extension ManagedAudioSession {
     }
 
     func reclaimAfterInterruption() {
+    }
+
+    func setIdlePlayback(_ value: ManagedAudioSessionIdlePlayback) {
     }
 
     func push(
@@ -259,6 +280,7 @@ public extension ManagedAudioSession {
         recordsDuringCalls: Bool = false,
         activateImmediately: Bool = false,
         restartsAudioOnActivation: Bool = false,
+        keepsSessionWhenIdle: Bool = false,
         manualActivate: @escaping (ManagedAudioSessionControl) -> Void,
         deactivate: @escaping (Bool) -> Signal<Void, NoError>,
         headsetConnectionStatusChanged: @escaping (Bool) -> Void = { _ in },
@@ -271,6 +293,7 @@ public extension ManagedAudioSession {
             activateImmediately: activateImmediately,
             restartsAudioOnActivation: restartsAudioOnActivation,
             recordsDuringCalls: recordsDuringCalls,
+            keepsSessionWhenIdle: keepsSessionWhenIdle,
             manualActivate: manualActivate,
             deactivate: deactivate,
             headsetConnectionStatusChanged: headsetConnectionStatusChanged,

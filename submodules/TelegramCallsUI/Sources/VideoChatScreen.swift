@@ -276,16 +276,14 @@ final class VideoChatScreenComponent: Component {
         weak var state: EmptyComponentState?
         var isUpdating: Bool = false
 
-        #if targetEnvironment(macCatalyst)
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if self.window != nil {
+            if isRunningOnMac, self.window != nil {
                 DispatchQueue.main.async { [weak self] in
                     self?.state?.updated(transition: .immediate)
                 }
             }
         }
-        #endif
         
         private var verticalPanState: PanState?
         var notifyDismissedInteractivelyOnPanGestureApply: Bool = false

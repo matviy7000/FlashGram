@@ -112,6 +112,8 @@ final class GGMusicSettingsController: ViewController {
             self.stack.addArrangedSubview(button)
         }
 
+        // The last section: a Mac is not connected to a car.
+        if GGCore.isMac { return }
         let carPlayHeading = UILabel()
         carPlayHeading.font = .preferredFont(forTextStyle: .headline)
         carPlayHeading.textColor = text

@@ -269,7 +269,8 @@ public struct PasscodeProtectionSettings: Equatable, Sendable {
 
 @available(macOS 10.15, *)
 public final class PasscodeCredentialStore: @unchecked Sendable {
-    public static let shared = PasscodeCredentialStore(storage: PasscodeKeychain())
+    // GHOST: a Mac without an Apple-issued signature has no keychain (GGPasscodeFileStorage)
+    public static let shared = PasscodeCredentialStore(storage: GGPasscodeFileStorage.isNeeded ? GGPasscodeFileStorage() : PasscodeKeychain())
 
     public var changes: Signal<Void, NoError> {
         return self.changesPipe.signal()

@@ -81,6 +81,9 @@ public final class SharedWakeupManager {
     private var accountSettingsDisposable: Disposable?
     private var inForegroundDisposable: Disposable?
     private var hasActiveAudioSessionDisposable: Disposable?
+    // GHOST: paused music waits for the headphones' button, which iOS gives only to an app that is silent.
+    private var pausedMusicSleeps = false
+    private var pausedMusicDisposable: Disposable?
     private var tasksDisposable: Disposable?
     private var pendingMediaUploadsDisposable: Disposable?
     private var pendingStoryUploadsDisposable: Disposable?
@@ -142,7 +145,8 @@ public final class SharedWakeupManager {
             guard let self else {
                 return
             }
-            self.enableBackgroundTasks = isEnabled
+            // A Mac has no BGContinuedProcessingTask, and keeps the app running anyway.
+            self.enableBackgroundTasks = isEnabled && !ProcessInfo.processInfo.isMacCatalystApp
         })
         #endif
         
@@ -368,9 +372,18 @@ public final class SharedWakeupManager {
         })
         #endif
 
-        if supportsBackgroundDelivery {
+        if supportsBackgroundDelivery, !ProcessInfo.processInfo.isMacCatalystApp {
             self.backgroundDeliveryAudio = FlashGramBackgroundAudio(audioSession: mediaManager.audioSession, playbackChanged: { [weak self] in
                 self?.checkTasks()
+            })
+            MediaManagerImpl.deliversInBackground = true
+            self.pausedMusicDisposable = (MediaManagerImpl.pausedMusicSleeps.get()
+            |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+                guard let self, self.pausedMusicSleeps != value else {
+                    return
+                }
+                self.pausedMusicSleeps = value
+                self.checkTasks()
             })
             self.checkTasks()
         }
@@ -381,6 +394,7 @@ public final class SharedWakeupManager {
         self.accountSettingsDisposable?.dispose()
         self.inForegroundDisposable?.dispose()
         self.hasActiveAudioSessionDisposable?.dispose()
+        self.pausedMusicDisposable?.dispose()
         self.tasksDisposable?.dispose()
         self.pendingMediaUploadsDisposable?.dispose()
         self.pendingStoryUploadsDisposable?.dispose()
@@ -1008,9 +1022,12 @@ public final class SharedWakeupManager {
     func checkTasks() {
         let keepBackgroundConnection = self.backgroundDeliveryAudio != nil && !self.inForeground
             && UIApplication.shared.applicationState == .background && !self.accountsAndTasks.isEmpty
+            && !self.pausedMusicSleeps // GHOST: see `PausedMusicRole`
         self.backgroundDeliveryAudio?.setEnabled(keepBackgroundConnection)
-        let hasBackgroundDelivery = keepBackgroundConnection
-            && (self.hasActiveAudioSession || self.backgroundDeliveryAudio?.isPlaying == true)
+        // GHOST: a Mac does not suspend the app behind a minimized or hidden window, so it stays connected there: what is
+        // read on the phone leaves its counters at once, and not when the window is opened.
+        let hasBackgroundDelivery = (ProcessInfo.processInfo.isMacCatalystApp && !self.inForeground) || (keepBackgroundConnection
+            && (self.hasActiveAudioSession || self.backgroundDeliveryAudio?.isPlaying == true))
         var hasTasksForBackgroundExtension = false
         
         var hasActiveCalls = false

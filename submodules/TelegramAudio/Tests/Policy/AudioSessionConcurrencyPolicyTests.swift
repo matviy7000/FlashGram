@@ -242,4 +242,20 @@ final class AudioSessionConcurrencyPolicyTests: XCTestCase {
         XCTAssertEqual(audioSessionRouteOwner([.ambient, .play(mixWithOthers: false)]), 1)
         XCTAssertEqual(audioSessionRouteOwner([.ambient, .play(mixWithOthers: true)]), 1)
     }
+
+    // MARK: - Paused music (GHOST)
+
+    func testPausedMusicRole() {
+        func role(foreground: Bool = false, delivers: Bool = true, output: Bool = true, toggle: Bool = false, longAgo: Bool = false) -> PausedMusicRole {
+            return pausedMusicRole(inForeground: foreground, deliversInBackground: delivers, hasExternalOutput: output, sendsToggle: toggle, isLongAgo: longAgo)
+        }
+        XCTAssertEqual(role(foreground: true), .kept)
+        XCTAssertEqual(role(delivers: false, longAgo: true), .kept)
+        XCTAssertEqual(role(output: false), .released)
+        XCTAssertEqual(role(output: false, toggle: true), .released)
+        XCTAssertEqual(role(toggle: true), .keptAwake)
+        XCTAssertEqual(role(toggle: true, longAgo: true), .keptAwake)
+        XCTAssertEqual(role(), .keptAsleep)
+        XCTAssertEqual(role(longAgo: true), .released)
+    }
 }

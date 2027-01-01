@@ -388,6 +388,12 @@ static NSData *base64_decode(NSString *str) {
         _deviceModelName = deviceModelName;
 #if TARGET_OS_IPHONE
         _systemVersion = [[UIDevice currentDevice] systemVersion];
+        if (@available(iOS 14.0, *)) { // GHOST: the lists of sessions know a Mac by its system, as Telegram for macOS names it
+            if ([NSProcessInfo processInfo].isMacCatalystApp) {
+                NSOperatingSystemVersion version = [NSProcessInfo processInfo].operatingSystemVersion;
+                _systemVersion = [NSString stringWithFormat:@"macOS %ld.%ld%@", (long)version.majorVersion, (long)version.minorVersion, version.patchVersion == 0 ? @"" : [NSString stringWithFormat:@".%ld", (long)version.patchVersion]];
+            }
+        }
 #else
         NSProcessInfo *pInfo = [NSProcessInfo processInfo];
         _systemVersion = [[[pInfo operatingSystemVersionString] componentsSeparatedByString:@" "] objectAtIndex:1];

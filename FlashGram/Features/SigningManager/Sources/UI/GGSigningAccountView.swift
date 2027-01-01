@@ -30,12 +30,15 @@ struct GGSigningAccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             accountModel.load()
+            if !accountModel.isBusy { accountModel.errorMessage = nil }
+            if email.isEmpty { email = accountModel.lastUsername ?? "" }
             serverAddress = accountModel.preferences.serverURLString
         }
         .confirmationDialog(GGStrings.SigningManager.appleSignOutConfirm, isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button(GGStrings.SigningManager.appleSignOut, role: .destructive) {
                 password = ""
                 accountModel.signOut()
+                if email.isEmpty { email = accountModel.lastUsername ?? "" }
             }
             Button(GGStrings.SigningManager.cancel, role: .cancel) {}
         }

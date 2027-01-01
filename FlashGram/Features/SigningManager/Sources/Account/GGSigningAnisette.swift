@@ -7,6 +7,42 @@ enum GGSigningAnisetteError: Error, Equatable {
     case invalidClientInfo, invalidProvisioningResponse, invalidHeaders
     case provisioningRejected(String), headerRejected(String)
     case headerExpired, storage
+    /// Apple itself, not the Anisette server, did not take part in making a new identity.
+    case appleUnreachable, appleRefused(code: Int)
+}
+
+/// The computer Apple is told the sign-in comes from.
+///
+/// Apple's own rules for it, each of which ends a sign-in before the password is looked at:
+/// - since 2026-11-20 a system spelled `macOS` is answered with HTTP 503, whatever the server; Apple's own frameworks
+///   say `Mac OS X` on every version;
+/// - a Mac older than 10.13, which most Anisette servers name, is refused for some accounts (`-23782`);
+/// - since 2026-12-20 a new identity made without a serial number is mostly refused (`-29004`);
+/// - since 2026-12-25 a sign-in that does not say which application it comes from ends in `-20970`;
+/// - since 2027-01-01 so does one with the serial number every sideloader sent (`C02000000000`). `-20970` is also the
+///   answer for an address without an account, so the two look the same;
+/// - an identity made as one Mac cannot sign in as another (`-22410`).
+enum GGSigningAppleClient {
+    static let info = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    static let userAgent = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+    static let applicationName = "SigningManager"
+    static let applicationIdentifier = "app.signing-manager"
+
+    /// What to report through a server that calls itself `advertised`. Only a Windows server needs its own name:
+    /// its identities belong to that system.
+    static func info(advertised: String) -> String {
+        return advertised.contains("<Windows;") ? advertised : self.info
+    }
+
+    /// Every identity is a device of its own and gets a number of its own. One number for everybody is what Apple
+    /// turned away. The fourth character of a real Mac's is always a letter, so this is nobody's.
+    static func makeSerialNumber() -> String {
+        return "C020" + (0..<8).map { _ in String(Int.random(in: 0...9)) }.joined()
+    }
+
+    static func isRetired(serialNumber: String) -> Bool {
+        return serialNumber == "C02000000000"
+    }
 }
 
 /// Where the device-attestation headers come from. The Apple password never
@@ -14,24 +50,38 @@ enum GGSigningAnisetteError: Error, Equatable {
 /// one-off headers. The address is configuration, not a constant, so a private
 /// Mac or VPS can replace the public SideStore server without a rebuild.
 struct GGSigningAnisetteConfiguration: Equatable, Sendable {
-    /// The SideStore server on Apple's macOS ADI library. Since 2026-10-21 Apple
-    /// refuses sign-in tokens produced with the older Android ADI library
-    /// (error `-80046`), so the macOS one is the working default.
-    static let defaultServer = URL(string: "https://new.ani.sidestore.io")!
+    /// Every server here runs Apple's macOS ADI library: since 2026-10-21 Apple refuses sign-in tokens made with the
+    /// Android one (`-80046`). They all take each other's identities, so moving between them changes nothing for Apple.
+    static let defaultServer = URL(string: "https://ani.iloader.app")!
     static let knownServers: [(name: String, url: URL)] = [
-        ("SideStore (macOS ADI)", URL(string: "https://new.ani.sidestore.io")!),
-        ("SideStore", URL(string: "https://ani.sidestore.io")!),
+        ("iLoader", defaultServer),
+        ("SideStore", URL(string: "https://new.ani.sidestore.io")!),
+        ("StikStore", URL(string: "https://ani3.stikstore.app")!),
+        ("StikStore 2", URL(string: "https://ani2.stikstore.app")!),
         ("SideStore (.app)", URL(string: "https://ani.sidestore.app")!),
-        ("SideStore (.zip)", URL(string: "https://ani.sidestore.zip")!),
-        ("SideStore (.xyz)", URL(string: "https://ani.846969.xyz")!),
-        ("jkcoxson (macOS ADI)", URL(string: "https://mac-ani.jkcoxson.com")!),
-        ("lillq", URL(string: "https://anisette.lillq.me")!)
+        ("SideStore (.io)", URL(string: "https://ani.sidestore.io")!),
+        ("SideStore (.zip)", URL(string: "https://ani.sidestore.zip")!)
     ]
+    /// Servers offered earlier. Two no longer answer, and the third one names a system Apple turns away and takes no
+    /// identity of the others. FlashGram used to move to it by itself, so it is in the settings of some phones.
+    private static let closedServers: Set<String> = ["ani.846969.xyz", "anisette.lillq.me", "mac-ani.jkcoxson.com"]
+
+    static func isKnown(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return self.knownServers.contains { $0.url.host == host }
+    }
+
+    static func isClosed(_ url: URL) -> Bool {
+        return url.host.map { self.closedServers.contains($0.lowercased()) } ?? false
+    }
+
+    /// Whether an identity made through one server works with the other.
+    static func shareIdentity(_ first: URL, _ second: URL) -> Bool {
+        return first == second || (self.isKnown(first) && self.isKnown(second))
+    }
 
     var baseURL: URL
-    /// Overrides the server's `client_info`. Some servers still advertise the
-    /// old `macOS;` product string, which Apple rejects; this lets a working
-    /// value be supplied without changing the server.
+    /// Replaces `GGSigningAppleClient.info`.
     var clientInfo: String?
     var userAgent: String?
     var requestTimeout: TimeInterval
@@ -39,7 +89,7 @@ struct GGSigningAnisetteConfiguration: Equatable, Sendable {
     init(baseURL: URL = GGSigningAnisetteConfiguration.defaultServer,
          clientInfo: String? = nil,
          userAgent: String? = nil,
-         requestTimeout: TimeInterval = 30) {
+         requestTimeout: TimeInterval = 15) {
         self.baseURL = baseURL
         self.clientInfo = clientInfo
         self.userAgent = userAgent
@@ -53,6 +103,29 @@ struct GGSigningAnisetteSession: Codable, Equatable, Sendable {
     let identifier: String
     let adiPb: String
     var serverURL: String? = nil
+    /// The Mac the identity was made as, and its serial number. Identities from before they mattered have neither.
+    var clientInfo: String? = nil
+    var serialNumber: String? = nil
+}
+
+/// The server that answered last, so that a broken first choice is not waited for before every request.
+enum GGSigningAnisetteMemory {
+    private static let lifetime: TimeInterval = 30 * 60
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var value: (url: URL, date: Date)?
+
+    static func remember(_ url: URL?, now: Date = Date()) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        self.value = url.map { ($0, now) }
+    }
+
+    static func current(now: Date = Date()) -> URL? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let value = self.value, abs(now.timeIntervalSince(value.date)) < self.lifetime else { return nil }
+        return value.url
+    }
 }
 
 /// One set of headers, valid for a single Grand Slam or portal request.
@@ -68,7 +141,12 @@ struct GGSigningAnisetteData: Equatable, Sendable {
     let identifier: String
     let adiPb: String
 
-    static var currentLocale: String { return Locale.current.identifier }
+    /// Only the language and the region: the phone's own identifier can carry a calendar and other settings after them.
+    static var currentLocale: String {
+        let locale = Locale.current
+        guard let language = locale.languageCode, let region = locale.regionCode else { return "en_US" }
+        return language + "_" + region
+    }
     static var currentTimeZone: String { return TimeZone.current.abbreviation() ?? "GMT" }
 
     static func timestamp(_ date: Date = Date()) -> String {
@@ -97,24 +175,33 @@ struct GGSigningAnisetteData: Equatable, Sendable {
     }
 }
 
-/// Talks to a SideStore-style anisette v3 server: reads `client_info`, provisions
-/// an ADI identity over the `provisioning_session` WebSocket, and asks for fresh
-/// one-time headers before each Apple request. Actor-isolated because the
-/// identity file and the WebSocket state are single-use; one operation at a time.
+/// Talks to a SideStore-style anisette v3 server: provisions an ADI identity
+/// over the `provisioning_session` WebSocket, and asks for fresh one-time
+/// headers before each Apple request. Actor-isolated because the identity file
+/// and the WebSocket state are single-use; one operation at a time.
+///
+/// A known server that fails is replaced by the next one. The choice in the
+/// settings stays as it is: the servers share the identity.
 actor GGSigningAnisette {
-    private var configuration: GGSigningAnisetteConfiguration
+    private typealias ClientInfo = (clientInfo: String, userAgent: String)
+
+    private let configuration: GGSigningAnisetteConfiguration
     private let storage: GGSigningAccountStorage
     private let session: URLSession
-    private let allowsServerFallback: Bool
-    private var clientInfo: String?
-    private var userAgent: String?
+    private let appleURL: URL
+    private var clientInfo: [URL: ClientInfo] = [:]
+    /// How many identities with a serial number Apple has refused. It can stop taking them, and then the next are made
+    /// without one.
+    private var refusedIdentities = 0
     private var busy = false
 
+    /// `protocols` and `appleURL` put a server of a test in place of the real ones.
     init(configuration: GGSigningAnisetteConfiguration = GGSigningAnisetteConfiguration(),
-         storage: GGSigningAccountStorage, allowsServerFallback: Bool = false) {
+         storage: GGSigningAccountStorage, protocols: [AnyClass] = [],
+         appleURL: URL = URL(string: "https://gsa.apple.com")!) {
         self.configuration = configuration
         self.storage = storage
-        self.allowsServerFallback = allowsServerFallback
+        self.appleURL = appleURL
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.requestCachePolicy = .reloadIgnoringLocalCacheData
         sessionConfiguration.urlCache = nil
@@ -125,61 +212,49 @@ actor GGSigningAnisette {
         sessionConfiguration.waitsForConnectivity = false
         sessionConfiguration.timeoutIntervalForRequest = max(5, configuration.requestTimeout)
         sessionConfiguration.timeoutIntervalForResource = 60
+        if !protocols.isEmpty { sessionConfiguration.protocolClasses = protocols }
         self.session = URLSession(configuration: sessionConfiguration)
     }
 
     /// Fresh headers for one Apple request. Provisions an identity the first
-    /// time, and re-provisions once if the server no longer accepts the stored
-    /// one (`-45061`).
-    func headers(cancellation: GGSigningCancellation) async throws -> GGSigningAnisetteData {
+    /// time, and again once the server no longer accepts the stored one
+    /// (`-45061`). A sign-in with the password also needs an identity made as the
+    /// Mac it reports; a saved session goes on with the one it was issued to.
+    func headers(forSignIn: Bool = false, cancellation: GGSigningCancellation) async throws -> GGSigningAnisetteData {
         guard !self.busy else { throw GGSigningAnisetteError.busy }
         self.busy = true
         defer { self.busy = false }
 
-        let originalURL = self.configuration.baseURL
-        var succeeded = false
-        defer {
-            if !succeeded && self.configuration.baseURL != originalURL {
-                self.configuration.baseURL = originalURL
-                self.clientInfo = nil
-                self.userAgent = nil
-            }
-        }
-        var servers = [originalURL]
-        if self.allowsServerFallback, self.configuration.clientInfo == nil,
-           GGSigningAnisetteConfiguration.knownServers.contains(where: { $0.url == originalURL }) {
-            let alternatives = GGSigningAnisetteConfiguration.knownServers.filter { $0.name.contains("macOS ADI") }
-            servers.append(contentsOf: alternatives.map(\.url).filter { $0 != originalURL })
-        }
+        let servers = self.servers()
         var lastError: Error = GGSigningAnisetteError.serverUnreachable
-        for server in servers {
-            let changedServer = self.configuration.baseURL != server
-            if changedServer {
-                self.configuration.baseURL = server
-                self.clientInfo = nil
-                self.userAgent = nil
+        for round in 0..<2 {
+            if round > 0 {
+                if case .headerExpired? = lastError as? GGSigningAnisetteError {
+                    // None of the servers knows the stored identity any more.
+                    try self.removeSession()
+                } else {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             }
-            for attempt in 0..<2 {
+            var expired = false
+            attempts: for server in servers {
                 try cancellation.check()
                 do {
-                    let headers = try await self.headersOnce(cancellation: cancellation, requireMatchingServer: changedServer)
-                    if server != originalURL {
-                        var preferences = self.storage.loadPreferences()
-                        if preferences.anisetteConfiguration.baseURL == originalURL {
-                            preferences.serverURLString = server.absoluteString
-                            try? self.storage.savePreferences(preferences)
-                        }
-                    }
-                    succeeded = true
+                    let headers = try await self.headers(from: server, forSignIn: forSignIn, cancellation: cancellation)
+                    GGSigningAnisetteMemory.remember(server)
                     return headers
                 } catch let error as GGSigningAnisetteError {
                     try cancellation.check()
+                    try Task.checkCancellation()
+                    lastError = expired ? GGSigningAnisetteError.headerExpired : error
                     switch error {
-                    case .serverUnreachable, .invalidClientInfo, .invalidHeaders, .invalidProvisioningResponse, .headerExpired:
+                    case .headerExpired:
+                        expired = true
                         lastError = error
-                        if attempt == 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
-                    default:
-                        throw error
+                    case .busy, .storage, .invalidServerURL, .appleRefused: throw error
+                    // Another server would only ask the same Apple.
+                    case .appleUnreachable: break attempts
+                    default: continue
                     }
                 }
             }
@@ -187,31 +262,48 @@ actor GGSigningAnisette {
         throw lastError
     }
 
-    private func headersOnce(cancellation: GGSigningCancellation, requireMatchingServer: Bool) async throws -> GGSigningAnisetteData {
-        try cancellation.check()
-        let info = try await self.loadClientInfo(cancellation: cancellation)
-        var stored = try self.loadSession(requireMatchingServer: requireMatchingServer)
-        if stored == nil {
-            stored = try await self.provision(info: info, cancellation: cancellation)
-        }
-        guard let current = stored else { throw GGSigningAnisetteError.invalidProvisioningResponse }
-
-        do {
-            let fields = try await self.requestHeaders(session: current, cancellation: cancellation)
-            return try Self.makeData(session: current, fields: fields, info: info)
-        } catch GGSigningAnisetteError.headerExpired {
-            try? self.storage.remove(.anisette)
-            let fresh = try await self.provision(info: info, cancellation: cancellation)
-            let fields = try await self.requestHeaders(session: fresh, cancellation: cancellation)
-            return try Self.makeData(session: fresh, fields: fields, info: info)
-        }
+    /// Apple will not take the stored identity at any later attempt either: the next headers come from a new one.
+    func refuseIdentity() throws {
+        if (try? self.loadSession())?.serialNumber != nil { self.refusedIdentities += 1 }
+        try self.removeSession()
     }
 
-    /// Forgets the cached client info and the stored identity. The next call
-    /// provisions a new machine, which is what a server change requires.
-    func reset() throws {
-        self.clientInfo = nil
-        self.userAgent = nil
+    /// The chosen server first, unless another one has just proved to work in its place.
+    private func servers() -> [URL] {
+        let chosen = self.configuration.baseURL
+        guard GGSigningAnisetteConfiguration.isKnown(chosen) else { return [chosen] }
+        var result = [chosen] + GGSigningAnisetteConfiguration.knownServers.map(\.url).filter { $0 != chosen }
+        if let working = GGSigningAnisetteMemory.current(), let index = result.firstIndex(of: working) {
+            result.insert(result.remove(at: index), at: 0)
+        }
+        return result
+    }
+
+    private func headers(from server: URL, forSignIn: Bool,
+                         cancellation: GGSigningCancellation) async throws -> GGSigningAnisetteData {
+        let info = try await self.reportedClient(server: server, cancellation: cancellation)
+        if let stored = try self.loadSession(), self.fits(stored, server: server),
+           !forSignIn || Self.canSignIn(stored, as: info) {
+            let fields = try await self.requestHeaders(server: server, session: stored, cancellation: cancellation)
+            return try Self.makeData(session: stored, fields: fields, info: info)
+        }
+        let fresh = try await self.provision(server: server, info: info, cancellation: cancellation)
+        let fields = try await self.requestHeaders(server: server, session: fresh, cancellation: cancellation)
+        return try Self.makeData(session: fresh, fields: fields, info: info)
+    }
+
+    /// A saved session goes on with whatever identity it was issued to.
+    private static func canSignIn(_ session: GGSigningAnisetteSession, as info: ClientInfo) -> Bool {
+        return session.clientInfo == info.clientInfo
+            && !(session.serialNumber.map(GGSigningAppleClient.isRetired(serialNumber:)) ?? false)
+    }
+
+    private func fits(_ session: GGSigningAnisetteSession, server: URL) -> Bool {
+        guard let made = session.serverURL.flatMap(URL.init(string:)) else { return true }
+        return GGSigningAnisetteConfiguration.isClosed(made) ? false : GGSigningAnisetteConfiguration.shareIdentity(made, server)
+    }
+
+    private func removeSession() throws {
         do {
             try self.storage.remove(.anisette)
         } catch {
@@ -222,18 +314,29 @@ actor GGSigningAnisette {
     /// Checks the public metadata endpoint without provisioning a device or
     /// sending the stored identity, Apple account or password.
     func checkServer(cancellation: GGSigningCancellation) async throws {
-        _ = try await self.loadClientInfo(cancellation: cancellation)
+        _ = try await self.loadClientInfo(server: self.configuration.baseURL, cancellation: cancellation)
     }
 
     // MARK: - Client info
 
-    private func loadClientInfo(cancellation: GGSigningCancellation) async throws -> (clientInfo: String, userAgent: String) {
-        if let clientInfo = self.clientInfo, let userAgent = self.userAgent {
-            return (clientInfo, userAgent)
+    /// The known servers run on a Mac, so nothing needs to be asked before using them.
+    private func reportedClient(server: URL, cancellation: GGSigningCancellation) async throws -> ClientInfo {
+        if GGSigningAnisetteConfiguration.isKnown(server) {
+            return (self.configuration.clientInfo ?? GGSigningAppleClient.info,
+                    self.configuration.userAgent ?? GGSigningAppleClient.userAgent)
         }
+        if let info = self.clientInfo[server] { return info }
+        let advertised = try await self.loadClientInfo(server: server, cancellation: cancellation)
+        let reported = GGSigningAppleClient.info(advertised: advertised.clientInfo)
+        let info = (self.configuration.clientInfo ?? reported,
+                    self.configuration.userAgent ?? (reported == GGSigningAppleClient.info ? GGSigningAppleClient.userAgent : advertised.userAgent))
+        self.clientInfo[server] = info
+        return info
+    }
+
+    private func loadClientInfo(server: URL, cancellation: GGSigningCancellation) async throws -> ClientInfo {
         try cancellation.check()
-        let url = self.configuration.baseURL.appendingPathComponent("v3/client_info")
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: server.appendingPathComponent("v3/client_info"))
         request.httpMethod = "GET"
         request.timeoutInterval = self.configuration.requestTimeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -249,28 +352,36 @@ actor GGSigningAnisette {
         }
         try cancellation.check()
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let serverClientInfo = json["client_info"] as? String, !serverClientInfo.isEmpty,
-              let serverUserAgent = json["user_agent"] as? String, !serverUserAgent.isEmpty else {
+              let clientInfo = json["client_info"] as? String, !clientInfo.isEmpty,
+              let userAgent = json["user_agent"] as? String, !userAgent.isEmpty else {
             throw GGSigningAnisetteError.invalidClientInfo
         }
-        let clientInfo = self.configuration.clientInfo ?? serverClientInfo
-        let userAgent = self.configuration.userAgent ?? serverUserAgent
-        self.clientInfo = clientInfo
-        self.userAgent = userAgent
         return (clientInfo, userAgent)
     }
 
     // MARK: - Provisioning
 
-    private func provision(info: (clientInfo: String, userAgent: String),
+    private func provision(server: URL, info: ClientInfo,
+                           cancellation: GGSigningCancellation) async throws -> GGSigningAnisetteSession {
+        let serialNumber = self.refusedIdentities < 3 ? GGSigningAppleClient.makeSerialNumber() : nil
+        do {
+            return try await self.provision(server: server, info: info, serialNumber: serialNumber, cancellation: cancellation)
+        } catch GGSigningAnisetteError.appleRefused where serialNumber != nil {
+            self.refusedIdentities += 1
+            return try await self.provision(server: server, info: info, serialNumber: nil, cancellation: cancellation)
+        }
+    }
+
+    private func provision(server: URL, info: ClientInfo, serialNumber: String?,
                            cancellation: GGSigningCancellation) async throws -> GGSigningAnisetteSession {
         let identifierData = Self.randomIdentifier()
         let identifier = identifierData.base64EncodedString()
-        let urls = try await self.lookupProvisioningURLs(info: info, identifierData: identifierData)
+        let device = (info: info, identifier: identifierData, serialNumber: serialNumber)
+        let urls = try await self.lookupProvisioningURLs(device)
         try cancellation.check()
 
         guard var components = URLComponents(
-            url: self.configuration.baseURL.appendingPathComponent("v3/provisioning_session"),
+            url: server.appendingPathComponent("v3/provisioning_session"),
             resolvingAgainstBaseURL: false
         ) else { throw GGSigningAnisetteError.invalidServerURL }
         switch components.scheme?.lowercased() {
@@ -283,6 +394,12 @@ actor GGSigningAnisette {
         let task = self.session.webSocketTask(with: socketURL)
         task.resume()
         defer { task.cancel(with: .normalClosure, reason: nil) }
+        // A server that took the connection and fell silent would be waited for without an end.
+        let watchdog = Task { [timeout = self.configuration.requestTimeout] in
+            try await Task.sleep(nanoseconds: UInt64(max(5, timeout) * 2 * 1_000_000_000))
+            task.cancel()
+        }
+        defer { watchdog.cancel() }
 
         while true {
             let message: URLSessionWebSocketTask.Message
@@ -312,22 +429,21 @@ actor GGSigningAnisette {
                 try await Self.send(task, ["identifier": identifier])
             case "GiveStartProvisioningData":
                 try cancellation.check()
-                let spim = try await self.startProvisioning(url: urls.start, info: info, identifierData: identifierData)
+                let spim = try await self.startProvisioning(url: urls.start, device: device)
                 try await Self.send(task, ["spim": spim])
             case "GiveEndProvisioningData":
                 try cancellation.check()
                 guard let cpim = json["cpim"] as? String else {
                     throw GGSigningAnisetteError.invalidProvisioningResponse
                 }
-                let end = try await self.finishProvisioning(
-                    url: urls.end, cpim: cpim, info: info, identifierData: identifierData
-                )
+                let end = try await self.finishProvisioning(url: urls.end, cpim: cpim, device: device)
                 try await Self.send(task, ["ptm": end.ptm, "tk": end.tk])
             case "ProvisioningSuccess":
                 guard let adiPb = json["adi_pb"] as? String, !adiPb.isEmpty else {
                     throw GGSigningAnisetteError.invalidProvisioningResponse
                 }
-                let session = GGSigningAnisetteSession(identifier: identifier, adiPb: adiPb, serverURL: self.configuration.baseURL.absoluteString)
+                let session = GGSigningAnisetteSession(identifier: identifier, adiPb: adiPb, serverURL: server.absoluteString,
+                                                       clientInfo: info.clientInfo, serialNumber: serialNumber)
                 do {
                     try self.storage.write(JSONEncoder().encode(session), to: .anisette)
                 } catch {
@@ -344,15 +460,13 @@ actor GGSigningAnisette {
         }
     }
 
-    private func lookupProvisioningURLs(info: (clientInfo: String, userAgent: String),
-                                       identifierData: Data) async throws -> (start: URL, end: URL) {
-        guard let lookup = URL(string: "https://gsa.apple.com/grandslam/GsService2/lookup") else {
-            throw GGSigningAnisetteError.invalidServerURL
-        }
-        var request = URLRequest(url: lookup)
+    private typealias Device = (info: ClientInfo, identifier: Data, serialNumber: String?)
+
+    private func lookupProvisioningURLs(_ device: Device) async throws -> (start: URL, end: URL) {
+        var request = URLRequest(url: self.appleURL.appendingPathComponent("grandslam/GsService2/lookup"))
         request.httpMethod = "GET"
         request.timeoutInterval = self.configuration.requestTimeout
-        Self.applyProvisioningHeaders(&request, info: info, identifierData: identifierData)
+        Self.applyProvisioningHeaders(&request, device: device)
         let data = try await self.midServiceData(for: request)
         guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let urls = plist["urls"] as? [String: Any],
@@ -360,70 +474,63 @@ actor GGSigningAnisette {
               let start = URL(string: startString),
               let endString = urls["midFinishProvisioning"] as? String,
               let end = URL(string: endString) else {
-            throw GGSigningAnisetteError.invalidProvisioningResponse
+            throw GGSigningAnisetteError.appleUnreachable
         }
         return (start, end)
     }
 
-    private func startProvisioning(url: URL, info: (clientInfo: String, userAgent: String),
-                                   identifierData: Data) async throws -> String {
-        let body: [String: Any] = ["Header": [String: Any](), "Request": [String: Any]()]
-        let data = try await self.midServiceRequest(url: url, body: body, info: info, identifierData: identifierData)
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let response = plist["Response"] as? [String: Any],
-              let spim = response["spim"] as? String else {
-            throw GGSigningAnisetteError.invalidProvisioningResponse
-        }
+    private func startProvisioning(url: URL, device: Device) async throws -> String {
+        let response = try await self.midServiceRequest(url: url, body: [:], device: device)
+        guard let spim = response["spim"] as? String else { throw GGSigningAnisetteError.appleUnreachable }
         return spim
     }
 
-    private func finishProvisioning(url: URL, cpim: String, info: (clientInfo: String, userAgent: String),
-                                    identifierData: Data) async throws -> (ptm: String, tk: String) {
-        let body: [String: Any] = ["Header": [String: Any](), "Request": ["cpim": cpim]]
-        let data = try await self.midServiceRequest(url: url, body: body, info: info, identifierData: identifierData)
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let response = plist["Response"] as? [String: Any],
-              let ptm = response["ptm"] as? String,
-              let tk = response["tk"] as? String else {
-            throw GGSigningAnisetteError.invalidProvisioningResponse
+    private func finishProvisioning(url: URL, cpim: String, device: Device) async throws -> (ptm: String, tk: String) {
+        let response = try await self.midServiceRequest(url: url, body: ["cpim": cpim], device: device)
+        guard let ptm = response["ptm"] as? String, let tk = response["tk"] as? String else {
+            throw GGSigningAnisetteError.appleUnreachable
         }
         return (ptm, tk)
     }
 
-    private func midServiceRequest(url: URL, body: [String: Any], info: (clientInfo: String, userAgent: String),
-                                   identifierData: Data) async throws -> Data {
+    private func midServiceRequest(url: URL, body: [String: Any], device: Device) async throws -> [String: Any] {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = self.configuration.requestTimeout
-        Self.applyProvisioningHeaders(&request, info: info, identifierData: identifierData)
+        Self.applyProvisioningHeaders(&request, device: device)
         do {
-            request.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+            request.httpBody = try PropertyListSerialization.data(fromPropertyList: ["Header": [String: Any](), "Request": body],
+                                                                  format: .xml, options: 0)
         } catch {
             throw GGSigningAnisetteError.invalidProvisioningResponse
         }
-        return try await self.midServiceData(for: request)
+        let data = try await self.midServiceData(for: request)
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let response = plist["Response"] as? [String: Any] else {
+            throw GGSigningAnisetteError.appleUnreachable
+        }
+        if let code = (response["Status"] as? [String: Any])?["ec"] as? Int, code != 0 {
+            throw GGSigningAnisetteError.appleRefused(code: code)
+        }
+        return response
     }
 
     private func midServiceData(for request: URLRequest) async throws -> Data {
         do {
             let (data, response) = try await self.session.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw GGSigningAnisetteError.serverUnreachable
-            }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw GGSigningAnisetteError.appleUnreachable }
             return data
-        } catch let error as GGSigningAnisetteError {
-            throw error
         } catch {
-            throw GGSigningAnisetteError.serverUnreachable
+            throw GGSigningAnisetteError.appleUnreachable
         }
     }
 
     // MARK: - Headers
 
-    private func requestHeaders(session: GGSigningAnisetteSession,
+    private func requestHeaders(server: URL, session: GGSigningAnisetteSession,
                                 cancellation: GGSigningCancellation) async throws -> [String: String] {
         try cancellation.check()
-        var request = URLRequest(url: self.configuration.baseURL.appendingPathComponent("v3/get_headers"))
+        var request = URLRequest(url: server.appendingPathComponent("v3/get_headers"))
         request.httpMethod = "POST"
         request.timeoutInterval = self.configuration.requestTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -448,7 +555,8 @@ actor GGSigningAnisette {
         }
         if let result = json["result"] as? String, result == "GetHeadersError" {
             let message = (json["message"] as? String) ?? ""
-            if message.contains("-45061") {
+            // The second one is how these servers answer an identity made on another system.
+            if message.contains("-45061") || message.contains("adi_pb too large") {
                 throw GGSigningAnisetteError.headerExpired
             }
             throw GGSigningAnisetteError.headerRejected(Self.sanitize(message))
@@ -465,7 +573,7 @@ actor GGSigningAnisette {
 
     // MARK: - Helpers
 
-    private func loadSession(requireMatchingServer: Bool) throws -> GGSigningAnisetteSession? {
+    private func loadSession() throws -> GGSigningAnisetteSession? {
         let data: Data?
         do {
             data = try self.storage.read(.anisette)
@@ -475,15 +583,14 @@ actor GGSigningAnisette {
         guard let data else { return nil }
         guard let session = try? JSONDecoder().decode(GGSigningAnisetteSession.self, from: data),
               let identifierBytes = Data(base64Encoded: session.identifier), identifierBytes.count == 16,
-              !session.adiPb.isEmpty,
-              session.serverURL == self.configuration.baseURL.absoluteString || (!requireMatchingServer && session.serverURL == nil) else {
+              !session.adiPb.isEmpty else {
             return nil
         }
         return session
     }
 
     private static func makeData(session: GGSigningAnisetteSession, fields: [String: String],
-                                 info: (clientInfo: String, userAgent: String)) throws -> GGSigningAnisetteData {
+                                 info: ClientInfo) throws -> GGSigningAnisetteData {
         guard let identifierBytes = Data(base64Encoded: session.identifier), identifierBytes.count == 16,
               let machineID = fields["X-Apple-I-MD-M"], !machineID.isEmpty,
               let oneTimePassword = fields["X-Apple-I-MD"], !oneTimePassword.isEmpty,
@@ -498,7 +605,7 @@ actor GGSigningAnisette {
             routingInfo: routingInfo,
             localUserID: localUserID,
             deviceUniqueIdentifier: deviceUniqueIdentifier,
-            serialNumber: "0",
+            serialNumber: session.serialNumber ?? "0",
             clientInfo: info.clientInfo,
             userAgent: info.userAgent,
             identifier: session.identifier,
@@ -506,20 +613,21 @@ actor GGSigningAnisette {
         )
     }
 
-    private static func applyProvisioningHeaders(_ request: inout URLRequest,
-                                                 info: (clientInfo: String, userAgent: String),
-                                                 identifierData: Data) {
+    private static func applyProvisioningHeaders(_ request: inout URLRequest, device: Device) {
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
-        request.setValue(info.clientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
-        request.setValue(info.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(device.info.clientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
+        request.setValue(device.info.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(GGSigningAnisetteData.timestamp(), forHTTPHeaderField: "X-Apple-I-Client-Time")
         request.setValue(GGSigningAnisetteData.currentLocale, forHTTPHeaderField: "X-Apple-Locale")
         request.setValue(GGSigningAnisetteData.currentTimeZone, forHTTPHeaderField: "X-Apple-I-TimeZone")
-        if let localUserID = Self.localUserID(identifierData) {
+        if let serialNumber = device.serialNumber {
+            request.setValue(serialNumber, forHTTPHeaderField: "X-Apple-I-SRL-NO")
+        }
+        if let localUserID = Self.localUserID(device.identifier) {
             request.setValue(localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
         }
-        if let deviceIdentifier = Self.deviceIdentifier(identifierData) {
+        if let deviceIdentifier = Self.deviceIdentifier(device.identifier) {
             request.setValue(deviceIdentifier, forHTTPHeaderField: "X-Mme-Device-Id")
         }
     }

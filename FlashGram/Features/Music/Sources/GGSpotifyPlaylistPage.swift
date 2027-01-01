@@ -32,10 +32,11 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             for row in (previous?.rows ?? []) + self.rows {
                 guard let path = GGMusicServiceLink(row.url)?.spotifyTrackPath else { continue }
                 let url = "https://open.spotify.com" + path
-                let prior = row.position.flatMap { positioned[$0] }.flatMap { $0.url == url ? $0.isrc : nil }
+                let prior = row.position.flatMap { positioned[$0] }.flatMap { $0.url == url ? $0 : nil }
                 let normalized = Row(position: row.position, url: url,
-                                     title: row.title, artist: row.artist, image: row.image, duration: row.duration,
-                                     isrc: GGMusicRecordingMatch.normalizeISRC(row.isrc) ?? prior)
+                                     title: row.title, artist: row.artist, image: row.image,
+                                     duration: row.duration.isEmpty ? prior?.duration ?? "" : row.duration,
+                                     isrc: GGMusicRecordingMatch.normalizeISRC(row.isrc) ?? prior?.isrc)
                 if let position = row.position, (0 ..< count).contains(position) {
                     positioned[position] = normalized
                 } else if row.position == nil {
@@ -81,6 +82,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.lengthsScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         self.browser = WKWebView(frame: CGRect(x: 0, y: 0, width: 1_250, height: 780), configuration: configuration)
         super.init()
         self.browser.navigationDelegate = self
@@ -227,11 +229,40 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// The page for a phone, which this one is on a Mac as well, shows no lengths, but its data has them: that of the first
+    /// songs comes with the page, the rest as it loads more. They are kept by the song's address.
+    private static let lengthsScript = #"""
+    (() => {
+        const lengths = new Map();
+        const learn = (value, depth) => {
+            if (!value || typeof value !== 'object' || depth > 14) return;
+            if (typeof value.uri === 'string' && /^spotify:(track|episode):[A-Za-z0-9]{22}$/.test(value.uri)) {
+                const milliseconds = (value.trackDuration ?? value.duration)?.totalMilliseconds;
+                const seconds = value.consumptionExperienceTrait?.duration?.seconds ?? milliseconds / 1000;
+                if (Number.isFinite(seconds) && seconds >= 1) lengths.set(value.uri, Math.min(604800, Math.floor(seconds)));
+            }
+            for (const key in value) learn(value[key], depth + 1);
+        };
+        Object.defineProperty(window, '__flashGramLengths', { value: { lengths, learn } });
+        const load = window.fetch;
+        window.fetch = function () {
+            const reply = load.apply(this, arguments);
+            reply.then(response => {
+                if (/json/.test(response.headers.get('content-type') ?? '')) return response.clone().json().then(value => learn(value, 0));
+            }).catch(() => {});
+            return reply;
+        };
+    })()
+    """#
+
     private static let snapshotScript = #"""
     (() => {
         const parts = location.pathname.split('/').filter(Boolean);
         const id = parts[parts.length - 1];
         const empty = { total: 0, rows: [] };
+        // Until the page has come whole, its last row can still be without a name and its data are missing. The list drops the
+        // rows that scroll away, so what is read too early would stay like that.
+        if (document.readyState === 'loading') return empty;
         const upgradeCover = value => String(value ?? '')
             .replace(/ab67616d0000(?:4851|1e02)/g, 'ab67616d0000b273')
             .slice(0, 512);
@@ -298,9 +329,11 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         if (!list) return empty;
         let total = 0;
         let items = {};
+        const known = window.__flashGramLengths;
         try {
             const state = JSON.parse(atob(document.getElementById('initialState').textContent));
             items = state.entities?.items ?? {};
+            if (known?.lengths.size === 0) known.learn(items, 0);
             const count = items['spotify:playlist:' + id]?.content?.totalCount;
             if (Number.isSafeInteger(count) && count > 0) total = count;
         } catch (_) {}
@@ -308,6 +341,18 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             const count = Number(list.closest('[aria-rowcount]')?.getAttribute('aria-rowcount'));
             if (Number.isSafeInteger(count) && count > 1) total = count - 1;
         }
+        // The page tells the length in one way or another: by its own mark, in its data, or as the last clock of the row.
+        const clock = /^\d{1,3}:[0-5]\d(?::[0-5]\d)?$/;
+        const clockOf = seconds => Math.floor(seconds / 3600) + ':' + Math.floor(seconds / 60) % 60 + ':' + seconds % 60;
+        const lengthOf = (row, audioTrack, uri) => {
+            const marked = (row.querySelector('[data-testid="track-duration"]')?.textContent || '').trim();
+            if (clock.test(marked)) return marked;
+            const milliseconds = audioTrack?.trackDuration?.totalMilliseconds ?? audioTrack?.duration?.totalMilliseconds;
+            if (Number.isFinite(milliseconds) && milliseconds >= 1000) return clockOf(Math.min(604800, Math.floor(milliseconds / 1000)));
+            if (known?.lengths.has(uri)) return clockOf(known.lengths.get(uri));
+            const texts = Array.from(row.querySelectorAll('div, span, time'), element => element.childElementCount === 0 ? element.textContent.trim() : '');
+            return texts.filter(text => clock.test(text)).pop() ?? '';
+        };
         const selector = '[data-testid="tracklist-row"], [data-testid="track-row"], [data-testid^="episode-list-row-"]';
         const nodes = Array.from(list.querySelectorAll(selector)).slice(0, 1000);
         const entries = nodes.flatMap(row => {
@@ -329,7 +374,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                 artist: Array.from(row.querySelectorAll('a[href*="/artist/"], a[href*="/show/"]'), artist => artist.textContent.trim()).join(', ').slice(0, 512),
                 image: upgradeCover(stateCover || image?.currentSrc || image?.src || ''),
                 isrc: String(audioTrack?.externalIds?.isrc ?? audioTrack?.external_ids?.isrc ?? audioTrack?.isrc ?? '').slice(0, 32),
-                duration: (row.querySelector('[data-testid="track-duration"]')?.textContent || '').trim()
+                duration: lengthOf(row, audioTrack, link.pathname.replace(/^.*\/(track|episode)\/([A-Za-z0-9]{22})\/?$/, 'spotify:$1:$2'))
             }];
         });
         if (total <= 0 || entries.length < total) {

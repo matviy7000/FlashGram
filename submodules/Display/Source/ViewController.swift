@@ -163,6 +163,13 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
     open var previousItem: NavigationPreviousAction?
     
     open var navigationPresentation: ViewControllerNavigationPresentation = .default
+    /// GHOST: the set of screens this one belongs to in a window with two columns. nil is Telegram's own set. Any other one has
+    /// the whole window to itself while its tab is in front: the music, whose pages lie over one another as on a phone. The
+    /// chats beside the list come back with their tab.
+    open var ggSplitGroup: String?
+    /// GHOST: brings a tab of this set to the front (the tab bar).
+    open func ggShowSplitGroup(_ group: String?) {
+    }
     /// Whether the controller shows a horizontal tab bar along its bottom edge. As the top of a split view's master pane,
     /// it tells the detail pane beside it (`ContainerViewLayout.isBesideBottomTabBar`).
     open var showsBottomTabBar: Bool {

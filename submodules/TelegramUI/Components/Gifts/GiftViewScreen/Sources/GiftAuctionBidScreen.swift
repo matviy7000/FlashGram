@@ -2766,11 +2766,7 @@ private final class GiftAuctionBidScreenComponent: Component {
             // unfolded screen in portrait `updateScrolling` moves it clear of the status island while the sheet's top
             // is beside it.
             let infoButtonFrame = CGRect(origin: CGPoint(x: availableSize.width - rawSideInset - 16.0 - max(0.0, environment.safeInsets.right - rawSideInset) - moreButtonSize.width, y: 16.0), size: moreButtonSize)
-            #if targetEnvironment(macCatalyst)
-            let closeButtonX = infoButtonFrame.minX - 12.0 - closeButtonSize.width
-            #else
-            let closeButtonX = rawSideInset + 16.0
-            #endif
+            let closeButtonX: CGFloat = isRunningOnMac ? infoButtonFrame.minX - 12.0 - closeButtonSize.width : rawSideInset + 16.0
             let closeButtonFrame = CGRect(origin: CGPoint(x: closeButtonX, y: 16.0), size: closeButtonSize)
             if let view = self.closeButton.view {
                 transition.setFrame(view: view, frame: closeButtonFrame)
@@ -2800,11 +2796,7 @@ private final class GiftAuctionBidScreenComponent: Component {
                 titleString = environment.strings.Gift_AuctionBid_Title
             }
             
-            #if targetEnvironment(macCatalyst)
-            let navigationTitleWidth = max(0.0, min(availableSize.width - 2.0 * sideInset, 2.0 * (closeButtonFrame.minX - 8.0) - availableSize.width))
-            #else
-            let navigationTitleWidth = availableSize.width - 2.0 * sideInset
-            #endif
+            let navigationTitleWidth: CGFloat = isRunningOnMac ? max(0.0, min(availableSize.width - 2.0 * sideInset, 2.0 * (closeButtonFrame.minX - 8.0) - availableSize.width)) : availableSize.width - 2.0 * sideInset
             let titleSize = self.title.update(
                 transition: .immediate,
                 component: AnyComponent(MultilineTextComponent(

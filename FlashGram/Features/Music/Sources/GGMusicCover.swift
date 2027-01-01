@@ -429,7 +429,12 @@ enum GGMusicArtwork {
         return GGNetwork.shared.fetch(GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024, allowedHosts: self.hosts))
         |> map { response -> UIImage? in
             guard let data = response.data,
-                  let image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) else { return nil }
+                  var image = decodeUntrustedImage(data, fittingPixelSize: CGSize(width: 640, height: 640)) else { return nil }
+            // YouTube's ordinary thumbnail is a wide frame with black bars above and below: the cover is the middle of the frame.
+            if url.host == "i.ytimg.com", image.width * 3 == image.height * 4 {
+                let side = image.height * 3 / 4
+                image = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)) ?? image
+            }
             let result = UIImage(cgImage: image)
             self.cache.setObject(result, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
             return result

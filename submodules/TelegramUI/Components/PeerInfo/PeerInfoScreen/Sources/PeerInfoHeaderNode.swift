@@ -105,12 +105,49 @@ extension PeerInfoHeaderTextFieldNode {
             background.cornerRadius = corners.isEmpty ? 0.0 : 26.0
             background.clipsToBounds = !corners.isEmpty
             cornerImage.image = nil
+            cornerImage.frame = background.frame
+            self.updateFieldOutline(in: cornerImage.layer, top: top, bottom: bottom)
         } else {
+            cornerImage.layer.sublayers?.filter { $0 is CAShapeLayer }.forEach { $0.removeFromSuperlayer() } // GHOST: `updateFieldOutline`
             background.cornerRadius = 0.0
             background.clipsToBounds = false
             cornerImage.image = PresentationResourcesItemList.cornersImage(theme, top: top, bottom: bottom, glass: true)
             cornerImage.frame = background.frame
         }
+    }
+
+    /// GHOST: the outline the cards below have. The fields of one card share it, so each draws its own part.
+    private func updateFieldOutline(in layer: CALayer, top: Bool, bottom: Bool) {
+        guard let palette = GGFlashStormView.currentVariant.palette else {
+            return
+        }
+        let line = (layer.sublayers?.first(where: { $0 is CAShapeLayer }) as? CAShapeLayer) ?? CAShapeLayer()
+        if line.superlayer == nil {
+            layer.addSublayer(line)
+        }
+        let rect = CGRect(origin: CGPoint(), size: layer.bounds.size).insetBy(dx: 0.375, dy: 0.375)
+        let radius = min(26.0, rect.width / 2.0, top && bottom ? rect.height / 2.0 : rect.height)
+        let path = CGMutablePath()
+        if top {
+            path.move(to: CGPoint(x: rect.minX, y: bottom ? rect.midY : layer.bounds.height))
+            path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.midX, y: rect.minY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.midY), radius: radius)
+            path.addLine(to: CGPoint(x: rect.maxX, y: bottom ? rect.midY : layer.bounds.height))
+        }
+        if bottom {
+            path.move(to: CGPoint(x: rect.minX, y: top ? rect.midY : 0.0))
+            path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.midX, y: rect.maxY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.midY), radius: radius)
+            path.addLine(to: CGPoint(x: rect.maxX, y: top ? rect.midY : 0.0))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        line.frame = CGRect(origin: CGPoint(), size: layer.bounds.size)
+        line.path = path
+        line.fillColor = nil
+        line.lineWidth = 0.75
+        line.strokeColor = UIColor(rgb: palette.border, alpha: 0.58).cgColor
+        CATransaction.commit()
     }
 }
 

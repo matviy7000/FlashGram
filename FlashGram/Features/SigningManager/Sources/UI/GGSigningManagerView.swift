@@ -233,7 +233,7 @@ struct GGSigningManagerView: View {
             }.navigationViewStyle(.stack)
         }
         .sheet(isPresented: $showAccount, onDismiss: {
-            if model.installRepair == .account && accountModel.isSignedIn { model.resumePendingInstall() }
+            if accountModel.isSignedIn, model.waitsForAccount { model.resumeAfterSignIn() }
         }) {
             NavigationView {
                 GGSigningAccountView(accountModel: accountModel)
@@ -331,7 +331,7 @@ struct GGSigningManagerView: View {
             if !renewing { self.resumeUnfinishedWork() }
         }
         .onChange(of: accountModel.account) { account in
-            if account != nil, showAccount, model.installRepair == .account { showAccount = false }
+            if account != nil, showAccount, model.waitsForAccount { showAccount = false }
         }
     }
 
@@ -381,6 +381,8 @@ struct GGSigningManagerView: View {
             case .connection, .retry, .none:
                 Button(GGStrings.SigningManager.tryAgain) { model.errorMessage = nil; model.resumePendingInstall() }
             }
+        } else if model.errorMessage != nil, model.waitsForAccount {
+            Button(GGStrings.SigningManager.appleAccountTitle) { model.errorMessage = nil; showAccount = true }
         } else if model.errorMessage == GGStrings.SigningManager.currentApplicationCertificateError {
             Button(GGStrings.SigningManager.certificateManager) {
                 model.dismissMessage()

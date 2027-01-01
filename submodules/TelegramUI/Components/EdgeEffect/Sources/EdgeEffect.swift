@@ -32,6 +32,18 @@ public class EdgeEffectView: UIView {
 
     private var currentContentGradient: [GradientStop]?
 
+    // GHOST: over the storm of the theme the edge is the storm itself: what scrolls under a bar fades out, and nothing gets darker.
+    private var stormMirror: GGFlashStormMirror?
+    private var color: UIColor?
+    private var updateAgain: ((ComponentTransition) -> Void)?
+    /// The rows' own wash over the storm, which the edge has as well.
+    public var stormWash: UIColor? {
+        didSet { self.stormMirror?.wash = self.stormWash }
+    }
+    /// How far the edge reaches over the rows that lie below the bar at rest. They stay as they are.
+    public var stormOverhang: CGFloat = 0.0
+    public var showsStorm: Bool { return self.stormMirror != nil }
+
     public override init(frame: CGRect) {
         self.contentView = UIView()
         self.contentMaskView = UIView()
@@ -45,13 +57,61 @@ public class EdgeEffectView: UIView {
         super.init(frame: frame)
         
         self.addSubview(self.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.stormChanged), name: GGFlashStormView.visibilityChanged, object: nil) // GHOST: see `stormMirror`
     }
     
     required public init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    public override func didMoveToWindow() { // GHOST: see `stormMirror`
+        super.didMoveToWindow()
+        self.stormChanged()
+    }
+
+    @objc private func stormChanged() {
+        guard self.window != nil, self.showsStorm || GGFlashStormMirror.isPossible(behind: self) else { return }
+        self.updateAgain?(.immediate)
+    }
+
+    private func updateStormMirror() -> Bool {
+        guard GGFlashStormMirror.isPossible(behind: self) else {
+            if let mirror = self.stormMirror {
+                self.stormMirror = nil
+                mirror.removeFromSuperview()
+                self.contentView.backgroundColor = self.color
+            }
+            return false
+        }
+        let mirror: GGFlashStormMirror
+        if let current = self.stormMirror {
+            mirror = current
+        } else {
+            mirror = GGFlashStormMirror(frame: self.contentView.bounds)
+            mirror.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            mirror.wash = self.stormWash
+            self.contentView.addSubview(mirror)
+            self.stormMirror = mirror
+        }
+        mirror.show(behind: self)
+        self.contentView.backgroundColor = .clear
+        return true
+    }
+
+    /// Opaque under the bar, gone where the first row begins.
+    private func stormGradient(height: CGFloat, edge: Edge) -> [GradientStop] {
+        guard height > 1.0 else { return [GradientStop(location: 0.0, alpha: 1.0), GradientStop(location: 1.0, alpha: 0.0)] }
+        let end = max(0.1, min(1.0, (height - self.stormOverhang) / height))
+        let fade = edge == .top ? min(30.0 / height, end * 0.6) : end * 0.8
+        var stops = [GradientStop(location: 0.0, alpha: 1.0), GradientStop(location: end - fade, alpha: 1.0),
+                     GradientStop(location: end - fade * 0.5, alpha: 0.5), GradientStop(location: end, alpha: 0.0)]
+        if end < 1.0 { stops.append(GradientStop(location: 1.0, alpha: 0.0)) }
+        return stops
+    }
     
     public func updateColor(color: UIColor, transition: ComponentTransition) {
+        self.color = color // GHOST: see `stormMirror`
+        if self.showsStorm { return }
         transition.setBackgroundColor(view: self.contentView, color: color)
     }
 
@@ -66,7 +126,19 @@ public class EdgeEffectView: UIView {
         //let blur: Bool = !"".isEmpty
         #endif
         
+        // GHOST: see `stormMirror`
+        self.updateAgain = { [weak self] transition in
+            self?.update(content: content, blur: blur, blurRadius: blurRadius, alpha: alpha, contentGradient: contentGradient, rect: rect, edge: edge, edgeSize: edgeSize, transition: transition)
+        }
+        let isOverStorm = self.updateStormMirror()
+        let blur = blur && !isOverStorm, alpha = isOverStorm ? 1.0 : alpha
+        let edgeSize = isOverStorm ? max(1.0, rect.height) : edgeSize
+        let contentGradient = isOverStorm ? self.stormGradient(height: rect.height, edge: edge) : contentGradient
+
         if let content {
+            self.color = content // GHOST: see `stormMirror`
+        }
+        if let content, !isOverStorm {
             transition.setBackgroundColor(view: self.contentView, color: content)
         }
         transition.setAlpha(view: self.contentView, alpha: alpha)

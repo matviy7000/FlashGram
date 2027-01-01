@@ -124,6 +124,8 @@ final class MediaPlayerContext {
     private var ambient: Bool
     private var mixWithOthers: Bool
     private var keepAudioSessionWhilePaused: Bool
+    // GHOST: see `ManagedAudioSessionIdlePlayback`
+    private let keepsSessionWhenIdle: Bool
     private var continuePlayingWithoutSoundOnLostAudioSession: Bool
     private let isAudioVideoMessage: Bool
     // GHOST: what the playback equalizer treats this player as (GGPlaybackEqualizer)
@@ -182,7 +184,7 @@ final class MediaPlayerContext {
         enableSound: Bool, baseRate: Double, fetchAutomatically: Bool, playAndRecord: Bool, soundMuted: Bool,
         ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool,
         continuePlayingWithoutSoundOnLostAudioSession: Bool, storeAfterDownload: (() -> Void)? = nil,
-        isAudioVideoMessage: Bool
+        isAudioVideoMessage: Bool, keepsSessionWhenIdle: Bool = false
     ) {
         let localFilePath = tempFilePath ?? (resourceReference.resource as? LocalFileReferenceMediaResource)?.localFilePath
         self.init(
@@ -201,7 +203,7 @@ final class MediaPlayerContext {
             baseRate: baseRate, playAndRecord: playAndRecord, soundMuted: soundMuted, ambient: ambient,
             mixWithOthers: mixWithOthers, keepAudioSessionWhilePaused: keepAudioSessionWhilePaused,
             continuePlayingWithoutSoundOnLostAudioSession: continuePlayingWithoutSoundOnLostAudioSession,
-            isAudioVideoMessage: isAudioVideoMessage
+            isAudioVideoMessage: isAudioVideoMessage, keepsSessionWhenIdle: keepsSessionWhenIdle
         )
     }
 
@@ -212,7 +214,7 @@ final class MediaPlayerContext {
         makeFrameSource: @escaping () -> MediaFrameSource, localFilePath: String?, video: Bool,
         playAutomatically: Bool, enableSound: Bool, baseRate: Double, playAndRecord: Bool, soundMuted: Bool,
         ambient: Bool, mixWithOthers: Bool, keepAudioSessionWhilePaused: Bool,
-        continuePlayingWithoutSoundOnLostAudioSession: Bool, isAudioVideoMessage: Bool
+        continuePlayingWithoutSoundOnLostAudioSession: Bool, isAudioVideoMessage: Bool, keepsSessionWhenIdle: Bool = false
     ) {
         assert(queue.isCurrent())
         
@@ -233,6 +235,7 @@ final class MediaPlayerContext {
         self.ambient = ambient
         self.mixWithOthers = mixWithOthers
         self.keepAudioSessionWhilePaused = keepAudioSessionWhilePaused
+        self.keepsSessionWhenIdle = keepsSessionWhenIdle
         self.continuePlayingWithoutSoundOnLostAudioSession = continuePlayingWithoutSoundOnLostAudioSession
         self.isAudioVideoMessage = isAudioVideoMessage
         
@@ -428,7 +431,7 @@ final class MediaPlayerContext {
                     self.seek(timestamp: 0.0, action: .play)
                 }
             }
-        }, ggEqualizerKind: self.ggEqualizerKind)
+        }, ggEqualizerKind: self.ggEqualizerKind, keepsSessionWhenIdle: self.keepsSessionWhenIdle)
         return MediaPlayerAudioRendererContext(id: id, renderer: renderer)
     }
 
@@ -1365,11 +1368,11 @@ public final class MediaPlayer {
         }
     }
     
-    public init(audioSessionManager: ManagedAudioSession, postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resourceReference: MediaResourceReference, tempFilePath: String? = nil, limitedFileRange: Range<Int64>? = nil, streamable: MediaPlayerStreaming, video: Bool, preferSoftwareDecoding: Bool, playAutomatically: Bool = false, enableSound: Bool, baseRate: Double = 1.0, fetchAutomatically: Bool, playAndRecord: Bool = false, soundMuted: Bool = false, ambient: Bool = false, mixWithOthers: Bool = false, keepAudioSessionWhilePaused: Bool = false, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, storeAfterDownload: (() -> Void)? = nil, isAudioVideoMessage: Bool = false) {
+    public init(audioSessionManager: ManagedAudioSession, postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, resourceReference: MediaResourceReference, tempFilePath: String? = nil, limitedFileRange: Range<Int64>? = nil, streamable: MediaPlayerStreaming, video: Bool, preferSoftwareDecoding: Bool, playAutomatically: Bool = false, enableSound: Bool, baseRate: Double = 1.0, fetchAutomatically: Bool, playAndRecord: Bool = false, soundMuted: Bool = false, ambient: Bool = false, mixWithOthers: Bool = false, keepAudioSessionWhilePaused: Bool = false, continuePlayingWithoutSoundOnLostAudioSession: Bool = false, storeAfterDownload: (() -> Void)? = nil, isAudioVideoMessage: Bool = false, keepsSessionWhenIdle: Bool = false) {
         let audioLevelPipe = self.audioLevelPipe
         let audioFeatureTap = self.audioFeatureTap
         self.queue.async {
-            let context = MediaPlayerContext(queue: self.queue, audioSessionManager: audioSessionManager, playerStatus: self.statusValue, audioLevelPipe: audioLevelPipe, audioFeatureTap: audioFeatureTap, postbox: postbox, userLocation: userLocation, userContentType: userContentType, resourceReference: resourceReference, tempFilePath: tempFilePath, limitedFileRange: limitedFileRange, streamable: streamable, video: video, preferSoftwareDecoding: preferSoftwareDecoding, playAutomatically: playAutomatically, enableSound: enableSound, baseRate: baseRate, fetchAutomatically: fetchAutomatically, playAndRecord: playAndRecord, soundMuted: soundMuted, ambient: ambient, mixWithOthers: mixWithOthers, keepAudioSessionWhilePaused: keepAudioSessionWhilePaused, continuePlayingWithoutSoundOnLostAudioSession: continuePlayingWithoutSoundOnLostAudioSession, storeAfterDownload: storeAfterDownload, isAudioVideoMessage: isAudioVideoMessage)
+            let context = MediaPlayerContext(queue: self.queue, audioSessionManager: audioSessionManager, playerStatus: self.statusValue, audioLevelPipe: audioLevelPipe, audioFeatureTap: audioFeatureTap, postbox: postbox, userLocation: userLocation, userContentType: userContentType, resourceReference: resourceReference, tempFilePath: tempFilePath, limitedFileRange: limitedFileRange, streamable: streamable, video: video, preferSoftwareDecoding: preferSoftwareDecoding, playAutomatically: playAutomatically, enableSound: enableSound, baseRate: baseRate, fetchAutomatically: fetchAutomatically, playAndRecord: playAndRecord, soundMuted: soundMuted, ambient: ambient, mixWithOthers: mixWithOthers, keepAudioSessionWhilePaused: keepAudioSessionWhilePaused, continuePlayingWithoutSoundOnLostAudioSession: continuePlayingWithoutSoundOnLostAudioSession, storeAfterDownload: storeAfterDownload, isAudioVideoMessage: isAudioVideoMessage, keepsSessionWhenIdle: keepsSessionWhenIdle)
             self.contextRef = Unmanaged.passRetained(context)
         }
     }

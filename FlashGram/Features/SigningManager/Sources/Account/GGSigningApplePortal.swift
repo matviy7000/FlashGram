@@ -11,7 +11,17 @@ enum GGSigningApplePortalError: Error, Equatable {
     case invalidDeviceIdentifier
     case rejected(code: Int, message: String)
     case badResponse
+    /// Apple's server answered with an HTTP error instead of a reply.
+    case unavailable(status: Int)
     case network
+
+    /// The request was not answered, which says nothing about what it asked for.
+    var isUnanswered: Bool {
+        switch self {
+        case .badResponse, .unavailable, .network: return true
+        default: return false
+        }
+    }
 }
 
 struct GGSigningAppleDeveloper: Codable, Equatable, Sendable {
@@ -415,8 +425,10 @@ actor GGSigningApplePortal {
         if http.statusCode == 401 || http.statusCode == 403 {
             throw GGSigningApplePortalError.unauthorized
         }
-        guard (200..<300).contains(http.statusCode),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+        guard (200..<300).contains(http.statusCode) else {
+            throw GGSigningApplePortalError.unavailable(status: http.statusCode)
+        }
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             throw GGSigningApplePortalError.badResponse
         }
         if let code = Self.integer(plist["resultCode"]), code == 1100 {
@@ -466,7 +478,7 @@ actor GGSigningApplePortal {
                 let detail = Self.sanitize((first["detail"] as? String) ?? (first["title"] as? String) ?? "")
                 throw GGSigningApplePortalError.rejected(code: status, message: detail)
             }
-            throw GGSigningApplePortalError.badResponse
+            throw GGSigningApplePortalError.unavailable(status: http.statusCode)
         }
         if data.isEmpty { return [:] }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

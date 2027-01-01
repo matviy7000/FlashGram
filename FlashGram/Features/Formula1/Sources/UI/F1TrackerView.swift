@@ -32,7 +32,7 @@ struct F1TrackCard: View {
                     }
                     F1TrackerStatus(tracker: self.tracker, live: self.live)
                 }
-                .frame(height: 330).foregroundColor(.white)
+                .frame(height: GGCore.isMac ? 560 : 330).foregroundColor(.white)
                 .overlay(alignment: .topTrailing) {
                     Label(GGStrings.Formula1.fullScreen, systemImage: "arrow.up.left.and.arrow.down.right").font(.caption.weight(.bold))
                         .padding(.horizontal, 11).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.5))).padding(10)
@@ -100,10 +100,10 @@ struct F1TrackerPage: View {
                     if let followed = self.followed, let driver = self.live.drivers.first(where: { $0.number == followed }) {
                         self.card(driver).transition(.move(edge: .bottom).combined(with: .opacity))
                     } else if self.hasHint {
-                        Text(GGStrings.Formula1.mapHint).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.75)).multilineTextAlignment(.center).padding(.horizontal, 30)
+                        Text(GGCore.isMac ? GGStrings.Formula1.mapHintMac : GGStrings.Formula1.mapHint).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.75)).multilineTextAlignment(.center).padding(.horizontal, 30)
                     }
                     if isWide {
-                        HStack(spacing: 12) { self.playback.frame(width: geometry.size.width * 0.42); self.strip }.padding(.leading, 16)
+                        HStack(spacing: 12) { self.playback.frame(width: min(560, geometry.size.width * 0.42)); self.strip }.padding(.leading, 16)
                     } else {
                         self.strip
                         self.playback.padding(.horizontal, 16)
@@ -252,7 +252,7 @@ struct F1TrackPage: View {
                     self.overview += 1
                 }
                 Spacer()
-                Text(GGStrings.Formula1.mapHint).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.7)).multilineTextAlignment(.center).padding(.horizontal, 30)
+                Text(GGCore.isMac ? GGStrings.Formula1.mapHintMac : GGStrings.Formula1.mapHint).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.7)).multilineTextAlignment(.center).padding(.horizontal, 30)
             }.padding(.vertical, 8).padding(self.insets)
         }
         .ignoresSafeArea().foregroundColor(.white)

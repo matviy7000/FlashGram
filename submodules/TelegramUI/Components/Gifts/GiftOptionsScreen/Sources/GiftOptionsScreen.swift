@@ -1389,14 +1389,12 @@ final class GiftOptionsScreenComponent: Component {
                 balanceIconView.bounds = CGRect(origin: .zero, size: balanceIconSize)
             }
             
-            #if targetEnvironment(macCatalyst)
-            let balanceWidth = max(balanceTitleSize.width, balanceIconSize.width + 2.0 + balanceValueSize.width)
-            let balanceLeft = availableSize.width - environment.safeInsets.right - balanceInset - balanceWidth
-            let cancelButtonX = max(environment.safeInsets.left, balanceLeft - 12.0 - cancelButtonFrame.width)
-            let headerButtonFrame = CGRect(x: cancelButtonX, y: cancelButtonFrame.minY, width: cancelButtonFrame.width, height: cancelButtonFrame.height)
-            #else
-            let headerButtonFrame = cancelButtonFrame
-            #endif
+            var headerButtonFrame = cancelButtonFrame
+            if isRunningOnMac {
+                let balanceWidth = max(balanceTitleSize.width, balanceIconSize.width + 2.0 + balanceValueSize.width)
+                let balanceLeft = availableSize.width - environment.safeInsets.right - balanceInset - balanceWidth
+                headerButtonFrame.origin.x = max(environment.safeInsets.left, balanceLeft - 12.0 - cancelButtonFrame.width)
+            }
             if let view = self.cancelButton.view {
                 transition.setFrame(view: view, frame: headerButtonFrame)
             }

@@ -107,8 +107,6 @@ public final class GGFlashStormView: UIView {
     private let clouds = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
     private let cloudGlow = CAGradientLayer()
     private let cloudArcLayer = CALayer()
-    private let headerShade = CAGradientLayer()
-    private let footerShade = CAGradientLayer()
     private let strikeGlow = CAGradientLayer()
     private let farBuildings = CAShapeLayer()
     private let farWindows = CAShapeLayer()
@@ -128,27 +126,50 @@ public final class GGFlashStormView: UIView {
     private var animated = false
     private var cityVisible = false
     private var timer: Timer?
-    private var primaryStartsOnLeft = true
-    private var showsCompanion = false
+    /// Everything is drawn here. It is as large as the view, or as the window whose part the view shows.
+    private let canvas = CALayer()
+    private var canvasBounds: CGRect = .zero
+    private var pane: GGFlashStormPane?
+    private let edgeWash = CAGradientLayer()
 
-    public init(style: GGFlashStormStyle) {
+    /// The storm this one repeats, and those that repeat this one (`GGFlashStormMirror`). All storms move and strike by one
+    /// clock, so a second one in the same place is the same picture.
+    private weak var leader: GGFlashStormView?
+    private let isFollower: Bool
+    private let followers = NSHashTable<GGFlashStormView>.weakObjects()
+
+    public convenience init(style: GGFlashStormStyle) {
+        self.init(style: style, leader: nil)
+    }
+
+    convenience init(following leader: GGFlashStormView) {
+        self.init(style: leader.style, leader: leader)
+        leader.followers.add(self)
+        self.follow()
+    }
+
+    private init(style: GGFlashStormStyle, leader: GGFlashStormView?) {
         self.style = style
+        self.leader = leader
+        self.isFollower = leader != nil
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.clipsToBounds = true
-        self.layer.addSublayer(self.backdrop)
+        if leader == nil { Self.views.add(self) }
+        self.layer.addSublayer(self.canvas)
+        self.canvas.addSublayer(self.backdrop)
         self.backdrop.locations = [0, 0.62, 1]
         self.cloudTexture.contentsGravity = .resizeAspectFill
-        self.layer.addSublayer(self.cloudTexture)
+        self.canvas.addSublayer(self.cloudTexture)
         self.sky.isHidden = true
         self.sky.isOpaque = true
-        self.layer.addSublayer(self.sky)
+        self.canvas.addSublayer(self.sky)
         self.cloudGlow.type = .radial
         self.cloudGlow.startPoint = CGPoint(x: 0.5, y: 0.5)
         self.cloudGlow.endPoint = CGPoint(x: 1.0, y: 1.0)
         self.cloudGlow.locations = [0, 0.36, 1]
-        self.layer.addSublayer(self.cloudGlow)
-        self.layer.addSublayer(self.cloudArcLayer)
+        self.canvas.addSublayer(self.cloudGlow)
+        self.canvas.addSublayer(self.cloudArcLayer)
         for (index, cloud) in self.clouds.enumerated() {
             cloud.type = .radial
             cloud.locations = [0, 0.35, 1]
@@ -163,7 +184,7 @@ public final class GGFlashStormView: UIView {
                 cloud.startPoint = CGPoint(x: 0.49, y: 0.80)
                 cloud.endPoint = CGPoint(x: 0.94, y: 0.42)
             }
-            self.layer.addSublayer(cloud)
+            self.canvas.addSublayer(cloud)
         }
         self.strikeGlow.type = .radial
         self.strikeGlow.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -171,7 +192,7 @@ public final class GGFlashStormView: UIView {
         self.strikeGlow.locations = [0, 0.46, 1]
         for layer in [self.strikeGlow, self.stillLayer, self.companionLayer, self.strikeLayer, self.embers,
                       self.farBuildings, self.farWindows, self.nearBuildings] + self.windows {
-            self.layer.addSublayer(layer)
+            self.canvas.addSublayer(layer)
         }
         self.stillBolt.install(in: self.stillLayer, widths: [6.0, 2.2, 0.85])
         self.companionBolt.install(in: self.companionLayer, widths: [8.6, 3.3, 1.35])
@@ -181,26 +202,15 @@ public final class GGFlashStormView: UIView {
         self.companionLayer.addSublayer(self.companionImage)
         self.cloudArcLayer.addSublayer(self.cloudArcImage)
         self.skyline.isHidden = true
-        self.layer.addSublayer(self.skyline)
+        self.canvas.addSublayer(self.skyline)
         for layer in [self.strikeLayer, self.companionLayer, self.strikeGlow, self.cloudGlow, self.cloudArcLayer] {
             layer.opacity = 0
         }
-        if style == .chatList {
-            // The navigation controls and rows share a single background instead of a separate wide glass band.
-            self.headerShade.colors = [UIColor.black.withAlphaComponent(0.34).cgColor,
-                                       UIColor.black.withAlphaComponent(0.20).cgColor, UIColor.clear.cgColor]
-            self.headerShade.locations = [0, 0.18, 0.43]
-            self.headerShade.startPoint = CGPoint(x: 0.5, y: 0.0)
-            self.headerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
-            self.layer.addSublayer(self.headerShade)
-            // The same shade under the tab bar: the skyline sinks into the dark instead of glowing below the last chat.
-            self.footerShade.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.16).cgColor,
-                                       UIColor.black.withAlphaComponent(0.40).cgColor]
-            self.footerShade.locations = [0.48, 0.74, 1]
-            self.footerShade.startPoint = CGPoint(x: 0.5, y: 0.0)
-            self.footerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
-            self.layer.addSublayer(self.footerShade)
-        }
+        self.edgeWash.startPoint = CGPoint(x: 0.0, y: 0.5)
+        self.edgeWash.endPoint = CGPoint(x: 1.0, y: 0.5)
+        self.edgeWash.locations = [0, 0.3, 0.65, 1]
+        self.edgeWash.isHidden = true
+        self.layer.addSublayer(self.edgeWash)
         self.isHidden = true
 
         let notifications = NotificationCenter.default
@@ -219,15 +229,27 @@ public final class GGFlashStormView: UIView {
         NotificationCenter.default.removeObserver(self)
     }
 
-    public func setChatListShadeOpacity(_ opacity: CGFloat) {
-        guard self.style == .chatList else { return }
-        let value = Float(max(0.0, min(1.0, opacity)))
-        guard self.headerShade.opacity != value else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        self.headerShade.opacity = value
-        self.footerShade.opacity = value
-        CATransaction.commit()
+    /// The color the list over this storm is washed with. The other side of a split screen takes it over at the edge.
+    public var listWash: UIColor? {
+        didSet {
+            if self.listWash != oldValue { self.updatePane() }
+        }
+    }
+
+    public override var alpha: CGFloat {
+        didSet {
+            guard self.alpha != oldValue, !self.isFollower else { return }
+            self.updatePane()
+            self.updateFollowers()
+        }
+    }
+
+    public override var isHidden: Bool {
+        didSet {
+            guard self.isHidden != oldValue, !self.isFollower else { return }
+            self.updatePane()
+            NotificationCenter.default.post(name: Self.visibilityChanged, object: self)
+        }
     }
 
     public func configure(active: Bool, animate: Bool, isDark: Bool = true, variant: GGFlashThemeVariant? = nil,
@@ -245,6 +267,7 @@ public final class GGFlashStormView: UIView {
         let isLiving = isLiving ?? GGFlashState.shared.isLivingStorm
         let livingChanged = self.isLiving != isLiving
         guard changeAnimation || intensityChanged || cityChanged || livingChanged else { return }
+        defer { self.updateFollowers() }
         self.isLiving = isLiving
         self.lightningFraction = intensity
         self.active = visible
@@ -302,23 +325,167 @@ public final class GGFlashStormView: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        self.findPane()
+        self.updatePane()
         self.updateAnimation()
+    }
+
+    /// Every storm there is. A screen can be put into a window before the window is split, or be moved from one container to
+    /// another inside it, and nothing tells its views about that.
+    private static let views = NSHashTable<GGFlashStormView>.weakObjects()
+
+    /// A storm has appeared or gone. The bars over it (`GGFlashStormMirror`) look for the one behind them anew.
+    public static let visibilityChanged = Notification.Name("GGFlashStormVisibilityChanged")
+
+    /// The storm that `view` has behind it on its own screen.
+    static func behind(_ view: UIView) -> GGFlashStormView? {
+        guard let window = view.window else { return nil }
+        let storms = self.views.allObjects.filter { $0.window === window && !$0.isHidden && $0.alpha > 0.0 && $0.superview != nil }
+        guard !storms.isEmpty else { return nil }
+        var ancestor = view.superview
+        while let current = ancestor {
+            if let storm = storms.first(where: { $0.superview === current }) { return storm }
+            ancestor = current.superview
+        }
+        return nil
+    }
+
+    static func splitChanged() {
+        for view in self.views.allObjects where view.window != nil {
+            view.findPane()
+            view.setNeedsLayout()
+            view.updatePane()
+        }
+    }
+
+    private func updateFollowers() {
+        for follower in self.followers.allObjects { follower.follow() }
+    }
+
+    /// Looks like its leader. The mirror calls it once the storm is in it, which gives a half transparent storm its ground.
+    func follow() {
+        guard let leader = self.leader else { return }
+        self.configure(active: leader.active, animate: leader.animated, variant: leader.variant, lightningFraction: leader.lightningFraction,
+                       showsCity: leader.cityVisible, isLiving: leader.isLiving)
+        self.alpha = leader.alpha
+        self.superview?.backgroundColor = leader.alpha < 1.0 ? leader.variant.flatMap { Self.fallbackColor(for: $0) } : nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.edgeWash.isHidden = leader.edgeWash.isHidden
+        self.edgeWash.colors = leader.edgeWash.colors
+        self.edgeWash.frame = leader.edgeWash.frame
+        CATransaction.commit()
+        self.setNeedsLayout()
+    }
+
+    private func findPane() {
+        if self.isFollower { return }
+        let pane = self.window == nil ? nil : GGFlashStormPane.enclosing(self)
+        guard pane !== self.pane else { return }
+        self.pane?.scene.remove(self)
+        pane?.scene.add(self)
+        self.pane = pane
+        self.setNeedsLayout()
+    }
+
+    // MARK: - One storm for both sides of a split screen
+
+    /// The part of the window this view shows, if it fills a side of a split screen.
+    private var sceneFrame: CGRect {
+        if self.isFollower { return self.leader?.sceneFrame ?? self.bounds }
+        guard let pane = self.pane, self.style != .call, pane.scene.size.width > pane.frame.width,
+              abs(self.bounds.height - pane.frame.height) < 1.0, abs(self.bounds.width - pane.frame.width) < 1.0 else {
+            return self.bounds
+        }
+        return CGRect(origin: CGPoint(x: -pane.frame.minX, y: 0.0), size: pane.scene.size)
+    }
+
+    private var isInScene: Bool { return self.sceneFrame.size != self.bounds.size }
+
+    /// The left side says what it looks like, the right one follows it.
+    private func updatePane() {
+        if self.isFollower { return }
+        guard let pane = self.pane, self.isInScene else {
+            self.edgeWash.isHidden = true
+            return
+        }
+        guard pane.isMaster else {
+            self.sceneShadeChanged()
+            return
+        }
+        guard self.window != nil else { return }
+        pane.scene.hasStorm = !self.isHidden
+        var wash = self.listWash
+        if wash == nil, self.alpha < 1.0, let variant = self.variant {
+            wash = Self.fallbackColor(for: variant)?.withAlphaComponent(1.0 - self.alpha)
+        }
+        pane.scene.setWash(wash)
+    }
+
+    func sceneShadeChanged() {
+        defer { self.updateFollowers() }
+        guard let pane = self.pane, !pane.isMaster, self.isInScene else {
+            self.edgeWash.isHidden = true
+            return
+        }
+        let wash = pane.scene.wash ?? .clear
+        let alpha = wash.cgColor.alpha
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.25)
+        self.edgeWash.isHidden = alpha <= 0.0
+        self.edgeWash.colors = [1.0, 0.60, 0.20, 0.0].map { wash.withAlphaComponent(alpha * $0).cgColor }
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.edgeWash.frame = CGRect(x: 0.0, y: 0.0, width: min(520.0, self.bounds.width * 0.6), height: self.bounds.height)
+        CATransaction.commit()
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        guard self.backdrop.frame != self.bounds else { return }
+        self.findPane()
+        let scene = self.sceneFrame
+        guard self.canvas.frame != scene || self.backdrop.frame.size != scene.size else { return }
+        defer { self.updateFollowers() }
+        let isResized = self.canvasBounds.size != scene.size
+        self.canvasBounds = CGRect(origin: .zero, size: scene.size)
+        defer { self.updatePane() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        self.canvas.frame = scene
+        guard isResized else {
+            CATransaction.commit()
+            return
+        }
         let surface = [self.backdrop, self.stillLayer, self.companionLayer, self.strikeLayer, self.cloudArcLayer,
-                       self.headerShade, self.footerShade, self.embers, self.farBuildings, self.farWindows, self.nearBuildings]
-        for layer in surface + self.windows { layer.frame = self.bounds }
+                       self.embers, self.farBuildings, self.farWindows, self.nearBuildings]
+        for layer in surface + self.windows { layer.frame = self.canvasBounds }
         // The cloud drift must keep the gradient covering the viewport on both sides.
-        let cloudFrame = self.bounds.insetBy(dx: -self.bounds.width * 0.08, dy: 0)
+        let cloudFrame = self.canvasBounds.insetBy(dx: -self.canvasBounds.width * 0.08, dy: 0)
         self.cloudTexture.frame = cloudFrame
         for cloud in self.clouds { cloud.frame = cloudFrame }
         self.sky.frame = cloudFrame
         self.rebuildStillLightning()
+        if isRunningOnMac, let key = self.artKey, self.art != nil, key.size.width > 0.0, key.size.height > 0.0 {
+            // A window being resized has a new size every frame. The pictures it has are stretched until it stops.
+            let scaleX = scene.width / key.size.width, scaleY = scene.height / key.size.height
+            if let frame = self.art?.skyline.frame {
+                self.skyline.frame = CGRect(x: frame.minX * scaleX, y: frame.minY * scaleY, width: frame.width * scaleX, height: frame.height * scaleY)
+            }
+            self.living?.stretch(x: scaleX, y: scaleY)
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(self.resizeEnded), object: nil)
+            self.perform(#selector(self.resizeEnded), with: nil, afterDelay: 0.25)
+            CATransaction.commit()
+            return
+        }
+        self.updateArt()
+        CATransaction.commit()
+        self.updateAnimation()
+    }
+
+    @objc private func resizeEnded() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         self.updateArt()
         CATransaction.commit()
         self.updateAnimation()
@@ -326,17 +493,17 @@ public final class GGFlashStormView: UIView {
 
     /// The pictures for the current size and theme: at once when they are there, otherwise the layers until they are.
     private func updateArt() {
-        guard let variant = self.variant, variant != .off, self.bounds.width > 1, self.bounds.height > 1 else {
+        guard let variant = self.variant, variant != .off, self.canvasBounds.width > 1, self.canvasBounds.height > 1 else {
             return
         }
         self.updateLiving(variant)
-        let key = GGFlashStormArt.Key(variant: variant, size: self.bounds.size, isCall: self.style == .call)
+        let key = GGFlashStormArt.Key(variant: variant, size: self.canvasBounds.size, isCall: self.style == .call)
         self.artKey = key
         if let art = GGFlashStormArt.cached(key) {
             self.show(art)
             return
         }
-        self.show(nil)
+        if !(isRunningOnMac && self.art != nil) { self.show(nil) }
         self.rebuildCityAndEmbers()
         guard let geometry = Self.cityGeometryCache.object(forKey: self.cityKey), let clouds = self.cloudTexture.contents else {
             return
@@ -360,22 +527,22 @@ public final class GGFlashStormView: UIView {
 
     private func updateLiving(_ variant: GGFlashThemeVariant) {
         guard self.isLiving, let clouds = self.cloudTexture.contents else {
-            self.living?.show(nil, size: self.bounds.size, isReverse: false)
+            self.living?.show(nil, size: self.canvasBounds.size, isReverse: false)
             return
         }
         let living = self.living ?? GGLivingStorm(sky: self.sky)
         if self.living == nil {
             self.living = living
-            self.layer.insertSublayer(living.layer, above: self.cloudArcLayer)
+            self.canvas.insertSublayer(living.layer, above: self.cloudArcLayer)
         }
-        let size = self.bounds.size
+        let size = self.canvasBounds.size
         if let art = GGLivingStormArt.cached(variant, size: size) {
             living.show(art, size: size, isReverse: variant == .reverseFlash)
             return
         }
         living.show(nil, size: size, isReverse: false)
         GGLivingStormArt.make(variant, size: size, clouds: clouds as! CGImage) { [weak self] art in
-            guard let self, self.isLiving, self.variant == variant, self.bounds.size == size else {
+            guard let self, self.isLiving, self.variant == variant, self.canvasBounds.size == size else {
                 return
             }
             CATransaction.begin()
@@ -429,24 +596,24 @@ public final class GGFlashStormView: UIView {
     }
 
     private func rebuildStillLightning() {
-        let width = self.bounds.width
-        let height = self.bounds.height
+        let width = self.canvasBounds.width
+        let height = self.canvasBounds.height
         let path = CGMutablePath()
         var random = SceneRandom(seed: 531)
         for (start, end, reach) in [(0.03, 0.45, 0.82), (0.94, 0.55, 0.99)] as [(CGFloat, CGFloat, CGFloat)] {
             Self.drawBolt(into: path, from: CGPoint(x: width * start, y: 0),
                           to: CGPoint(x: width * end, y: height * reach), width: width, random: &random)
         }
-        self.stillBolt.setPath(path, in: self.bounds)
+        self.stillBolt.setPath(path, in: self.canvasBounds)
     }
 
     private var cityKey: NSString {
-        return "\(self.bounds.width)x\(self.bounds.height):\(self.style == .call)" as NSString
+        return "\(self.canvasBounds.width)x\(self.canvasBounds.height):\(self.style == .call)" as NSString
     }
 
     private func rebuildCityAndEmbers() {
-        let width = self.bounds.width
-        let height = self.bounds.height
+        let width = self.canvasBounds.width
+        let height = self.canvasBounds.height
         guard width > 1, height > 1 else { return }
         // The skyline is deterministic for a size and the call/non-call geometry.
         // Reuse immutable paths across tabs and profile/settings screens.
@@ -460,7 +627,7 @@ public final class GGFlashStormView: UIView {
         let farLights = CGMutablePath()
         let lights = [CGMutablePath(), CGMutablePath()]
         for (depth, path) in paths.enumerated() {
-            let count = max(6, min(24, Int(width / (depth == 0 ? 30 : 43))))
+            let count = max(6, min(width > 900 ? 44 : 24, Int(width / (depth == 0 ? 30 : 43))))
             let step = width / CGFloat(count)
             for column in 0 ..< count {
                 let position = CGFloat(column) / CGFloat(count - 1)
@@ -564,6 +731,7 @@ public final class GGFlashStormView: UIView {
             layer.removeAnimation(forKey: "lightning")
         }
         self.sky.removeAnimation(forKey: "stormDrift")
+        self.sky.removeAnimation(forKey: "breath")
         self.cloudTexture.removeAnimation(forKey: "stormDrift")
         for cloud in self.clouds { cloud.removeAnimation(forKey: "stormDrift") }
         self.living?.stop()
@@ -583,21 +751,28 @@ public final class GGFlashStormView: UIView {
             return
         }
         self.pauseAnimation()
-        guard self.active, self.animated, let window = self.window, !self.bounds.isEmpty, self.backdrop.frame == self.bounds,
+        guard self.active, self.animated, let window = self.window, !self.canvasBounds.isEmpty, self.backdrop.frame.size == self.canvasBounds.size,
               window.windowScene.map({ $0.activationState == .foregroundActive }) ?? (UIApplication.shared.applicationState == .active),
               !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         let driftingCloudLayers: [CALayer] = [self.sky, self.cloudTexture] + self.clouds
         for (index, cloud) in driftingCloudLayers.enumerated() {
+            // One motion for one sky. Of two on the same property the one that began later wins, and which one that is differs
+            // between two storms that were opened at different times: the sides of a window then show the same cloud twice.
+            if index == 0, self.isLiving {
+                GGLivingStorm.breathe(self.sky, width: self.canvasBounds.width)
+                continue
+            }
             let drift = CABasicAnimation(keyPath: "transform.translation.x")
             drift.fromValue = 0
-            drift.toValue = self.bounds.width * (index < 2 || !index.isMultiple(of: 2) ? 0.052 : -0.045)
+            drift.toValue = self.canvasBounds.width * (index < 2 || !index.isMultiple(of: 2) ? 0.052 : -0.045)
             drift.duration = index < 2 ? 21 : 6 + Double(index) * 2
             // One point a second. At the display's own rate every frame of it had the bars' glass blur the storm anew.
             drift.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
             drift.autoreverses = true
             drift.repeatCount = .infinity
             drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            drift.followStormClock(on: cloud)
             cloud.add(drift, forKey: "stormDrift")
         }
         if self.isLiving {
@@ -608,34 +783,35 @@ public final class GGFlashStormView: UIView {
         }
         // Keep the still lightning visible during the first frame. Build the
         // animated strike after the incoming tab has had time to draw.
-        self.scheduleStrike(after: 0.30)
+        self.scheduleStrike(after: CACurrentMediaTime() + 0.30)
     }
 
-    private func scheduleStrike(after interval: TimeInterval) {
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            self?.strike()
+    /// Every storm on the screen strikes by the same clock.
+    private func scheduleStrike(after now: CFTimeInterval) {
+        let beat = GGFlashStormBeat.next(after: now, period: 2.2 * (1.30 - self.lightningFraction * 0.30))
+        let timer = Timer(timeInterval: max(0.0, beat.time - CACurrentMediaTime()), repeats: false) { [weak self] _ in
+            self?.strike(beat)
         }
-        timer.tolerance = 0.20
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    private func strike() {
+    private func strike(_ beat: GGFlashStormBeat) {
         guard self.active, self.animated, self.lightningFraction > 0, self.window != nil, !self.isHidden else {
             self.pauseAnimation()
             return
         }
         self.setStillLightning(visible: false)
-        var random = SceneRandom(seed: UInt64.random(in: 0 ... .max))
-        let timing = Self.strikeTiming(intensity: self.lightningFraction, variation: Double(random.next()))
-        let startsOnLeft = self.primaryStartsOnLeft
-        let showsCompanion = self.showsCompanion
-        self.primaryStartsOnLeft.toggle()
-        self.showsCompanion.toggle()
-        self.scheduleStrike(after: timing.interval)
+        var chance = GGFlashStormRandom(seed: beat.index &+ 77)
+        var random = SceneRandom(seed: chance.next())
+        let timing = Self.strikeTiming(variation: Double(random.next()))
+        let startsOnLeft = beat.index.isMultiple(of: 2)
+        let showsCompanion = !startsOnLeft
+        self.scheduleStrike(after: beat.time + 0.05)
 
-        let width = self.bounds.width
-        let height = self.bounds.height
+        let width = self.canvasBounds.width
+        let height = self.canvasBounds.height
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let (start, end) = self.positionStrike(self.flash, image: self.strikeImage, onLeft: startsOnLeft, random: &random)
@@ -658,12 +834,11 @@ public final class GGFlashStormView: UIView {
         }
     }
 
-    private static func strikeTiming(intensity: Double, variation: Double) -> (
-        interval: Double, cloudDuration: Double, primaryDelay: Double, primaryDuration: Double,
+    private static func strikeTiming(variation: Double) -> (
+        cloudDuration: Double, primaryDelay: Double, primaryDuration: Double,
         companionDelay: Double, companionDuration: Double
     ) {
-        let interval = (1.85 + variation * 0.67) * (1.30 - intensity * 0.30)
-        return (interval, 0.72 + variation * 0.23, 0.12, 1.08 + variation * 0.28, 0.27 + variation * 0.14, 0.94 + variation * 0.22)
+        return (0.72 + variation * 0.23, 0.12, 1.08 + variation * 0.28, 0.27 + variation * 0.14, 0.94 + variation * 0.22)
     }
 
     /// A strike from the upper left, in a surface of this size.
@@ -686,7 +861,7 @@ public final class GGFlashStormView: UIView {
     }
 
     private func positionStrike(_ bolt: Bolt, image: CALayer, onLeft: Bool, random: inout SceneRandom) -> (CGPoint, CGPoint) {
-        let width = self.bounds.width
+        let width = self.canvasBounds.width
         func side(_ point: CGPoint) -> CGPoint { onLeft ? point : CGPoint(x: width - point.x, y: point.y) }
         if let art = self.art {
             var picture = art.strikes[Int(random.next() * 0.999 * CGFloat(art.strikes.count))]
@@ -699,19 +874,19 @@ public final class GGFlashStormView: UIView {
             image.transform = onLeft ? CATransform3DIdentity : CATransform3DMakeScale(-1.0, 1.0, 1.0)
             return (side(picture.start), side(picture.end))
         }
-        let strike = Self.strikePath(in: self.bounds.size, random: &random)
+        let strike = Self.strikePath(in: self.canvasBounds.size, random: &random)
         var path = strike.path
         if !onLeft {
             var mirror = CGAffineTransform(a: -1.0, b: 0.0, c: 0.0, d: 1.0, tx: width, ty: 0.0)
             path = path.copy(using: &mirror) ?? path
         }
-        bolt.setPath(path, in: self.bounds)
+        bolt.setPath(path, in: self.canvasBounds)
         return (side(strike.start), side(strike.end))
     }
 
     private func positionCloudArc(onLeft: Bool, random: inout SceneRandom) {
-        let width = self.bounds.width
-        let height = self.bounds.height
+        let width = self.canvasBounds.width
+        let height = self.canvasBounds.height
         let x = width * (onLeft ? 0.18 + 0.14 * random.next() : 0.73 + 0.13 * random.next())
         let y = height * (onLeft ? 0.24 + 0.16 * random.next() : 0.45 + 0.17 * random.next())
         if let art = self.art {
@@ -721,7 +896,7 @@ public final class GGFlashStormView: UIView {
         } else {
             var place = CGAffineTransform(translationX: x, y: y)
             let arc = Self.arcPath(reach: min(94, width * 0.16), random: &random)
-            self.cloudArc.setPath(arc.copy(using: &place) ?? arc, in: self.bounds)
+            self.cloudArc.setPath(arc.copy(using: &place) ?? arc, in: self.canvasBounds)
         }
         self.cloudGlow.frame = CGRect(x: x - width * 0.24, y: y - height * 0.115, width: width * 0.48, height: height * 0.23)
     }

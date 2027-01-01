@@ -60,5 +60,7 @@ func fillMessageCounterPage(transaction: Transaction, key: MessageCounterKey, ra
             memberIds.append(id)
         }
     }
+    // GHOST: the page's count has the mentions seen here in ghost mode too (GGPresenceHooks.seenMentions)
+    let count = ggMentionPageCountWithoutSeen(transaction: transaction, key: key, range: range, pageIds: pageIds, count: count)
     transaction.fillMessageCounterHole(key, range: range, memberIds: memberIds, count: count)
 }

@@ -16,14 +16,33 @@ enum GGSigningProvisioningError: Error, Equatable {
     case bundleIdentifierUnavailable(String)
     case invalidBundleIdentifier(String)
     case anisette(GGSigningAnisetteError)
+    /// The saved session could not be renewed just now. It may still be good.
+    case authentication(GGSigningAppleAuthError)
     case portal(GGSigningApplePortalError)
     case material(GGSigningMaterialError)
 
     /// Apple or the network may answer the same request a moment later.
     var isTemporary: Bool {
         switch self {
-        case .certificateIssuancePending, .anisette, .portal(.network), .portal(.badResponse): return true
+        case .certificateIssuancePending, .anisette, .authentication: return true
+        case let .portal(error): return error.isUnanswered
         default: return false
+        }
+    }
+
+    /// The portal could not be asked at all, which says nothing about the certificate.
+    var isPortalUnavailable: Bool {
+        switch self {
+        case .anisette, .authentication, .unauthorized, .notSignedIn: return true
+        case let .portal(error): return error.isUnanswered
+        default: return false
+        }
+    }
+
+    var unavailableBundleIdentifier: String? {
+        switch self {
+        case let .bundleIdentifierUnavailable(identifier), let .invalidBundleIdentifier(identifier): return identifier
+        default: return nil
         }
     }
 }
@@ -135,6 +154,7 @@ enum GGSigningProvisioner {
                           materialsRoot: URL,
                           accountStorage: GGSigningAccountStorage,
                           cancellation: GGSigningCancellation,
+                          onCertificateRevoked: (@Sendable (String) -> Void)? = nil,
                           onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)? = nil) async throws -> GGSigningProvisioningOutcome {
         try cancellation.check()
         let deviceUDID = rawUDID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -145,7 +165,7 @@ enum GGSigningProvisioner {
             throw GGSigningProvisioningError.notSignedIn
         }
         let initialPreferences = accountStorage.loadPreferences()
-        let anisette = GGSigningAnisette(configuration: initialPreferences.anisetteConfiguration, storage: accountStorage, allowsServerFallback: true)
+        let anisette = GGSigningAnisette(configuration: initialPreferences.anisetteConfiguration, storage: accountStorage)
         var didRefreshToken = false
         if account.canRefreshAppToken, Date().timeIntervalSince(account.updatedAt) > 600 {
             if let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
@@ -175,26 +195,44 @@ enum GGSigningProvisioner {
                     accountStorage: accountStorage,
                     anisette: anisette,
                     cancellation: cancellation,
+                    onCertificateRevoked: onCertificateRevoked,
                     onMaterialChange: onMaterialChange
                 )
             } catch GGSigningProvisioningError.unauthorized where !didRefreshToken && account.canRefreshAppToken {
                 didRefreshToken = true
-                guard let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
-                    for: account,
-                    cancellation: cancellation
-                ) else {
-                    throw GGSigningProvisioningError.unauthorized
-                }
-                account = refreshed
-                try? accountStorage.saveAccount(refreshed)
-            } catch let error as GGSigningProvisioningError where error.isTemporary && retries < 3
-                        && replacingCurrentCertificate && GGSigningCertificateReplacement.started() != nil {
-                // FlashGram is left without a valid certificate at this point. Every step can be repeated.
+                account = try await self.renewedSession(of: account, anisette: anisette, cancellation: cancellation)
+                try? accountStorage.saveAccount(account)
+            } catch let error as GGSigningProvisioningError where error.isTemporary
+                        && retries < self.repetitions(after: error, replacing: replacingCurrentCertificate) {
+                // Every step can be repeated: what is done already is found in the portal.
                 retries += 1
                 try cancellation.check()
                 try? await Task.sleep(nanoseconds: UInt64(retries) * 2_000_000_000)
                 try cancellation.check()
             }
+        }
+    }
+
+    private static func repetitions(after error: GGSigningProvisioningError, replacing: Bool) -> Int {
+        // FlashGram is left without a valid certificate at this point.
+        if replacing, GGSigningCertificateReplacement.started() != nil { return 3 }
+        // Every server has already been asked twice.
+        if case .anisette = error { return 0 }
+        return 1
+    }
+
+    /// Only Apple's own refusal means that the password is needed again. A server that did not answer does not.
+    static func renewedSession(of account: GGSigningAppleAccount, anisette: GGSigningAnisette,
+                               cancellation: GGSigningCancellation) async throws -> GGSigningAppleAccount {
+        do {
+            return try await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(for: account, cancellation: cancellation)
+        } catch let error as GGSigningAppleAuthError where error.isTemporary {
+            throw GGSigningProvisioningError.authentication(error)
+        } catch let error as GGSigningAnisetteError {
+            throw GGSigningProvisioningError.anisette(error)
+        } catch {
+            try cancellation.check()
+            throw GGSigningProvisioningError.unauthorized
         }
     }
 
@@ -211,6 +249,7 @@ enum GGSigningProvisioner {
                                       accountStorage: GGSigningAccountStorage,
                                       anisette: GGSigningAnisette,
                                       cancellation: GGSigningCancellation,
+                                      onCertificateRevoked: (@Sendable (String) -> Void)?,
                                       onMaterialChange: (@Sendable (GGSigningMaterialExpiryChange) -> Void)?) async throws -> GGSigningProvisioningOutcome {
         var preferences = accountStorage.loadPreferences()
         let portal = GGSigningApplePortal(anisette: anisette)
@@ -299,13 +338,14 @@ enum GGSigningProvisioner {
             } else {
                 let issued: GGSigningCertificateInfo
                 do {
-                    issued = try await self.issueAndStoreDevelopmentCertificate(
+                    issued = try await self.issueMakingRoom(
                         portal: portal,
-                        existingPortalCertificates: portalCerts,
+                        certificates: portalCerts,
                         deviceName: deviceName,
                         teamID: team.id,
                         account: account,
-                        cancellation: cancellation
+                        cancellation: cancellation,
+                        onRevoked: onCertificateRevoked
                     )
                 } catch GGSigningProvisioningError.certificateLimitReached(let others)
                             where others.isEmpty && GGSigningCertificateReplacement.started() != nil {
@@ -611,7 +651,7 @@ enum GGSigningProvisioner {
                     cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())) != nil else { continue }
                 do {
                     _ = try GGSigningAppleCertificateTrust.verifyCertificate(leaf, expectedTeam: teamID,
-                        network: .allowed, cancellation: cancellation)
+                        network: .allowed, revocation: .unlessRevoked, cancellation: cancellation)
                     return info.id
                 } catch GGSigningAppleTrustError.certificateRevoked {
                     // A revoked identity cannot sign a renewed profile. Issue a replacement if allowed by Apple.
@@ -623,6 +663,55 @@ enum GGSigningProvisioner {
                 }
             }
             return nil
+        }
+    }
+
+    /// Issues FlashGram's certificate. When the account has no place left for it, the certificate that is needed least
+    /// is revoked and the request repeated (`GGSigningCertificateSurplus`); the one that signs the running FlashGram
+    /// is not among them, `issueAndStoreDevelopmentCertificate` keeps it out.
+    private static func issueMakingRoom(portal: GGSigningApplePortal,
+                                        certificates: [GGSigningApplePortalCertificate],
+                                        deviceName: String,
+                                        teamID: String,
+                                        account: GGSigningAppleAccount,
+                                        cancellation: GGSigningCancellation,
+                                        onRevoked: (@Sendable (String) -> Void)?) async throws -> GGSigningCertificateInfo {
+        var remaining = certificates
+        // Apple needs a moment to free the place of a certificate that was just revoked. No other one goes meanwhile.
+        var waits: [TimeInterval] = []
+        while true {
+            let limit: GGSigningProvisioningError
+            do {
+                return try await self.issueAndStoreDevelopmentCertificate(portal: portal, existingPortalCertificates: remaining,
+                    deviceName: deviceName, teamID: teamID, account: account, cancellation: cancellation)
+            } catch let error as GGSigningProvisioningError {
+                limit = error
+            }
+            try cancellation.check()
+            let others: [GGSigningApplePortalCertificate]
+            switch limit {
+            case let .certificateLimitReached(available): others = available
+            case .currentApplicationCertificate: others = []
+            default: throw limit
+            }
+            if !waits.isEmpty {
+                try await Task.sleep(nanoseconds: UInt64(waits.removeFirst() * 1_000_000_000))
+                try cancellation.check()
+                continue
+            }
+            let surplus = GGSigningCertificateSurplus.order(others.map {
+                GGSigningCertificateSurplus.Item(id: $0.id, machineName: $0.machineName, expirationDate: $0.expirationDate)
+            }, device: deviceName, now: Date()).first
+            guard let surplus, let certificate = others.first(where: { $0.id == surplus.id }) else { throw limit }
+            do {
+                try await portal.revokeCertificate(id: certificate.id, teamID: teamID, account: account, cancellation: cancellation)
+            } catch GGSigningApplePortalError.rejected {
+                // Apple does not let this one go by itself: the user picks.
+                throw limit
+            }
+            remaining.removeAll { $0.id == certificate.id }
+            onRevoked?(certificate.machineName.flatMap { $0.isEmpty ? nil : $0 } ?? certificate.name)
+            waits = [1.5, 3.0, 4.5]
         }
     }
 
@@ -641,7 +730,7 @@ enum GGSigningProvisioner {
         do {
             submitted = try await portal.submitDevelopmentCSR(
                 generated.pem,
-                machineName: "FlashGram (\(deviceName))",
+                machineName: GGSigningCertificateSurplus.ownName(device: deviceName),
                 teamID: teamID,
                 account: account,
                 cancellation: cancellation
@@ -653,11 +742,9 @@ enum GGSigningProvisioner {
                 throw GGSigningProvisioningError.currentApplicationCertificate
             }
             throw GGSigningProvisioningError.certificateLimitReached(available)
-        } catch GGSigningApplePortalError.network {
+        } catch let error as GGSigningApplePortalError where error.isUnanswered {
             // The portal may have accepted the CSR before the response was lost.
             // Look for the certificate using this key before issuing another CSR.
-            submitted = nil
-        } catch GGSigningApplePortalError.badResponse {
             submitted = nil
         }
 

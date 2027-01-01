@@ -987,7 +987,6 @@ private final class StickerPackContainer: ASDisplayNode {
         }
     }
         
-    #if targetEnvironment(macCatalyst)
     private func headerTitleBand(layout: ContainerViewLayout) -> CGRect {
         let strip = layout.safeInsets.left != layout.safeInsets.right
         let leading = max(16.0 + (strip ? layout.safeInsets.left : 0.0), catalystWindowControlsInset(in: self.topContainerNode.view, rowTop: 16.0))
@@ -996,14 +995,12 @@ private final class StickerPackContainer: ASDisplayNode {
         let end = self.isEditing ? trailing : trailing - 44.0 - 8.0 - 44.0 - 8.0
         return CGRect(x: leading, y: 0, width: max(0.0, end - leading), height: 0)
     }
-    #endif
 
     private func headerTitleWidth(layout: ContainerViewLayout) -> CGFloat {
-        #if targetEnvironment(macCatalyst)
-        return self.headerTitleBand(layout: layout).width
-        #else
+        if isRunningOnMac {
+            return self.headerTitleBand(layout: layout).width
+        }
         return layout.size.width - 44.0 * 2.0 - 40.0 - stickerPackHeaderStripInsets(layout: layout)
-        #endif
     }
 
     func updatePresentationData(_ presentationData: PresentationData) {
@@ -1806,11 +1803,7 @@ private final class StickerPackContainer: ASDisplayNode {
         self.currentEntries = entries
         
         if let titlePlaceholderNode = self.titlePlaceholderNode {
-            #if targetEnvironment(macCatalyst)
-            let width = self.validLayout.map { min(160.0, self.headerTitleWidth(layout: $0.0)) } ?? 160.0
-            #else
-            let width: CGFloat = 160.0
-            #endif
+            let width: CGFloat = isRunningOnMac ? (self.validLayout.map { min(160.0, self.headerTitleWidth(layout: $0.0)) } ?? 160.0) : 160.0
             self.updateTitlePlaceholder(titlePlaceholderNode, width: width)
             updateLayout = true
         }
@@ -2061,12 +2054,10 @@ private final class StickerPackContainer: ASDisplayNode {
         })
         
         if let titlePlaceholderNode = self.titlePlaceholderNode {
-            #if targetEnvironment(macCatalyst)
             let width = min(160.0, self.headerTitleWidth(layout: layout))
-            if titlePlaceholderNode.frame.width != width {
+            if isRunningOnMac, titlePlaceholderNode.frame.width != width {
                 self.updateTitlePlaceholder(titlePlaceholderNode, width: width)
             }
-            #endif
             titlePlaceholderNode.updateAbsoluteRect(titlePlaceholderNode.frame.offsetBy(dx: self.titleContainer.frame.minX, dy: self.titleContainer.frame.minY - gridInsets.top - gridFrame.minY), within: gridFrame.size)
         }
         
@@ -2099,11 +2090,7 @@ private final class StickerPackContainer: ASDisplayNode {
         // Beside a side strip (iPhone Duo) the header buttons keep the side insets: the sheet rises under the strip's
         // status corner (folded portrait: top right; landscape-right: top left). Equal insets keep the old positions.
         let stripSideInsets: (left: CGFloat, right: CGFloat) = layout.safeInsets.left != layout.safeInsets.right ? (layout.safeInsets.left, layout.safeInsets.right) : (0.0, 0.0)
-        #if targetEnvironment(macCatalyst)
-        let cancelX = layout.size.width - 16.0 - stripSideInsets.right - 44.0 - 8.0 - cancelButtonSize.width
-        #else
-        let cancelX = 16.0 + stripSideInsets.left
-        #endif
+        let cancelX: CGFloat = isRunningOnMac ? layout.size.width - 16.0 - stripSideInsets.right - 44.0 - 8.0 - cancelButtonSize.width : 16.0 + stripSideInsets.left
         let cancelButtonFrame = CGRect(origin: CGPoint(x: cancelX, y: 16.0), size: cancelButtonSize)
         if let cancelButtonView = self.cancelButton.view {
             if cancelButtonView.superview == nil {
@@ -2303,14 +2290,15 @@ private final class StickerPackContainer: ASDisplayNode {
         var backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: max(minBackgroundY, unclippedBackgroundY)), size: CGSize(width: layout.size.width, height: layout.size.height))
         var titleContainerFrame: CGRect
         // The title is centered in the band beside a side strip (iPhone Duo), between the header buttons.
-        #if targetEnvironment(macCatalyst)
-        let titleBand = self.headerTitleBand(layout: layout)
-        let halfTitleWidth = min(titleBand.width, self.titlePlaceholderNode?.frame.width ?? self.titleNode.frame.width) * 0.5
-        let titleCenterX = max(titleBand.minX + halfTitleWidth, min(backgroundFrame.width * 0.5, titleBand.maxX - halfTitleWidth))
-        let titleCenterOffset = floor(titleCenterX) - floor(backgroundFrame.width * 0.5)
-        #else
-        let titleCenterOffset: CGFloat = layout.safeInsets.left != layout.safeInsets.right ? floor((layout.safeInsets.left - layout.safeInsets.right) / 2.0) : 0.0
-        #endif
+        let titleCenterOffset: CGFloat
+        if isRunningOnMac {
+            let titleBand = self.headerTitleBand(layout: layout)
+            let halfTitleWidth = min(titleBand.width, self.titlePlaceholderNode?.frame.width ?? self.titleNode.frame.width) * 0.5
+            let titleCenterX = max(titleBand.minX + halfTitleWidth, min(backgroundFrame.width * 0.5, titleBand.maxX - halfTitleWidth))
+            titleCenterOffset = floor(titleCenterX) - floor(backgroundFrame.width * 0.5)
+        } else {
+            titleCenterOffset = layout.safeInsets.left != layout.safeInsets.right ? floor((layout.safeInsets.left - layout.safeInsets.right) / 2.0) : 0.0
+        }
         if case .regular = layout.metrics.widthClass {
             backgroundFrame.origin.y = min(0.0, backgroundFrame.origin.y)
             titleContainerFrame = CGRect(origin: CGPoint(x: backgroundFrame.minX + floor((backgroundFrame.width) / 2.0) + titleCenterOffset, y: floor((56.0) / 2.0) + 10.0), size: CGSize())

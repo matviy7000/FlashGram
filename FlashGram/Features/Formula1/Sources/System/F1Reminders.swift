@@ -101,8 +101,11 @@ enum F1Calendar {
 import ActivityKit
 @MainActor
 enum F1Activities {
+    /// A Mac has no lock screen of the app's to show one on.
+    static var isSupported: Bool { return !GGCore.isMac }
+
     static func start(event: F1Event, session: F1Session) async -> Bool {
-        if #available(iOS 16.2, *) {
+        if #available(iOS 16.2, *), isSupported {
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
             for activity in Activity<F1ActivityAttributes>.activities {
                 if activity.attributes.sessionID == session.id { return true }
@@ -118,7 +121,7 @@ enum F1Activities {
         return false
     }
     static func update(session: F1Session, status: String, detail: String) async {
-        if #available(iOS 16.2, *) {
+        if #available(iOS 16.2, *), isSupported {
             for activity in Activity<F1ActivityAttributes>.activities where activity.attributes.sessionID == session.id {
                 let value = F1ActivityAttributes.ContentState(status: status, detail: detail, date: nil)
                 await activity.update(ActivityContent(state: value, staleDate: Date().addingTimeInterval(90)))
@@ -126,7 +129,7 @@ enum F1Activities {
         }
     }
     static func end() async {
-        if #available(iOS 16.2, *) {
+        if #available(iOS 16.2, *), isSupported {
             for activity in Activity<F1ActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }

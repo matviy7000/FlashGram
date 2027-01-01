@@ -365,6 +365,24 @@ extension ChatControllerImpl {
             })
         ]
         
-        return inputShortcuts + otherShortcuts
+        return self.ggRecordingShortcuts + inputShortcuts + otherShortcuts // GHOST: see below
+    }
+
+    /// GHOST: Return sends the voice or video message that is being recorded, or that waits to be listened to.
+    private var ggRecordingShortcuts: [KeyShortcut] {
+        let isRecording = self.presentationInterfaceState.inputTextPanelState.mediaRecordingState != nil
+        guard isRecording || self.presentationInterfaceState.interfaceState.mediaDraftState != nil else { return [] }
+        // The second one is Enter on the number pad.
+        return ["\r", "\u{3}"].map { key in
+            KeyShortcut(input: key, hasPriority: true, action: { [weak self] in
+                guard let self else { return }
+                if self.presentationInterfaceState.inputTextPanelState.mediaRecordingState != nil {
+                    self.chatDisplayNode.textInputPanelNode?.mediaActionButtons.micButton.endRecording(true)
+                } else if self.presentationInterfaceState.interfaceState.mediaDraftState != nil {
+                    self.interfaceInteraction?.sendRecordedMedia(false, self.chatDisplayNode.textInputPanelNode?.viewOnce ?? false)
+                    self.chatDisplayNode.textInputPanelNode?.viewOnce = false
+                }
+            })
+        }
     }
 }

@@ -6,6 +6,7 @@ import TelegramPresentationData
 import AuthorizationUtils
 
 final class AuthorizationSequencePasswordRecoveryControllerNode: ASDisplayNode, UITextFieldDelegate {
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
     private let strings: PresentationStrings
     private let theme: PresentationTheme
     
@@ -69,7 +70,7 @@ final class AuthorizationSequencePasswordRecoveryControllerNode: ASDisplayNode, 
             return UITracingLayerView()
         })
         
-        self.backgroundColor = self.theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: self.theme) // GHOST: the theme behind the login screens
         
         self.codeField.textField.delegate = self
         
@@ -87,6 +88,7 @@ final class AuthorizationSequencePasswordRecoveryControllerNode: ASDisplayNode, 
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: see above
         self.layoutArguments = (layout, navigationBarHeight)
         
         var insets = layout.insets(options: [.input])

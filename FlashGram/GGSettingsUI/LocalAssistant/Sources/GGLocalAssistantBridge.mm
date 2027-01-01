@@ -66,17 +66,8 @@ bool abortGeneration(void *opaque) {
     return [(__bridge GGLocalAssistantCancellation *)opaque isCancelled];
 }
 
-constexpr char grammar[] = R"GBNF(
-root ::= "{" ws "\"action\"" ws ":" ws (with-value | without-value | questions) ws "}"
-with-value ::= "\"set\"" numbered string
-without-value ::= action numbered "\"\""
-questions ::= ("\"clarify\"" | "\"unavailable\"") ws "," ws "\"index\"" ws ":" ws "0" value-key "\"\""
-action ::= "\"find\"" | "\"on\"" | "\"off\"" | "\"up\"" | "\"down\""
-numbered ::= ws "," ws "\"index\"" ws ":" ws [1-9] value-key
-value-key ::= ws "," ws "\"value\"" ws ":" ws
-string ::= "\"" [^"\\\u0000-\u001F]+ "\""
-ws ::= [ \t\r\n]*
-)GBNF";
+// The number of a line in the list it was given.
+constexpr char grammar[] = "root ::= [1-9]";
 }
 
 NSString *GGLocalAssistantRun(NSString *modelPath, NSString *prompt, GGLocalAssistantCancellation *cancellation) {
@@ -122,7 +113,7 @@ NSString *GGLocalAssistantRun(NSString *modelPath, NSString *prompt, GGLocalAssi
     runtime.llama_sampler_chain_add(sampler.get(), runtime.llama_sampler_init_greedy());
 
     std::string answer;
-    for (int i = 0; i < 80; ++i) {
+    for (int i = 0; i < 2; ++i) {
         if (cancellation.isCancelled) { return nil; }
         llama_token token = runtime.llama_sampler_sample(sampler.get(), context.get(), -1);
         if (runtime.llama_vocab_is_eog(vocabulary, token)) { break; }
@@ -130,7 +121,7 @@ NSString *GGLocalAssistantRun(NSString *modelPath, NSString *prompt, GGLocalAssi
         const int length = runtime.llama_token_to_piece(vocabulary, token, piece, sizeof(piece), 0, false);
         if (length < 0 || answer.size() + length > 1024) { return nil; }
         answer.append(piece, length);
-        if (!answer.empty() && answer.back() == '}') { break; }
+        if (!answer.empty()) { break; }
         if (runtime.llama_decode(context.get(), runtime.llama_batch_get_one(&token, 1)) != 0) { return nil; }
     }
     return [[NSString alloc] initWithBytes:answer.data() length:answer.size() encoding:NSUTF8StringEncoding];

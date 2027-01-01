@@ -83,8 +83,7 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
     private var isTurningTab = false
     private var scrollsUnderFinger: [UIScrollView] = []
     private lazy var host = UIHostingController(rootView: F1RootView(model: model, motion: motion, returnToFlashGram: { [weak self] in
-        guard let self, let navigation = self.navigationController as? NavigationController else { return }
-        navigation.filterController(self, animated: true)
+        self?.returnToFlashGram()
     }, fullScreen: F1FullScreen { [weak self] page in
         guard let navigation = self?.navigationController as? NavigationController else { return }
         navigation.pushViewController(F1FullScreenController(page: page))
@@ -95,7 +94,16 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
             if let link { current.model.open(link) }
             return
         }
-        navigation.pushViewController(F1Controller(context: context, link: link))
+        let controller = F1Controller(context: context, link: link)
+        F1Passage.enter(over: navigation, change: { navigation.pushViewController(controller, animated: false) },
+                        isDone: { controller.isViewLoaded && controller.view.window != nil })
+    }
+
+    private func returnToFlashGram() {
+        guard let navigation = self.navigationController as? NavigationController else { return }
+        F1Passage.leave(from: navigation, page: self.displayNode.view, change: { [weak self, weak navigation] in
+            if let self { navigation?.filterController(self, animated: false) }
+        }, isDone: { [weak self] in self?.view.window == nil })
     }
 
     @MainActor init(context: AccountContext, link: F1DeepLink?) {
@@ -103,6 +111,8 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         self.model = F1CenterModel(account: context.account.id.int64, colors: colors, link: link)
         self.motion = F1PageMotion()
         super.init(navigationBarPresentationData: nil)
+        // The whole window of a Mac, over the list of chats too. The pages that open from here go with it.
+        if GGCore.isMac { self.navigationPresentation = .flatModal }
         self.statusBar.statusBarStyle = .White
         self.title = GGStrings.Formula1.title
         self.attemptNavigation = { _ in false }
@@ -127,6 +137,8 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         self.displayNode.view.disablesInteractiveTransitionGestureRecognizerNow = { true }
         let swipe = UIPanGestureRecognizer(target: self, action: #selector(self.swipe(_:)))
         swipe.maximumNumberOfTouches = 1
+        // Two fingers on a trackpad turn the pages too.
+        if GGCore.isMac { swipe.allowedScrollTypesMask = .continuous }
         swipe.delegate = self
         self.host.view.addGestureRecognizer(swipe)
         self.model.turn.prepare(after: 1.2)
@@ -220,8 +232,45 @@ final class F1Controller: ViewController, UIGestureRecognizerDelegate {
         let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
         motion.width = max(1, layout.size.width - layout.safeInsets.left - layout.safeInsets.right)
         model.turn.width = motion.width
+        let fitsThreeCards = GGCore.isMac && F1ColumnPlan.columns(width: motion.width - 32, gap: 14, items: 3) == 3
+        if model.fitsThreeCards != fitsThreeCards { model.fitsThreeCards = fitsThreeCards }
         host.view.frame = CGRect(x: layout.safeInsets.left, y: top,
                                  width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
                                  height: max(0, layout.size.height - top - max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))
+    }
+}
+
+/// The keys of a Mac, and of a keyboard beside an iPad.
+extension F1Controller: KeyShortcutResponder {
+    var keyShortcuts: [KeyShortcut] {
+        return MainActor.assumeIsolated {
+            guard let window = self.view.window, let navigation = self.navigationController as? NavigationController, navigation.viewControllers.last === self,
+                  self.presentedViewController == nil, self.host.presentedViewController == nil else { return [] }
+            var result = [KeyShortcut(title: GGStrings.Formula1.home, input: UIKeyCommand.inputEscape, action: { [weak self] in
+                guard let self else { return }
+                if self.model.route != nil { self.model.pop() } else { self.returnToFlashGram() }
+            }), KeyShortcut(title: GGStrings.Formula1.refresh, input: "r", modifiers: .command, action: { [weak self] in
+                guard let self else { return }
+                Task { @MainActor in await self.model.load(force: true) }
+            })]
+            for (index, tab) in F1Tab.allCases.enumerated() {
+                result.append(KeyShortcut(title: tab.title, input: String(index + 1), modifiers: .command, action: { [weak self] in self?.model.choose(tab) }))
+            }
+            guard self.model.route == nil, !window.f1IsEditing else { return result }
+            for (input, step) in [(UIKeyCommand.inputLeftArrow, -1), (UIKeyCommand.inputRightArrow, 1)] {
+                result.append(KeyShortcut(input: input, action: { [weak self] in
+                    guard let self, let index = F1Tab.allCases.firstIndex(of: self.model.tab) else { return }
+                    let next = index + (GGLocalization.shared.languageCode == "ar" ? -step : step)
+                    if F1Tab.allCases.indices.contains(next) { self.model.choose(F1Tab.allCases[next]) }
+                }))
+            }
+            return result
+        }
+    }
+}
+
+private extension UIView {
+    var f1IsEditing: Bool {
+        return (self.isFirstResponder && self is UITextInput) || self.subviews.contains { $0.f1IsEditing }
     }
 }

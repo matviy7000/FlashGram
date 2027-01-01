@@ -434,7 +434,7 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         let episode = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/episode/3mMHx0ObIQNiewiCeucxkf"))
         let track = try XCTUnwrap(GGMusicServiceLink("https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P"))
         func page(_ uri: String, milliseconds: Int) throws -> Data {
-            let entity: [String: Any] = ["uri": uri, "duration": milliseconds]
+            let entity: [String: Any] = ["uri": uri, "name": "Vogue", "artists": [["name": "Don Toliver"], ["name": "Tame Impala"]], "duration": milliseconds]
             let root: [String: Any] = ["props": ["pageProps": ["state": ["data": ["entity": entity]]]]]
             let json = try JSONSerialization.data(withJSONObject: root)
             return Data(("<script id=\"__NEXT_DATA__\" type=\"application/json\">" + String(decoding: json, as: UTF8.self) + "</script>").utf8)
@@ -442,9 +442,22 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         let episodePage = try page("spotify:episode:3mMHx0ObIQNiewiCeucxkf", milliseconds: 96_548)
         let trackPage = try page("spotify:track:7ouMYWpwJ422jRcDASZB7P", milliseconds: 366_213)
         XCTAssertTrue(episode.isSpotifyEpisode)
-        XCTAssertEqual(episode.spotifyItemDuration(in: episodePage), 96)
-        XCTAssertEqual(track.spotifyItemDuration(in: trackPage), 366)
-        XCTAssertNil(track.spotifyItemDuration(in: episodePage))
+        XCTAssertEqual(episode.spotifyItem(in: episodePage)?.duration, 96)
+        XCTAssertNil(track.spotifyItem(in: episodePage))
+        let item = try XCTUnwrap(track.spotifyItem(in: trackPage))
+        XCTAssertEqual(item.duration, 366)
+        XCTAssertEqual(item.title, "Vogue")
+        XCTAssertEqual(item.performer, "Don Toliver, Tame Impala")
+
+        // A song that was imported without its name gets it and stays the same row; one that has a name keeps it.
+        let nameless = GGMusicTrack(url: track.original.absoluteString)
+        XCTAssertFalse(nameless.hasServiceAudioMetadata)
+        let named = try XCTUnwrap(nameless.named(item.title, by: item.performer, duration: item.duration))
+        XCTAssertEqual([named.id, named.title, named.performer], [nameless.id, "Vogue", "Don Toliver, Tame Impala"])
+        XCTAssertEqual(named.duration, 366)
+        XCTAssertTrue(named.hasServiceAudioMetadata)
+        XCTAssertNil(named.named("Other", by: "", duration: 1))
+        XCTAssertNil(nameless.named("", by: "", duration: 1))
     }
 
     func testEpisodeVideoMatchesPerformanceInPublicDescriptionAndDuration() throws {
@@ -464,29 +477,32 @@ final class GGMusicLibraryTests: GGMusicTestCase {
             candidate: .init(track: wrongArtist, description: "", verified: true)))
     }
 
-    func testSimilarRecordingsAreTheSameSongAndTheClosestVersionFirst() {
-        let track = GGMusicTrack(url: "https://open.spotify.com/track/5jtuNQWGByEkBzBUlN4rWS",
-                                 title: "X Gon' Give It To Ya - 1950s Soul", performer: "19s Soulers", duration: 167)
-        func row(_ id: String, _ title: String, _ performer: String, _ duration: Int) -> GGMusicTrack {
-            return GGMusicTrack(url: "https://music.youtube.com/watch?v=\(id)", title: title, performer: performer, duration: duration)
+    /// The labels of a service hid the original of "Enemy" behind covers and film scenes.
+    func testServiceLabelsAreNotSearchedFor() {
+        for (title, bare) in [("Enemy (with JID) - from the series Arcane League of Legends", "Enemy"), ("Africa - Remastered 2018", "Africa"), ("Hotel California - 2013 Remaster", "Hotel California"),
+                              ("Layla - Acoustic Live", "Layla - Acoustic Live"), ("Stay (Slowed)", "Stay (Slowed)"), ("1999", "1999")] {
+            XCTAssertEqual(GGMusicYouTubeAudio.bareTitle(title), bare, title)
         }
-        let rows = [
-            row("00000000001", "DMX - X Gon' Give It To Ya", "DMX", 219),
-            row("00000000002", "X Gon Give It To Ya | 1950s Soul Version", "Soul Legends Hip Hop", 300),
-            row("00000000003", "X-Gon' Give It To Ya (1950s Uptempo Soul Version)", "Jukebox Johnny 50s - Topic", 180),
-            row("00000000004", "X Gon\u{2019} Give It To Ya (1950s Soul Version) REACTION", "Somebody", 170),
-            row("00000000005", "X Gon\u{2019} Give It To Ya (1950s Soul Version)", "Soul Legends Reimagined", 391),
-            row("00000000006", "Hustlin' - 1950's Soul Version", "Soul'd Out", 167),
-            row("00000000003", "X-Gon' Give It To Ya (1950s Uptempo Soul Version)", "Jukebox Johnny 50s - Topic", 180),
-        ]
-        XCTAssertEqual(GGMusicYouTubeAudio.similarRecordings(rows, to: track).map(\.duration), [180, 300, 219])
+        let enemy = GGMusicTrack(url: "https://open.spotify.com/track/1r9xUipOqoNwggBpENDsvJ", title: "Enemy (with JID) - from the series Arcane League of Legends", performer: "Imagine Dragons, JID, Arcane, League of Legends", duration: 173)
+        XCTAssertEqual(GGMusicYouTubeAudio.searchQuery(enemy), "Enemy Imagine Dragons JID")
+    }
+
+    /// A few searches go at once, the rest take turns; a refusal holds all of them.
+    func testSearchKeepsItsPace() {
+        let pace = GGMusicSongSearch.Pace(interval: 2.5, burst: 3), now = Date()
+        for (turn, expected) in [0, 0, 0, 2.5, 5].enumerated() {
+            XCTAssertEqual(pace.wait(now: now), expected, accuracy: 0.001, "turn \(turn)")
+        }
+        XCTAssertEqual(pace.wait(now: now.addingTimeInterval(60)), 0)
+        pace.rest(seconds: 15, now: now.addingTimeInterval(60))
+        XCTAssertEqual(pace.wait(now: now.addingTimeInterval(60)), 15, accuracy: 0.001)
     }
 
     func testSpotifyPagesKeepUnindexedRowsAndReconcileLaterPositions() {
         let first = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
         let second = "https://open.spotify.com/track/ZYXWVUTSRQPONMLKJIHGFE"
-        func row(_ url: String, _ position: Int?) -> GGSpotifyPlaylistPage.Row {
-            return .init(position: position, url: url, title: "Test", artist: "Artist", image: "", duration: "3:17", isrc: nil)
+        func row(_ url: String, _ position: Int?, duration: String = "3:17") -> GGSpotifyPlaylistPage.Row {
+            return .init(position: position, url: url, title: "Test", artist: "Artist", image: "", duration: duration, isrc: nil)
         }
         let initial = GGSpotifyPlaylistPage.Page(total: 0, rows: [row(first, nil), row(second + "?si=tracking", nil)], title: nil)
             .merging(nil, limit: 6)
@@ -497,5 +513,7 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         XCTAssertEqual(page.rows.map(\.url), [first, second, first])
         XCTAssertEqual(page.rows.compactMap(\.position), [0, 1, 2])
         XCTAssertTrue(page.isComplete)
+        let later = GGSpotifyPlaylistPage.Page(total: 3, rows: [row(second, 1, duration: "")], title: nil).merging(page, limit: 6)
+        XCTAssertEqual(later.rows.map(\.duration), ["3:17", "3:17", "3:17"])
     }
 }

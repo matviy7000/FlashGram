@@ -667,15 +667,13 @@ public final class MediaStreamComponent: CombinedComponent {
             }
             
             var streamLeadingInset = environment.safeInsets.left
-            #if targetEnvironment(macCatalyst)
-            if let item = topLeftButton {
+            if isRunningOnMac, let item = topLeftButton {
                 navigationRightItems.insert(AnyComponentWithIdentity(id: "leadingStreamAction", component: item), at: 0)
                 topLeftButton = nil
             }
-            if isFullscreen, let view = environment.controller()?.viewIfLoaded {
+            if isRunningOnMac, isFullscreen, let view = environment.controller()?.viewIfLoaded {
                 streamLeadingInset = max(streamLeadingInset, catalystWindowControlsInset(in: view) - 16.0)
             }
-            #endif
             let navigationComponent = NavigationBarComponent(
                 // The bar reaches the top edge; in full screen beside iPhone Duo's status island (unfolded portrait) its
                 // 44pt row is centred on the island's clock line (compact status height + 31), elsewhere at the top.
@@ -1376,14 +1374,10 @@ private final class NavigationBarComponent: CombinedComponent {
                 availableWidth -= item.size.width
             }
             
-            #if targetEnvironment(macCatalyst)
             let titleMinX = sideInset
             let actionsWidth = rightItemList.reduce(CGFloat(0.0)) { $0 + $1.size.width + 8.0 }
             let titleMaxX = context.availableSize.width - context.component.rightInset - 16.0 - actionsWidth
-            let titleWidth = max(0.0, titleMaxX - titleMinX)
-            #else
-            let titleWidth = availableWidth - 44.0 - 44.0
-            #endif
+            let titleWidth: CGFloat = isRunningOnMac ? max(0.0, titleMaxX - titleMinX) : availableWidth - 44.0 - 44.0
             let centerItem = context.component.centerItem.flatMap { centerItemComponent in
                 return centerItem.update(
                     component: centerItemComponent,
@@ -1417,11 +1411,7 @@ private final class NavigationBarComponent: CombinedComponent {
             }
             
             if let centerItem = centerItem {
-                #if targetEnvironment(macCatalyst)
-                let centerX = max(titleMinX + centerItem.size.width / 2.0, min(context.availableSize.width / 2.0, titleMaxX - centerItem.size.width / 2.0))
-                #else
-                let centerX = context.availableSize.width / 2.0 - 16.0
-                #endif
+                let centerX: CGFloat = isRunningOnMac ? max(titleMinX + centerItem.size.width / 2.0, min(context.availableSize.width / 2.0, titleMaxX - centerItem.size.width / 2.0)) : context.availableSize.width / 2.0 - 16.0
                 context.add(centerItem
                     .position(CGPoint(x: centerX, y: context.component.topInset + contentHeight / 2.0))
                 )

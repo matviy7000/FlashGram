@@ -1,0 +1,8 @@
+{
+  "login.withQRCode": "تسجيل الدخول برمز QR",
+  "login.withPhone": "تسجيل الدخول برقم الهاتف",
+  "login.qrTitle": "سجّل الدخول برمز QR",
+  "login.qrStepOpen": "افتح تيليجرام على هاتف سجّلت الدخول فيه",
+  "login.qrStepDevices": "الإعدادات ← الأجهزة ← ربط جهاز",
+  "login.qrStepScan": "وجّه الكاميرا نحو هذا الرمز"
+}

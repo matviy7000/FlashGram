@@ -154,7 +154,7 @@ final class GGAccountSettingSnapshotTests: XCTestCase {
 
     func testSnapshotSubscriptionDoesNotRetainCell() {
         var cell: GGAccountValueCell<[Int]>? = GGAccountValueCell(defaultValue: [])
-        weak var weakCell = cell
+        weak let weakCell = cell
         let disposable = cell!.snapshots(for: self.account).start()
         cell = nil
         XCTAssertNil(weakCell)
@@ -303,7 +303,7 @@ final class GGAccountSettingSnapshotTests: XCTestCase {
                 // under the unfair lock would recursively acquire that lock here.
                 delivery.dispose()
             })
-            weak var weakPending = pending
+            weak let weakPending = pending
             delivery.put(snapshot(pending!, revision: 2), deliver: deliver)
             pending = nil
             XCTAssertNotNil(weakPending, "The drainer must own the queued snapshot")

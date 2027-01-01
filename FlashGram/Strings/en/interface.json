@@ -306,5 +306,10 @@
   "interface.tabBar.renameTitle": "Tab Name",
   "interface.tabBar.resetText": "Order, names and hidden tabs will be as in Telegram.",
   "interface.tabBar.tabsFooter": "Drag a tab by ≡ to change the order. Tap it to rename or hide it. Chats and Settings can't be hidden.",
-  "interface.tabBar.tabsHeader": "Order and names"
+  "interface.tabBar.tabsHeader": "Order and names",
+  "interface.tabBar.contactsTab": "Contacts tab",
+  "interface.tabBar.callsTab": "Calls tab",
+  "interface.tabBar.musicTab": "Music tab",
+  "interface.menu.foldersAtSide": "Folders on the Side",
+  "interface.menu.foldersAtSideInfo": "A column of folders to the left of the chats, as in Telegram for macOS"
 }

@@ -64,13 +64,13 @@ struct F1ReactionView: View {
                     F1Card(colors: colors) { scale(colors) }
                 }
             }
-            .padding(16).padding(.bottom, 68).frame(maxWidth: 850).frame(maxWidth: .infinity)
+            .padding(16).padding(.bottom, 68).frame(maxWidth: F1Wide.content).frame(maxWidth: .infinity)
         }
         // A round takes the touch wherever it lands, and the page holds still for it.
         .overlay { if isRunning { F1TouchPad(label: GGStrings.Formula1.reactionReady, touched: touched) } }
         .onDisappear { stop() }
         .onChange(of: scenePhase) { if $0 != .active { stop() } }
-        .sheet(item: $share) { F1ShareSheet(image: $0.image) }
+        .f1Share($share)
     }
 
     private func stage(_ colors: F1Colors) -> some View {
@@ -220,6 +220,18 @@ private struct F1TouchPad: UIViewRepresentable {
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             if let touch = touches.first { touched?(touch.timestamp) }
+        }
+
+        // The space bar of a Mac answers as a finger does.
+        override var canBecomeFirstResponder: Bool { return GGCore.isMac }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, GGCore.isMac { becomeFirstResponder() }
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if let press = presses.first(where: { $0.key?.keyCode == .keyboardSpacebar }) { touched?(press.timestamp) } else { super.pressesBegan(presses, with: event) }
         }
 
         override func accessibilityActivate() -> Bool {

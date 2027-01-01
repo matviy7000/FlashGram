@@ -103,7 +103,9 @@ swift_test(
         "Sources/Search/GGSettingsAssistantHistory.swift",
         "Sources/Search/GGSettingsAssistantIntentModel.swift",
         "Sources/Search/GGSettingsAssistantIntentWeights.swift",
+        "Sources/Search/GGSettingsAssistantKnowledge.swift",
         "Sources/Search/GGSettingsAssistantModel.swift",
+        "Sources/Search/GGSettingsAssistantReader.swift",
         "Sources/Search/GGSettingsAssistantTalk.swift",
     ] + glob([
         "Tests/**/*.swift",

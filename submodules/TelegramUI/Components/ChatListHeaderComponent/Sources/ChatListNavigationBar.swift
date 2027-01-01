@@ -707,6 +707,9 @@ public final class ChatListNavigationBar: Component {
             }
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: currentLayout.size.width, height: edgeEffectHeight))
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
+            // GHOST: over the storm the edge is the storm itself, with the rows' wash if they have one. It ends where they begin.
+            self.edgeEffectView.stormWash = isStormWash ? component.stormBackdropColor : nil
+            self.edgeEffectView.stormOverhang = isStormWash ? 0.0 : 14.0
             let edgeLength = component.usesStormBackdrop ? Self.stormEdgeEffectEdgeLength : Self.edgeEffectEdgeLength
             self.edgeEffectView.update(content: nil, blur: !component.usesStormBackdrop,
                                        alpha: isStormWash ? 1.0 : Self.edgeEffectTintAlpha,
@@ -1324,7 +1327,7 @@ extension ChatListNavigationBar.View: NavigationBarComponentTransitionSource {
         // The renderer puts its backdrop's bottom edge 24 pt below `backdropHeight` (the regular bar's edge effect
         // overhang), so the header reports its own edge effect's bottom minus that.
         let edgeEffectFrame = self.edgeEffectBackgroundView.frame
-        let hasBackdrop = component.hasEdgeEffect && !self.edgeEffectBackgroundView.isHidden
+        let hasBackdrop = component.hasEdgeEffect && !self.edgeEffectBackgroundView.isHidden && !self.edgeEffectView.showsStorm // GHOST: no dark band over the storm while screens change
         return NavigationBarComponentTransitionState(
             content: content,
             theme: theme,

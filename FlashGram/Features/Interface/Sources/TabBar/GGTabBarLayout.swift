@@ -159,6 +159,7 @@ enum GGTabBarFeature {
         GGLifecycleHooks.rootControllersDidLoad.register({ context, navigationController in
             let entry = GGRootRegistry.shared.entry(for: context)
             entry.navigationController = navigationController
+            GGTabVisibility.follow(context: context)
         })
 
         GGTabBarHooks.style.register({

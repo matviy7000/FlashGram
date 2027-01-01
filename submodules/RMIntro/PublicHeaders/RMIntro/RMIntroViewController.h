@@ -71,6 +71,8 @@
 
 @property (nonatomic) CGRect defaultFrame;
 @property (nonatomic, strong) UIImage *welcomeEmblem;
+// GHOST: there is a dark picture behind this view: the black the pages are drawn on fades into it.
+@property (nonatomic) BOOL blendsWithBackdrop;
 
 - (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal;
 

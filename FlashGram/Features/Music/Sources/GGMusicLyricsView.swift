@@ -101,7 +101,18 @@ final class GGMusicLyricsView: UITextView {
     deinit { self.task.dispose() }
 }
 
-final class GGMusicLyricsController: ViewController {
+final class GGMusicLyricsController: ViewController, KeyShortcutResponder {
+    var keyShortcuts: [KeyShortcut] {
+        guard self.isVisible, let navigation = self.navigationController as? NavigationController, navigation.viewControllers.last === self else { return [] }
+        return [
+            KeyShortcut(input: UIKeyCommand.inputEscape, action: { [weak self, weak navigation] in
+                guard let self else { return }
+                navigation?.filterController(self, animated: false)
+            }),
+            KeyShortcut(title: GGStrings.Music.play, input: " ", action: { [weak self] in self?.session.togglePlayPause() })
+        ]
+    }
+
     private let session: GGMusicSession
     private let track: GGMusicTrack
     private let lyrics = GGMusicLyricsView()
@@ -127,7 +138,7 @@ final class GGMusicLyricsController: ViewController {
         self.displayNode = ASDisplayNode()
         self.displayNodeDidLoad()
         self.lyrics.backgroundColor = .clear
-        self.lyrics.font = .preferredFont(forTextStyle: .title3)
+        self.lyrics.font = isRunningOnMac ? .systemFont(ofSize: 24, weight: .semibold) : .preferredFont(forTextStyle: .title3)
         self.lyrics.adjustsFontForContentSizeCategory = true
         self.lyrics.isEditable = false
         self.lyrics.contentInsetAdjustmentBehavior = .never
@@ -209,8 +220,9 @@ final class GGMusicLyricsController: ViewController {
         self.cover.frame = self.storm.frame
         self.coverBlur.frame = self.cover.frame
         self.tint.frame = self.storm.frame
-        self.lyrics.frame = CGRect(x: layout.safeInsets.left, y: top,
-                                  width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right),
+        // Lines as long as a wide window are hard to follow.
+        let room = max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right), width = min(room, 760)
+        self.lyrics.frame = CGRect(x: layout.safeInsets.left + (room - width) / 2, y: top, width: width,
                                   height: max(0, layout.size.height - top - layout.intrinsicInsets.bottom))
     }
 

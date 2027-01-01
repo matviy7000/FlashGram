@@ -146,6 +146,7 @@ enum InterfaceMenu {
             GGMenuChoiceOption(value: "long", title: { GGStrings.Interface.Menu.allChatsTitleLong })
         ]), isVisible: { _ in !InterfaceSettings.hideAllChats.value }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.folders.compactTabs", section: InterfaceMenu.chatListFolders, order: 300, title: { GGStrings.Interface.Menu.compactFolderTabs }, kind: .toggle(.global(InterfaceSettings.compactFolderTabs))))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.folders.atSide", section: InterfaceMenu.chatListFolders, order: 350, title: { GGStrings.Interface.Menu.foldersAtSide }, subtitle: { GGStrings.Interface.Menu.foldersAtSideInfo }, kind: .toggle(.global(GGMacLayout.foldersAtSide)), isVisible: { _ in isRunningOnMac }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.folders.atBottom", section: InterfaceMenu.chatListFolders, order: 400, title: { GGStrings.Interface.Menu.foldersAtBottom }, subtitle: { GGStrings.Interface.Menu.foldersAtBottomInfo }, kind: .toggle(.global(InterfaceSettings.foldersAtBottom))))
         GGMenuRegistry.register(GGMenuRow(id: "interface.folders.barHeightOffset", section: InterfaceMenu.chatListFolders, order: 500, title: { GGStrings.Interface.Menu.folderBarHeight }, kind: .slider(.global(InterfaceSettings.folderBarHeightOffset), range: 0.0 ... 24.0, step: 1.0, format: InterfaceMenu.points)))
         GGMenuRegistry.register(GGMenuRow(id: "interface.folders.rememberLast", section: InterfaceMenu.chatListFolders, order: 600, title: { GGStrings.Interface.Menu.rememberLastFolder }, subtitle: { GGStrings.Interface.Menu.rememberLastFolderInfo }, kind: .toggle(.global(InterfaceSettings.rememberLastFolder))))
@@ -171,6 +172,14 @@ enum InterfaceMenu {
             let changed = !InterfaceSettings.tabOrder.isDefault || !InterfaceSettings.tabTitles.isDefault || !InterfaceSettings.hiddenTabs.isDefault
             return changed ? GGStrings.Interface.Menu.changedLabel : nil
         }))
+        let tabs: [(id: String, title: () -> String)] = [
+            (GGTabBarLayout.contacts, { GGStrings.Interface.TabBar.contactsTab }),
+            (GGTabBarLayout.calls, { GGStrings.Interface.TabBar.callsTab }),
+            (GGTabBarLayout.music, { GGStrings.Interface.TabBar.musicTab })
+        ]
+        for (index, tab) in tabs.enumerated() {
+            GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.tab." + tab.id, section: main, order: 110 + index * 10, title: tab.title, kind: .toggle(GGTabVisibility.binding(tab.id)), isVisible: { _ in !InterfaceSettings.hideTabBar.value }, searchKeywords: { [GGStrings.Interface.Menu.tabBarHeader] }))
+        }
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.hideTitles", section: main, order: 200, title: { GGStrings.Interface.Menu.hideTabTitles }, subtitle: { GGStrings.Interface.Menu.hideTabTitlesInfo }, kind: .toggle(.global(InterfaceSettings.hideTabTitles))))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.wide", section: main, order: 300, title: { GGStrings.Interface.Menu.wideTabBar }, kind: .toggle(.global(InterfaceSettings.wideTabBar))))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.hide", section: main, order: 400, title: { GGStrings.Interface.Menu.hideTabBar }, subtitle: { GGStrings.Interface.Menu.hideTabBarInfo }, kind: .toggle(.global(InterfaceSettings.hideTabBar))))

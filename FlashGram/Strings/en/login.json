@@ -1,0 +1,8 @@
+{
+  "login.withQRCode": "Log in by QR Code",
+  "login.withPhone": "Log in by Phone Number",
+  "login.qrTitle": "Log in by QR Code",
+  "login.qrStepOpen": "Open Telegram on a phone where you are logged in",
+  "login.qrStepDevices": "Go to Settings → Devices → Link Desktop Device",
+  "login.qrStepScan": "Point the camera at this code"
+}

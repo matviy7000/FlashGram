@@ -28,11 +28,10 @@ public func presentTranslateScreen(
     var useSystemTranslation = false
     switch translationConfiguration.manual {
     case .system:
-        #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
-        if #available(iOS 18.0, *) {
+        // The system Translate sheet (translationPresentation) is unavailable in Mac Catalyst.
+        if #available(iOS 18.0, *), !ProcessInfo.processInfo.isMacCatalystApp {
             useSystemTranslation = true
         }
-        #endif
     default:
         break
     }

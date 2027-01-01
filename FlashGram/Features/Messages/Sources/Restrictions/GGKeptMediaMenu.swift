@@ -42,9 +42,8 @@ enum GGKeptMediaMenu {
             return nil
         }
         let peerId = message.id.peerId
-        // View-once media exists in private chats and basic groups; both are read with
-        // messages.readMessageContents, which takes bare message ids.
-        guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup else {
+        // View-once media exists in private chats and basic groups.
+        guard let peer = message.peers[peerId], peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup else {
             return nil
         }
         if GGGhostPolicy.hides(.readReceipts, peerId: peerId, account: context.account.id.gg) {
@@ -66,7 +65,7 @@ enum GGKeptMediaMenu {
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Eye"), color: theme.contextMenu.primaryColor)
         }, action: { _, f in
             f(.default)
-            let _ = (GGExplicitReadRequests.readMessageContents(account: context.account, peer: nil, ids: [messageId.id])
+            let _ = (GGExplicitReadRequests.readMessageContents(account: context.account, peer: peer, ids: [messageId.id])
             |> deliverOnMainQueue).start(next: { success in
                 if success {
                     GGKeptMediaMenu.lock.lock()

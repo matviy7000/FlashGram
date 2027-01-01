@@ -411,7 +411,6 @@ public final class AccountViewTracker {
     private var refreshCanSendMessagesForPeerIdsDebounceDisposable: Disposable?
     private var pendingRefreshCanSendMessagesForPeerIds: [PeerId] = []
     
-    private var updatedSeenPersonalMessageIds = Set<MessageId>()
     private var updatedReactionsSeenForMessageIds = Set<MessageId>()
     
     private var cachedDataContexts: [PeerId: PeerCachedDataContext] = [:]
@@ -1712,10 +1711,9 @@ public final class AccountViewTracker {
         self.queue.async {
             var addedMessageIds: [MessageId] = []
             for messageId in messageIds {
-                if !self.updatedSeenPersonalMessageIds.contains(messageId) {
-                    self.updatedSeenPersonalMessageIds.insert(messageId)
-                    addedMessageIds.append(messageId)
-                }
+                // GHOST: read again when it is unseen again (upstream skipped it until the app was restarted, and the «@»
+                // button stayed); a mention that is seen already takes nothing (markMentionsSeenInteractively)
+                addedMessageIds.append(messageId)
             }
             if !addedMessageIds.isEmpty {
                 if let account = self.account {

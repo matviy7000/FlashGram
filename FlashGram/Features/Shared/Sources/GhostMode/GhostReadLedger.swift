@@ -10,7 +10,8 @@ import GGCore
 /// - **server** — the highest id the server is known to have read (an allowed push, an explicit
 ///   «Прочитать», a read on action);
 /// - **local** — «Прочитать локально»: kept on the device even with ghost mode off, but only up to that
-///   id, so a later read of newer messages goes out normally.
+///   id, so a later read of newer messages goes out normally;
+/// - **mentions** — the mentions seen on the device that the server still counts.
 ///
 /// The tables live in memory and are written behind on their own queue (one write per second at
 /// most): the read hooks run inside Postbox transactions and on network queues, where no file or
@@ -22,7 +23,11 @@ public final class GGGhostReadLedger {
         var kept: [String: GGGhostKeptRead]
         var server: [String: Int32]
         var local: [String: Int32]
+        var mentions: GGGhostSeenMentions
     }
+
+    /// The kept reads or the seen mentions of the account changed; on any queue, inside transactions too.
+    public let keptReadsChanged = ValuePipe<GGAccountID>()
 
     private let tables = Atomic<[GGAccountID: Tables]>(value: [:])
     private let queue = Queue(name: "org.ghostgram.ghostMode.readLedger", qos: .utility)
@@ -45,17 +50,18 @@ public final class GGGhostReadLedger {
         let now = GGGhostReadLedger.now()
         var kept = GGGhostSettings.keptReads.value(for: account)
         kept = kept.filter { now - $0.value.date < self.maxAge }
-        return Tables(kept: kept, server: GGGhostSettings.serverReads.value(for: account), local: GGGhostSettings.localReads.value(for: account))
+        return Tables(kept: kept, server: GGGhostSettings.serverReads.value(for: account), local: GGGhostSettings.localReads.value(for: account), mentions: GGGhostSeenMentions(GGGhostSettings.seenMentions.value(for: account)))
     }
 
     private func update(_ account: GGAccountID, _ f: (inout Tables) -> Void) {
-        var changed = false
+        var changed = false, keptChanged = false
         let _ = self.tables.modify { current in
             var current = current
             var tables = self.loaded(current, account: account)
             let keptBefore = tables.kept
             let serverBefore = tables.server
             let localBefore = tables.local
+            let mentionsBefore = tables.mentions
             f(&tables)
             if tables.kept.count > self.maxEntries {
                 let sorted = tables.kept.sorted(by: { $0.value.date < $1.value.date })
@@ -66,8 +72,9 @@ public final class GGGhostReadLedger {
             if tables.server.count > self.maxEntries * 2 {
                 tables.server.removeAll()
             }
-            if keptBefore != tables.kept {
+            if keptBefore != tables.kept || mentionsBefore != tables.mentions {
                 changed = true
+                keptChanged = true
             } else if serverBefore != tables.server {
                 changed = true
             } else if localBefore != tables.local {
@@ -78,6 +85,9 @@ public final class GGGhostReadLedger {
         }
         if changed {
             self.scheduleFlush(account)
+        }
+        if keptChanged {
+            self.keptReadsChanged.putNext(account)
         }
     }
 
@@ -107,6 +117,7 @@ public final class GGGhostReadLedger {
                 GGGhostSettings.keptReads.set(tables.kept, for: account)
                 GGGhostSettings.serverReads.set(tables.server, for: account)
                 GGGhostSettings.localReads.set(tables.local, for: account)
+                GGGhostSettings.seenMentions.set(tables.mentions.chats, for: account)
             })
         }
     }
@@ -150,6 +161,21 @@ public final class GGGhostReadLedger {
 
     public func hasKeptRead(account: GGAccountID, peerId: PeerId) -> Bool {
         return !self.keptReads(account: account, peerId: peerId).isEmpty
+    }
+
+    // MARK: Mentions
+
+    public func seenMentions(account: GGAccountID) -> GGGhostSeenMentions {
+        return self.read(account) { $0.mentions }
+    }
+
+    public func addSeenMention(account: GGAccountID, key: String, id: Int32, threadId: Int64?) {
+        self.update(account) { $0.mentions.add(key, id: id, threadId: threadId, date: GGGhostReadLedger.now()) }
+    }
+
+    public func forgetSeenMentions(account: GGAccountID, key: String, ids: [Int32]) {
+        guard self.read(account, { $0.mentions.chats[key] }) != nil else { return }
+        self.update(account) { $0.mentions.forget(key, ids: ids, date: GGGhostReadLedger.now()) }
     }
 
     // MARK: Server reads

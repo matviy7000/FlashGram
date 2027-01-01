@@ -26,7 +26,21 @@ final class RecordingAudioSessionBackend: AudioSessionBackend {
         self.lock.unlock()
     }
 
+    private var _configuration: AudioSessionConfiguration?
+
+    /// The one written last.
+    var configuration: AudioSessionConfiguration? {
+        self.lock.lock()
+        defer {
+            self.lock.unlock()
+        }
+        return self._configuration
+    }
+
     func setConfiguration(_ configuration: AudioSessionConfiguration) throws {
+        self.lock.lock()
+        self._configuration = configuration
+        self.lock.unlock()
         self.append("configure \(configuration.category) \(configuration.mode) options=\(configuration.options.rawValue)")
     }
 

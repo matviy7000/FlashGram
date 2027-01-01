@@ -593,12 +593,10 @@ open class NavigationController: UINavigationController, ContainableController, 
             } else {
                 minHeight = 40.0
             }
-            #if targetEnvironment(macCatalyst)
-            if layout.safeInsets.top > 0.0 {
+            if isRunningOnMac && layout.safeInsets.top > 0.0 {
                 // The call label occupies the bottom of the banner, below the native titlebar.
                 minHeight = max(minHeight, 24.0) + max(layout.safeInsets.top, layout.statusBarHeight ?? 0.0)
             }
-            #endif
             var inCallStatusBarFrame = CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: max(layout.statusBarHeight ?? 0.0, max(minHeight, layout.safeInsets.top))))
             if !isLandscape {
                 if layout.deviceMetrics.hasTopNotch {
@@ -1816,10 +1814,16 @@ open class NavigationController: UINavigationController, ContainableController, 
             }
         }
         
+        let ggPreviousControllers = self._viewControllers // GHOST: see `ViewController.ggSplitGroup`
         self._viewControllers = viewControllers.map { controller in
             let controller = controller as! ViewController
             controller.navigation_setNavigationController(self)
             return controller
+        }
+        if isRunningOnMac, let tab = self._viewControllers.last(where: { $0.navigationPresentation == .master }), // GHOST: a chat that opens over the music brings its tab along
+           let opened = self._viewControllers.last(where: { controller in controller.navigationPresentation == .default && !ggPreviousControllers.contains(where: { $0 === controller }) }),
+           opened.ggSplitGroup != tab.ggSplitGroup {
+            tab.ggShowSplitGroup(opened.ggSplitGroup)
         }
         if let layout = self.validLayout {
             self.updateContainers(layout: layout, transition: animated ? .animated(duration: 0.5, curve: .spring) : .immediate, completion: { [weak self] in
@@ -2039,6 +2043,24 @@ open class NavigationController: UINavigationController, ContainableController, 
             }
         })
         self.view.setNeedsLayout()
+    }
+    
+    /// GHOST: another tab is in front (`ViewController.ggSplitGroup`). Its screens become the end of the stack, since the
+    /// last one is taken for what the window shows.
+    public func ggSplitGroupChanged() {
+        guard isRunningOnMac else {
+            return
+        }
+        let group = self._viewControllers.last(where: { $0.navigationPresentation == .master })?.ggSplitGroup
+        if !self._viewControllers.contains(where: { $0._presentedInModal }) {
+            let isInFront: (ViewController) -> Bool = { $0.navigationPresentation != .master && $0.ggSplitGroup == group }
+            let controllers = self._viewControllers.filter { !isInFront($0) } + self._viewControllers.filter(isInFront)
+            if !controllers.elementsEqual(self._viewControllers, by: ===) {
+                self._viewControllers = controllers
+                self._viewControllersPromise.set(self.viewControllers)
+            }
+        }
+        self.requestLayout(transition: .immediate)
     }
     
     public func requestLayout(transition: ContainedViewLayoutTransition) {

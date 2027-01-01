@@ -6484,6 +6484,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("formula1.carModelGesture")
         }
 
+        /// Drag to orbit · Scroll to zoom
+        public static var carModelGestureMac: Swift.String {
+            return GGLocalization.shared.string("formula1.carModelGestureMac")
+        }
+
         /// Career
         public static var career: Swift.String {
             return GGLocalization.shared.string("formula1.career")
@@ -6832,6 +6837,11 @@ public enum GGStrings {
         /// Tap a car to follow it. Pinch to come closer, turn and tilt with two fingers.
         public static var mapHint: Swift.String {
             return GGLocalization.shared.string("formula1.mapHint")
+        }
+
+        /// Click a car to follow it. Scroll to come closer, hold Option and drag to turn and tilt.
+        public static var mapHintMac: Swift.String {
+            return GGLocalization.shared.string("formula1.mapHintMac")
         }
 
         /// For me
@@ -8228,6 +8238,16 @@ public enum GGStrings {
             public static var readOnServerInfo: Swift.String {
                 return GGLocalization.shared.string("ghostMode.menu.readOnServerInfo")
             }
+
+            /// Same Read State on All My Devices
+            public static var syncReads: Swift.String {
+                return GGLocalization.shared.string("ghostMode.menu.syncReads")
+            }
+
+            /// What you read in ghost mode stops being unread on your other devices with FlashGram too. For this there is one service note in Saved Messages that only you c...
+            public static var syncReadsInfo: Swift.String {
+                return GGLocalization.shared.string("ghostMode.menu.syncReadsInfo")
+            }
         }
 
         public enum Preview {
@@ -8301,6 +8321,18 @@ public enum GGStrings {
             /// Back to Ghost Mode Exceptions
             public static var restoreException: Swift.String {
                 return GGLocalization.shared.string("ghostMode.profile.restoreException")
+            }
+        }
+
+        public enum ReadNote {
+            /// A service note. Through it your devices tell each other what you have read in ghost mode. Only you can see it. To turn it off: FlashGram → Privacy → Ghost Mode.
+            public static var info: Swift.String {
+                return GGLocalization.shared.string("ghostMode.readNote.info")
+            }
+
+            /// FlashGram: read on my devices
+            public static var title: Swift.String {
+                return GGLocalization.shared.string("ghostMode.readNote.title")
             }
         }
 
@@ -9267,6 +9299,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.menu.foldersAtBottomInfo")
             }
 
+            /// Folders on the Side
+            public static var foldersAtSide: Swift.String {
+                return GGLocalization.shared.string("interface.menu.foldersAtSide")
+            }
+
+            /// A column of folders to the left of the chats, as in Telegram for macOS
+            public static var foldersAtSideInfo: Swift.String {
+                return GGLocalization.shared.string("interface.menu.foldersAtSideInfo")
+            }
+
             /// Folders
             public static var foldersHeader: Swift.String {
                 return GGLocalization.shared.string("interface.menu.foldersHeader")
@@ -9910,6 +9952,21 @@ public enum GGStrings {
         }
 
         public enum TabBar {
+            /// Calls tab
+            public static var callsTab: Swift.String {
+                return GGLocalization.shared.string("interface.tabBar.callsTab")
+            }
+
+            /// Contacts tab
+            public static var contactsTab: Swift.String {
+                return GGLocalization.shared.string("interface.tabBar.contactsTab")
+            }
+
+            /// Music tab
+            public static var musicTab: Swift.String {
+                return GGLocalization.shared.string("interface.tabBar.musicTab")
+            }
+
             /// Tabs
             public static var organizerTitle: Swift.String {
                 return GGLocalization.shared.string("interface.tabBar.organizerTitle")
@@ -9934,6 +9991,38 @@ public enum GGStrings {
             public static var tabsHeader: Swift.String {
                 return GGLocalization.shared.string("interface.tabBar.tabsHeader")
             }
+        }
+    }
+
+    public enum Login {
+        /// Go to Settings → Devices → Link Desktop Device
+        public static var qrStepDevices: Swift.String {
+            return GGLocalization.shared.string("login.qrStepDevices")
+        }
+
+        /// Open Telegram on a phone where you are logged in
+        public static var qrStepOpen: Swift.String {
+            return GGLocalization.shared.string("login.qrStepOpen")
+        }
+
+        /// Point the camera at this code
+        public static var qrStepScan: Swift.String {
+            return GGLocalization.shared.string("login.qrStepScan")
+        }
+
+        /// Log in by QR Code
+        public static var qrTitle: Swift.String {
+            return GGLocalization.shared.string("login.qrTitle")
+        }
+
+        /// Log in by Phone Number
+        public static var withPhone: Swift.String {
+            return GGLocalization.shared.string("login.withPhone")
+        }
+
+        /// Log in by QR Code
+        public static var withQRCode: Swift.String {
+            return GGLocalization.shared.string("login.withQRCode")
         }
     }
 
@@ -10096,12 +10185,17 @@ public enum GGStrings {
                 return GGLocalization.shared.format("menu.assistant.confirmValue", [("value", value)])
             }
 
+            /// Done.
+            public static var done: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.done")
+            }
+
             /// Hi! What should I do?
             public static var greeting: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.greeting")
             }
 
-            /// I change FlashGram settings, play your music, open chats and sections, and answer about Formula 1. Write as you would to a person, several things at once if ...
+            /// I change FlashGram settings, remove tabs and bring them back, play your music, open chats and the right place in Telegram settings, and answer about Formula ...
             public static var help: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.help")
             }
@@ -10246,9 +10340,79 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.open")
             }
 
+            /// Opening {name}.
+            public static func opening(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.opening", [("name", name)])
+            }
+
+            /// Appearance
+            public static var placeAppearance: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeAppearance")
+            }
+
+            /// Calls
+            public static var placeCalls: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeCalls")
+            }
+
+            /// Contacts
+            public static var placeContacts: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeContacts")
+            }
+
+            /// Chat Folders
+            public static var placeFolders: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeFolders")
+            }
+
+            /// Language
+            public static var placeLanguage: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeLanguage")
+            }
+
+            /// Notifications and Sounds
+            public static var placeNotifications: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeNotifications")
+            }
+
+            /// Power Saving
+            public static var placePowerSaving: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placePowerSaving")
+            }
+
+            /// Privacy and Security
+            public static var placePrivacy: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placePrivacy")
+            }
+
+            /// Profile
+            public static var placeProfile: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeProfile")
+            }
+
+            /// Saved Messages
+            public static var placeSaved: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeSaved")
+            }
+
+            /// Data and Storage
+            public static var placeStorage: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeStorage")
+            }
+
+            /// Telegram Settings
+            public static var placeTelegramSettings: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.placeTelegramSettings")
+            }
+
             /// Write a message
             public static var placeholder: Swift.String {
                 return GGLocalization.shared.string("menu.assistant.placeholder")
+            }
+
+            /// Playing: {name}
+            public static func playing(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.playing", [("name", name)])
             }
 
             /// I'm the assistant inside FlashGram. Write what you need in your own words, and I'll do it for you.
@@ -10331,9 +10495,19 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.assistant.suggestUndo")
             }
 
+            /// Chats and Settings always stay in the bottom bar.
+            public static var tabFixed: Swift.String {
+                return GGLocalization.shared.string("menu.assistant.tabFixed")
+            }
+
             /// The «{name}» tab is hidden. Turn it on in the tab bar settings.
             public static func tabHidden(name: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.assistant.tabHidden", [("name", name)])
+            }
+
+            /// This is in Telegram settings: {name}.
+            public static func telegramPlace(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.assistant.telegramPlace", [("name", name)])
             }
 
             /// Any time!
@@ -11373,6 +11547,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.addToPlaylist")
         }
 
+        /// YouTube gives this recording only to people who have confirmed their age, so it cannot be played here. Confirming it in a Google account does not help: Flash...
+        public static var ageRestricted: Swift.String {
+            return GGLocalization.shared.string("music.ageRestricted")
+        }
+
         /// Music settings
         public static var appearance: Swift.String {
             return GGLocalization.shared.string("music.appearance")
@@ -11386,6 +11565,16 @@ public enum GGStrings {
         /// The selected audio could not be imported. Choose a playable audio file up to 256 MB.
         public static var audioImportFailed: Swift.String {
             return GGLocalization.shared.string("music.audioImportFailed")
+        }
+
+        /// Buy in the iTunes Store · {price}
+        public static func buyInStore(price: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.buyInStore", [("price", price)])
+        }
+
+        /// The iTunes Store sells this song as an ordinary file without protection. Buy it on a Mac and attach the file to the song: then it plays here, also without a ...
+        public static var buyInfo: Swift.String {
+            return GGLocalization.shared.string("music.buyInfo")
         }
 
         /// Cancel
@@ -11423,7 +11612,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.carPlayCardInfo")
         }
 
-        /// {count} offline
+        /// {count} downloaded
         public static func carPlayDownloadedCount(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.format("music.carPlayDownloadedCount", [("count", Swift.String(count))])
         }
@@ -11466,6 +11655,26 @@ public enum GGStrings {
         /// Themes
         public static var carPlayThemes: Swift.String {
             return GGLocalization.shared.string("music.carPlayThemes")
+        }
+
+        /// Check song recordings
+        public static var checkRecordings: Swift.String {
+            return GGLocalization.shared.string("music.checkRecordings")
+        }
+
+        /// Checking songs · {done}/{total}
+        public static func checkingRecordings(done: Swift.String, total: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.checkingRecordings", [("done", done), ("total", total)])
+        }
+
+        /// Choose recordings
+        public static var chooseRecordings: Swift.String {
+            return GGLocalization.shared.string("music.chooseRecordings")
+        }
+
+        /// Tap a recording to hear it and make it the one of this song. Tap it again to pause.
+        public static var chooseRecordingsInfo: Swift.String {
+            return GGLocalization.shared.string("music.chooseRecordingsInfo")
         }
 
         /// Clear selection
@@ -11568,6 +11777,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.libraryLimit")
         }
 
+        /// Listen
+        public static var listen: Swift.String {
+            return GGLocalization.shared.string("music.listen")
+        }
+
         /// Loading…
         public static var loading: Swift.String {
             return GGLocalization.shared.string("music.loading")
@@ -11608,6 +11822,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.next")
         }
 
+        /// No connection. Downloaded songs play without it.
+        public static var noConnection: Swift.String {
+            return GGLocalization.shared.string("music.noConnection")
+        }
+
+        /// YouTube has no other recording of this song.
+        public static var noOtherRecording: Swift.String {
+            return GGLocalization.shared.string("music.noOtherRecording")
+        }
+
         /// No songs found.
         public static var noSongsFound: Swift.String {
             return GGLocalization.shared.string("music.noSongsFound")
@@ -11623,11 +11847,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.off")
         }
 
-        /// Offline
-        public static var offlineLabel: Swift.String {
-            return GGLocalization.shared.string("music.offlineLabel")
-        }
-
         /// Finding and saving recordings · {done}/{total}
         public static func offlineSourceSearch(done: Swift.String, total: Swift.String) -> Swift.String {
             return GGLocalization.shared.format("music.offlineSourceSearch", [("done", done), ("total", total)])
@@ -11641,6 +11860,21 @@ public enum GGStrings {
         /// On
         public static var on: Swift.String {
             return GGLocalization.shared.string("music.on")
+        }
+
+        /// Open in {service}
+        public static func openInService(service: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.openInService", [("service", service)])
+        }
+
+        /// Other Recording
+        public static var otherRecording: Swift.String {
+            return GGLocalization.shared.string("music.otherRecording")
+        }
+
+        /// You can give the song a file of your own: its “•••” menu → “{action}”.
+        public static func ownFileHint(action: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("music.ownFileHint", [("action", action)])
         }
 
         /// Pause
@@ -11696,6 +11930,16 @@ public enum GGStrings {
         /// No more tracks in the queue.
         public static var queueEmpty: Swift.String {
             return GGLocalization.shared.string("music.queueEmpty")
+        }
+
+        /// No recording of this song was found.
+        public static var recordingNotFound: Swift.String {
+            return GGLocalization.shared.string("music.recordingNotFound")
+        }
+
+        /// YouTube no longer gives this recording: it was removed or closed for your country.
+        public static var recordingUnavailable: Swift.String {
+            return GGLocalization.shared.string("music.recordingUnavailable")
         }
 
         /// Remove downloads
@@ -11768,6 +12012,16 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.search")
         }
 
+        /// YouTube is not answering right now. Try again in a few minutes.
+        public static var searchBusy: Swift.String {
+            return GGLocalization.shared.string("music.searchBusy")
+        }
+
+        /// Search in playlist
+        public static var searchPlaylist: Swift.String {
+            return GGLocalization.shared.string("music.searchPlaylist")
+        }
+
         /// Playback position
         public static var seek: Swift.String {
             return GGLocalization.shared.string("music.seek")
@@ -11798,11 +12052,6 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.shuffle")
         }
 
-        /// This exact recording was not found. Here are similar ones:
-        public static var similarRecordings: Swift.String {
-            return GGLocalization.shared.string("music.similarRecordings")
-        }
-
         /// Sleep timer
         public static var sleepTimer: Swift.String {
             return GGLocalization.shared.string("music.sleepTimer")
@@ -11821,6 +12070,11 @@ public enum GGStrings {
         /// Song title or artist
         public static var songSearchPlaceholder: Swift.String {
             return GGLocalization.shared.string("music.songSearchPlaceholder")
+        }
+
+        /// Choose a recording · {count} songs
+        public static func songsToChoose(count: Swift.Int) -> Swift.String {
+            return GGLocalization.shared.plural("music.songsToChoose", count: count, [])
         }
 
         /// Appearance style
@@ -12957,10 +13211,22 @@ public enum GGStrings {
         }
     }
 
+    public enum Share {
+        /// The shared file did not arrive. Share it once more.
+        public static var receiveFailed: Swift.String {
+            return GGLocalization.shared.string("share.receiveFailed")
+        }
+    }
+
     public enum SigningManager {
         /// Absent
         public static var absent: Swift.String {
             return GGLocalization.shared.string("signingManager.absent")
+        }
+
+        /// FlashGram needs your Apple ID to sign this app: a new profile cannot be issued without it. Sign in, and the work goes on by itself.
+        public static var accountRequiredError: Swift.String {
+            return GGLocalization.shared.string("signingManager.accountRequiredError")
         }
 
         /// Apple ID & Provisioning
@@ -12968,7 +13234,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.accountSectionTitle")
         }
 
-        /// Apple ID session expired or access denied. Sign in again in Developer Profile.
+        /// Your Apple ID session has ended. Sign in again, and the work goes on by itself.
         public static var accountUnauthorizedError: Swift.String {
             return GGLocalization.shared.string("signingManager.accountUnauthorizedError")
         }
@@ -12998,7 +13264,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.analyzing")
         }
 
-        /// Could not obtain device attestation headers from the Anisette server. Check the Anisette URL or try another preset.
+        /// No Anisette server answered, and Apple does not take a sign-in without one. Check the internet connection or VPN and try again.
         public static var anisetteError: Swift.String {
             return GGLocalization.shared.string("signingManager.anisetteError")
         }
@@ -13053,6 +13319,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.appleAuthNotice")
         }
 
+        /// Apple’s server cannot be reached. Check the internet connection or VPN and try again.
+        public static var appleConnectionError: Swift.String {
+            return GGLocalization.shared.string("signingManager.appleConnectionError")
+        }
+
         /// For a free Personal Team, create the development profiles in Xcode. Import the Apple Development certificate with its private key (.p12) and the profiles bel...
         public static var appleDeveloperMaterials: Swift.String {
             return GGLocalization.shared.string("signingManager.appleDeveloperMaterials")
@@ -13098,6 +13369,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.appleTrust")
         }
 
+        /// Apple’s server did not process the request (code {code}). Try again in a minute.
+        public static func appleUnavailableError(code: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.appleUnavailableError", [("code", code)])
+        }
+
         /// Application identifier
         public static var applicationIdentifier: Swift.String {
             return GGLocalization.shared.string("signingManager.applicationIdentifier")
@@ -13128,9 +13404,19 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.archiveSize")
         }
 
-        /// This Apple ID is locked by Apple. Unlock it at iforgot.apple.com first.
+        /// Apple does not let this Apple ID in (code -20209). Open iforgot.apple.com: if the account is locked, it can be unlocked there.
         public static var authAccountLocked: Swift.String {
             return GGLocalization.shared.string("signingManager.authAccountLocked")
+        }
+
+        /// Apple did not recognize this address (code {code}). It did not check the password. Look for a typo in the address. If the address is right, Apple has changed...
+        public static func authAccountNotFoundError(code: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.authAccountNotFoundError", [("code", code)])
+        }
+
+        /// Apple did not accept the device this sign-in comes from (code {code}). Your Apple ID and password are not the cause; they were not even checked. FlashGram ha...
+        public static func authIdentityRefusedError(code: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.authIdentityRefusedError", [("code", code)])
         }
 
         /// The 6-digit verification code is invalid or expired.
@@ -13138,9 +13424,24 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.authIncorrectCode")
         }
 
-        /// Incorrect Apple ID or password.
+        /// Enter your Apple ID and password.
         public static var authInvalidCredentials: Swift.String {
             return GGLocalization.shared.string("signingManager.authInvalidCredentials")
+        }
+
+        /// Apple refused the sign-in (code {code}). Try again in a few minutes.
+        public static func authRejectedError(code: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.authRejectedError", [("code", code)])
+        }
+
+        /// Apple does not send a code by text for this sign-in. Enter the code shown on your iPhone or Mac.
+        public static var authTextMessageError: Swift.String {
+            return GGLocalization.shared.string("signingManager.authTextMessageError")
+        }
+
+        /// Apple checked the password and did not accept it (code {code}). Type it by hand, without autofill. If it works at account.apple.com, do not repeat it many ti...
+        public static func authWrongPasswordError(code: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.authWrongPasswordError", [("code", code)])
         }
 
         /// Provision automatically via Apple ID
@@ -13303,14 +13604,14 @@ public enum GGStrings {
             return GGLocalization.shared.string("signingManager.certificateTrustNotice")
         }
 
-        /// Could not verify this developer certificate with Apple. Check the connection and retry.
-        public static var certificateVerificationError: Swift.String {
-            return GGLocalization.shared.string("signingManager.certificateVerificationError")
-        }
-
         /// Certificates
         public static var certificates: Swift.String {
             return GGLocalization.shared.string("signingManager.certificates")
+        }
+
+        /// To make room for a new certificate, FlashGram revoked the old ones: {names}. Apps signed with them have to be installed again.
+        public static func certificatesReplaced(names: Swift.String) -> Swift.String {
+            return GGLocalization.shared.format("signingManager.certificatesReplaced", [("names", names)])
         }
 
         /// Check the iPhone’s automatic date and time, then retry.
@@ -13798,7 +14099,7 @@ public enum GGStrings {
             return GGLocalization.shared.format("signingManager.localSigningRenewExpiring", [("count", Swift.String(count))])
         }
 
-        /// Import a new Apple provisioning profile that extends this app’s signing deadline.
+        /// The profile on this device does not extend the signature. Turn on automatic provisioning in the Apple ID account or import a new profile.
         public static var localSigningRenewalMaterialsRequired: Swift.String {
             return GGLocalization.shared.string("signingManager.localSigningRenewalMaterialsRequired")
         }

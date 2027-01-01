@@ -23,6 +23,9 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
     private let dark: Bool
     private let style: GGMusicThemeStyle
     private let content: Content?
+    /// A window as large as its contents in the middle of the screen. The choices of a phone come from below instead.
+    private let isPanel: Bool
+    private let shade = UIControl()
     private var urlField: UITextField?
     private var submitButton: UIButton?
     private var focusedURL = false
@@ -34,8 +37,9 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         self.dark = dark
         self.style = GGMusicAppearance.current
         self.content = content
+        self.isPanel = content != nil || isRunningOnMac
         super.init(nibName: nil, bundle: nil)
-        if content != nil {
+        if self.isPanel {
             self.modalPresentationStyle = .overFullScreen
             self.modalTransitionStyle = .crossDissolve
         } else {
@@ -65,9 +69,14 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         self.overrideUserInterfaceStyle = self.dark ? .dark : .light
         let container: UIView
         let verticalGuide: UILayoutGuide
-        if let content = self.content {
-            self.view.backgroundColor = UIColor.black.withAlphaComponent(0.57)
+        if self.isPanel {
             self.view.accessibilityViewIsModal = true
+            self.shade.backgroundColor = UIColor.black.withAlphaComponent(0.57)
+            self.shade.frame = self.view.bounds
+            self.shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            // A click beside the window closes it, unless a link is being typed.
+            if self.content == nil { self.shade.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside) }
+            self.view.addSubview(self.shade)
             let panel = UIView()
             panel.translatesAutoresizingMaskIntoConstraints = false
             panel.layer.cornerRadius = 24
@@ -79,14 +88,13 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
             preferredWidth.priority = .defaultHigh
             var constraints = [
                 preferredWidth,
-                panel.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
+                panel.widthAnchor.constraint(lessThanOrEqualToConstant: self.content == nil ? 380 : 480),
                 panel.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
                 panel.topAnchor.constraint(greaterThanOrEqualTo: safeArea.topAnchor, constant: 8)
             ]
-            switch content {
-            case .url:
+            if case .url? = self.content, !isRunningOnMac {
                 constraints.append(panel.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor, constant: -10))
-            case .message:
+            } else {
                 constraints.append(panel.centerYAnchor.constraint(equalTo: safeArea.centerYAnchor))
                 constraints.append(panel.bottomAnchor.constraint(lessThanOrEqualTo: safeArea.bottomAnchor, constant: -8))
             }
@@ -125,7 +133,7 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
             list.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
             list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
-        if self.content != nil {
+        if self.isPanel {
             let fit = scroll.heightAnchor.constraint(equalTo: list.heightAnchor, constant: 24)
             fit.priority = .defaultHigh
             fit.isActive = true
@@ -230,8 +238,18 @@ final class GGMusicOptionsController: UIViewController, UITextFieldDelegate {
         list.addArrangedSubview(close)
     }
 
+    override var canBecomeFirstResponder: Bool { return true }
+
+    /// Escape closes the window, as everywhere on a Mac.
+    override var keyCommands: [UIKeyCommand]? {
+        return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(self.escapePressed))]
+    }
+
+    @objc private func escapePressed() { self.close() }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if self.urlField == nil, isRunningOnMac { self.becomeFirstResponder() }
         if !self.focusedURL, let field = self.urlField {
             self.focusedURL = true
             field.becomeFirstResponder()

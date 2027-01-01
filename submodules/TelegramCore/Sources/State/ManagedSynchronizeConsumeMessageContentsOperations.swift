@@ -145,6 +145,7 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, network
                         let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
                         stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
                 }
+                ggMentionsWereReadByServer(accountPeerId: stateManager.accountPeerId, ids: operation.messageIds) // GHOST: see GGPresenceHooks.seenMentions
             }
             return .complete()
         }
@@ -156,6 +157,9 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, network
                 return .single(nil)
             }
             |> mapToSignal { result -> Signal<Void, NoError> in
+                if result != nil {
+                    ggMentionsWereReadByServer(accountPeerId: stateManager.accountPeerId, ids: operation.messageIds) // GHOST: see GGPresenceHooks.seenMentions
+                }
                 return .complete()
             }
         } else {

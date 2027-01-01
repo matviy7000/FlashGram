@@ -20,6 +20,7 @@ import SearchUI
 import TooltipUI
 import GlobalControlPanelsContext
 import ArchiveInfoScreen
+import GGCore
 
 /// The chat list on ComponentFlow and CoreList (docs/superpowers/specs/2026-11-18-chat-list-v2-design.md). The factory
 /// (`SharedAccountContextImpl.makeChatListController`) returns it instead of `ChatListControllerImpl` when
@@ -135,6 +136,11 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     public internal(set) var isSearchActive: Bool = false
     let openMessageFromSearchDisposable = MetaDisposable()
     private(set) var currentContainerLayout: ContainerViewLayout?
+    /// GHOST: the folders' column on a Mac, and the layout of the screen with it (`GGFolderRailView`).
+    var ggFolderRail: GGFolderRailView?
+    private(set) var ggFullLayout: ContainerViewLayout?
+    private var ggFolderRailDisposable: Disposable?
+    var ggIsFolderRailUpdateScheduled = false
 
     /// A tap on the disabled tab bar (folder reorder, edit mode) ends it, as Done does.
     override public func tabBarDisabledAction() {
@@ -326,7 +332,14 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
                 self.tabBarItem.badgeValue = compactNumericCountString(Int(count.0), decimalSeparator: presentationData.dateTimeFormat.decimalSeparator)
                 self.tabBarItem.accessibilityValue = presentationData.strings.VoiceOver_Chat_UnreadMessages(count.0)
             }
+            self.ggFoldersChanged() // GHOST: the folders' column shows it too
         })
+        if isRunningOnMac { // GHOST: see above
+            self.ggFolderRailDisposable = (GGMacLayout.foldersAtSide.signal |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+                self?.ggFoldersChanged()
+                self?.shared.onFoldersUpdated?(.immediate)
+            })
+        }
 
         if !previewing, case .chatList(groupId: .root) = location {
             // As `ChatListControllerImpl.init` sets it.
@@ -369,10 +382,15 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         self.storyPostingAvailabilityDisposable?.dispose()
         self.globalControlPanelsContextStateDisposable?.dispose()
         self.badgeDisposable?.dispose()
+        self.ggFolderRailDisposable?.dispose() // GHOST: the folders' column
         self.pendingInlineDisposable.dispose()
     }
 
-    override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+    override public func containerLayoutUpdated(_ fullLayout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        // GHOST: the folders' column. Whoever asks for the last layout once more has only that of the list beside the column.
+        let fullLayout = !self.ggFolderRailWidth.isZero && fullLayout == self.currentContainerLayout ? self.ggFullLayout ?? fullLayout : fullLayout
+        self.ggFullLayout = fullLayout // GHOST: see above
+        let layout = self.ggUpdateFolderRail(layout: fullLayout) // GHOST: see above
         let wasInVoiceOver = self.currentContainerLayout?.inVoiceOver ?? false
         self.currentContainerLayout = layout
         super.containerLayoutUpdated(layout, transition: transition)

@@ -419,4 +419,114 @@ final class GGSettingsAssistantTests: XCTestCase {
         XCTAssertEqual(stories?.rowId, "interface.chatList.hideStoryRings")
         XCTAssertEqual(stories?.value, false)
     }
+
+    // MARK: Free speech
+
+    func testAnswersInTheLanguageOfTheMessage() {
+        let messages: [(String, String, String)] = [
+            ("забери з нижньої панелі дзвінки і контакти", "en", "uk"), ("убери снизу звонки", "en", "ru"), ("turn off snow", "uk", "en"),
+            ("Привіт", "en", "uk"), ("контакты", "uk", "ru"), ("увімкни Shape of You", "en", "uk"), ("включи музыку", "uk", "ru"), ("أخف جهات الاتصال", "en", "ar"),
+            // Nothing in them tells a language: the conversation goes on in its own.
+            ("vpn", "uk", "uk"), ("50%", "ru", "ru"), ("👍", "uk", "uk")
+        ]
+        for (text, previous, expected) in messages {
+            XCTAssertEqual(GGSettingsAssistantLanguage.detect(text, previous: previous), expected, text)
+        }
+        XCTAssertEqual(GGSettingsAssistantLanguage.detect("темна тема", previous: "en", preferred: ["en", "uk"]), "uk")
+    }
+
+    func testTabsOfTheBar() {
+        typealias Tabs = GGSettingsAssistantTabs
+        let requests: [(String, Tabs.Request?)] = [
+            ("забери з нижньої панелі дзвінки і контакти", .init(hidden: [.calls, .contacts])),
+            ("забери з нижньої панелі, типу, дзвінки і контакти. Такі, знаєш, там є кнопки", .init(hidden: [.calls, .contacts])),
+            ("контакти внизу мені не потрібні", .init(hidden: [.contacts])),
+            ("дзвінки забери, а музику поверни на панель", .init(shown: [.music], hidden: [.calls])),
+            ("залиш внизу тільки чати і налаштування", .init(hidden: [.contacts, .calls, .music])),
+            ("прибери все крім чатів з нижньої панелі", .init(hidden: [.contacts, .calls, .music])),
+            ("поверни контакти на нижню панель", .init(shown: [.contacts])),
+            ("убери снизу звонки и контакты", .init(hidden: [.calls, .contacts])),
+            ("remove calls and contacts from the bottom bar", .init(hidden: [.calls, .contacts])),
+            ("забери чати з панелі", .init(fixed: [.chats])),
+            // Other things with the same words.
+            ("покажи контакти", nil), ("вимкни музику", nil), ("прибери папку усі чати", nil), ("прибери підписи на нижній панелі", nil),
+            ("як забрати контакти з панелі?", nil), ("сховай нижню панель", nil)
+        ]
+        for (text, expected) in requests { XCTAssertEqual(Tabs.parse(text), expected, text) }
+        XCTAssertEqual(Tabs.parse("і музику теж", previous: false), .init(hidden: [.music]))
+        XCTAssertEqual(Tabs.parse("поверни контакти", isHidden: { $0 == .contacts }), .init(shown: [.contacts]))
+        XCTAssertNil(Tabs.parse("поверни контакти"))
+        XCTAssertEqual(Tabs.asked("як забрати контакти з панелі?"), .contacts)
+    }
+
+    func testMixedRequestsAreAllDone() {
+        XCTAssertEqual(GGSettingsAssistantPlan.make("прибери сніг і поверни контакти на нижню панель"), .steps([
+            .edit(.init(subject: "сніг", operation: .toggle(false))), .tabs(.init(shown: [.contacts]))
+        ], isGuess: false))
+    }
+
+    func testReaderFindsTheSettingThatIsMeant() {
+        typealias Reader = GGSettingsAssistantReader
+        func setting(_ id: String, _ kind: Reader.Setting.Kind, _ names: [String]) -> Reader.Setting {
+            return .init(id: id, kind: kind, names: names + (GGSettingsAssistantKnowledge.nicknames[id] ?? []), hides: GGSettingsAssistantKnowledge.hiddenThings[id] ?? [], details: [])
+        }
+        let settings = [
+            setting("appearance.snow.enabled", .flag, ["Снігопад", "Снегопад", "Snowfall", "сніг", "снег", "snow"]),
+            setting("appearance.stickers.size", .number, ["Розмір стікерів", "Размер стикеров", "Sticker size"]),
+            setting("appearance.stickers.hideTime", .flag, ["Без часу на стікерах", "Без времени на стикерах", "No time on stickers"]),
+            setting("interface.chatList.hideStories", .flag, ["Сховати історії над списком", "Скрыть истории над списком", "Hide stories above the list"]),
+            setting("interface.tabBar.hideTitles", .flag, ["Без підписів", "Без подписей", "No labels"]),
+            setting("ghostMode.hideOnline", .flag, ["Не надсилати «у мережі»", "Не отправлять «в сети»", "Don't send “online”"]),
+            setting("antiDelete.enabled", .flag, ["Зберігати видалені повідомлення", "Сохранять удалённые сообщения", "Keep deleted messages"])
+        ]
+        let requests: [(String, String, GGSettingsAssistantCommand.Operation)] = [
+            ("сніг більше не треба", "appearance.snow.enabled", .toggle(false)), ("мені той сніг уже набрид", "appearance.snow.enabled", .toggle(false)),
+            ("хочу щоб падав сніг", "appearance.snow.enabled", .toggle(true)), ("get rid of the snow", "appearance.snow.enabled", .toggle(false)),
+            // These hide what is named, so the request is turned around.
+            ("прибери історії над чатами", "interface.chatList.hideStories", .toggle(true)), ("поверни історії зверху", "interface.chatList.hideStories", .toggle(false)),
+            ("забери підписи під кнопками", "interface.tabBar.hideTitles", .toggle(true)), ("покажи підписи на нижній панелі", "interface.tabBar.hideTitles", .toggle(false)),
+            ("сховай що я онлайн", "ghostMode.hideOnline", .toggle(true)), ("нехай усі бачать що я онлайн", "ghostMode.hideOnline", .toggle(false)),
+            ("забери час на стікерах", "appearance.stickers.hideTime", .toggle(true)), ("збільш стікери", "appearance.stickers.size", .step(1)),
+            // "Видалені" is not a request to delete.
+            ("хочу бачити видалені повідомлення", "antiDelete.enabled", .toggle(true))
+        ]
+        for (text, id, operation) in requests {
+            let reading = Reader.read(text, settings: settings)
+            XCTAssertEqual(reading?.matches.first?.id, id, text)
+            XCTAssertEqual(reading?.matches.first?.operation, operation, text)
+            XCTAssertEqual(reading?.isSure, true, text)
+        }
+        for text in ["яка сьогодні погода", "розкажи анекдот", "напиши вірш"] { XCTAssertNil(Reader.read(text, settings: settings), text) }
+    }
+
+    func testHandbookIsComplete() {
+        XCTAssertGreaterThan(GGSettingsAssistantKnowledge.nicknames.count + GGSettingsAssistantKnowledge.hiddenThings.count, 250)
+        for (id, phrases) in GGSettingsAssistantKnowledge.nicknames.merging(GGSettingsAssistantKnowledge.hiddenThings, uniquingKeysWith: +) {
+            XCTAssertFalse(phrases.isEmpty, id)
+            XCTAssertFalse(phrases.contains(where: { $0.contains(" | ") }), id)
+        }
+        let places = GGSettingsAssistantKnowledge.telegram
+        XCTAssertGreaterThan(places.count, 90)
+        XCTAssertEqual(Set(places.map(\.id)).count, places.count)
+        for place in places {
+            for language in ["uk", "ru", "en"] { XCTAssertFalse(place.title(in: language).isEmpty, place.id) }
+            XCTAssertNotNil(URL(string: place.link), place.id)
+        }
+    }
+
+    func testReaderOpensTelegramPlacesAndReadsNegation() {
+        typealias Reader = GGSettingsAssistantReader
+        var settings = GGSettingsAssistantKnowledge.telegram.map { Reader.Setting(id: "tg." + $0.id, kind: .place, names: $0.names, details: []) }
+        settings.append(Reader.Setting(id: "voice.keepMusic", kind: .flag, names: ["Не зупиняти музику", "Не останавливать музыку", "Keep music playing"], hides: [], details: []))
+        let catalogue = Reader.Catalogue(settings)
+        for (text, id) in [("постав темну тему", "tg.appearance/night-mode"), ("як змінити номер телефону?", "tg.edit/change-number"), ("телефон швидко сідає через телеграм", "tg.power-saving"),
+                           ("хтось сидить у моєму акаунті", "tg.devices"), ("букви занадто дрібні нічого не бачу", "tg.appearance/text-size")] {
+            let reading = Reader.read(text, in: catalogue)
+            XCTAssertEqual(reading?.matches.first?.id, id, text)
+            XCTAssertEqual(reading?.matches.first?.operation, .find, text)
+        }
+        XCTAssertEqual(Reader.read("не зупиняй музику", in: catalogue)?.matches.first, Reader.read("не зупиняй музику", in: catalogue)?.matches.first(where: { $0.id == "voice.keepMusic" }))
+        XCTAssertNotEqual(Reader.read("не зупиняй музику", in: catalogue)?.matches.first?.operation, .toggle(false))
+        XCTAssertNil(Reader.read("хто президент", in: catalogue))
+    }
 }

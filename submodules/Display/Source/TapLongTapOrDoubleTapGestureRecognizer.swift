@@ -138,6 +138,16 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
         self.state = .cancelled
     }
     
+    /// GHOST: a right click on a Mac, which comes without touches (`GGSecondaryClick`): what a secondary tap opens, else what
+    /// a long one does.
+    func ggOpenMenu(at location: CGPoint) -> Bool {
+        guard self.isEnabled, let open = self.secondaryTap ?? self.longTap else {
+            return false
+        }
+        open(location, self)
+        return true
+    }
+    
     /// Failed (from outside: a message widget took the touches, or the chat's lock holds this finger), it shows and
     /// fires nothing more: its highlight ends and its timer stops at once, not when UIKit resets it after every touch
     /// has ended. Keyed on the value set, so a long tap it cancelled itself is untouched.

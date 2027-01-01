@@ -12,6 +12,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//FlashGram/GGCore:GGCore",
         "//FlashGram/GGSettingsUI:GGSettingsUI",
         "//FlashGram/Features/Formula1:GGFormula1",
         "//FlashGram/Features/Shared:GGFeaturesShared",
@@ -33,6 +34,8 @@ swift_library(
         "//FlashGram/Features/Extras:GGExtras",
         # W7-RD2: «Дата регистрации»
         "//FlashGram/Features/RegDate:GGRegDate",
+        # «Share → FlashGram» in other apps
+        "//FlashGram/Features/Share:GGShare",
     ],
     visibility = [
         "//visibility:public",

@@ -1499,11 +1499,7 @@ private class ChatQrCodeScreenNode: ViewControllerTracingNode, ASScrollViewDeleg
             environment: {},
             containerSize: barButtonSize
         )
-        #if targetEnvironment(macCatalyst)
-        let cancelX = contentFrame.width - 16.0 - barButtonSize.width - 8.0 - cancelButtonSize.width
-        #else
-        let cancelX: CGFloat = 16.0
-        #endif
+        let cancelX: CGFloat = isRunningOnMac ? contentFrame.width - 16.0 - barButtonSize.width - 8.0 - cancelButtonSize.width : 16.0
         let cancelButtonFrame = CGRect(origin: CGPoint(x: cancelX, y: 16.0), size: cancelButtonSize)
         if let view = self.cancelButton.view {
             if view.superview == nil {
@@ -1543,20 +1539,15 @@ private class ChatQrCodeScreenNode: ViewControllerTracingNode, ASScrollViewDeleg
         transition.updateFrame(node: self.wrappingScrollNode, frame: CGRect(origin: CGPoint(), size: layout.size))
         transition.updateFrame(node: self.scrollNodeContentNode, frame: CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: layout.size.height)))
         
-        #if targetEnvironment(macCatalyst)
         let windowInset = catalystWindowControlsInset(in: self.view, rowTop: contentFrame.minY + 16.0)
         let leading = max(16.0, windowInset - contentFrame.minX)
         let trailing = cancelButtonFrame.minX - 8.0
-        let maxTitleWidth = max(0.0, trailing - leading)
-        let segmentedMinimum = min(160.0, maxTitleWidth)
+        let maxTitleWidth = isRunningOnMac ? max(0.0, trailing - leading) : width - 90.0
+        let segmentedMinimum: CGFloat = isRunningOnMac ? min(160.0, maxTitleWidth) : 160.0
         func titleOrigin(width: CGFloat) -> CGFloat {
-            return floor(max(leading, min((contentFrame.width - width) / 2.0, trailing - width)))
+            let centered = (contentFrame.width - width) / 2.0
+            return floor(isRunningOnMac ? max(leading, min(centered, trailing - width)) : centered)
         }
-        #else
-        let maxTitleWidth = width - 90.0
-        let segmentedMinimum: CGFloat = 160.0
-        func titleOrigin(width: CGFloat) -> CGFloat { return floor((contentFrame.width - width) / 2.0) }
-        #endif
         let titleSize = self.titleNode.measure(CGSize(width: maxTitleWidth, height: titleHeight))
         let titleFrame = CGRect(origin: CGPoint(x: titleOrigin(width: titleSize.width), y: 36.0 - titleSize.height / 2.0), size: titleSize)
         transition.updateFrame(node: self.titleNode, frame: titleFrame)

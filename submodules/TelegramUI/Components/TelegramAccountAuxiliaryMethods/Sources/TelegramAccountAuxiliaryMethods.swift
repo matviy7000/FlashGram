@@ -38,6 +38,9 @@ private func videoPipelineSettings(transaction: Transaction) -> (useModernPipeli
 
 public func makeTelegramAccountAuxiliaryMethods(uploadInBackground: ((Postbox, MediaResource) -> Signal<String?, NoError>)?) -> AccountAuxiliaryMethods {
     return AccountAuxiliaryMethods(fetchResource: { postbox, resource, ranges, _ in
+        if let signal = GGMediaResourceHooks.fetched(resource, ranges: ranges) { // GHOST: songs that play while they are fetched
+            return signal
+        }
         if let resource = resource as? VideoLibraryMediaResource {
             return postbox.transaction { transaction -> (useModernPipeline: Bool, useStreamingStoryVideoWriter: Bool, useStreamingChatVideoWriter: Bool) in
                 return videoPipelineSettings(transaction: transaction)

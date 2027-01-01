@@ -72,7 +72,9 @@ public final class AuthorizationSequenceSplashController: ViewController {
             })
         })
         
-        self.controller = RMIntroViewController(backgroundColor: theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, suggestedLocalizationSignal: localizationSignal)
+        let blendsWithStorm = GGAuthorizationStorm.isShown(theme: theme) // GHOST: the theme behind the login screens
+        self.controller = RMIntroViewController(backgroundColor: blendsWithStorm ? .black : theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, suggestedLocalizationSignal: localizationSignal)
+        self.controller.blendsWithBackdrop = blendsWithStorm // GHOST: see above
         self.controller.welcomeEmblem = UIImage(named: GGFlashState.shared.variant.emblemImageName, in: .main, compatibleWith: nil)
         
         // The tour is shown in English (it reads the en bundle); the page indicator's VoiceOver label follows it.
@@ -184,6 +186,24 @@ public final class AuthorizationSequenceSplashController: ViewController {
         super.viewDidAppear(animated)
         
         controller.viewDidAppear(animated)
+        self.becomeFirstResponder() // GHOST: Return on a keyboard starts messaging
+    }
+    
+    // GHOST: see above
+    public override var canBecomeFirstResponder: Bool {
+        return true
+    }
+    
+    // GHOST: see above
+    public override var keyCommands: [UIKeyCommand]? {
+        return [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(self.ggReturnPressed))]
+    }
+    
+    // GHOST: see above
+    @objc private func ggReturnPressed() {
+        if self.controller.isEnabled {
+            self.activateLocalization("en")
+        }
     }
     
     public override func viewWillDisappear(_ animated: Bool) {

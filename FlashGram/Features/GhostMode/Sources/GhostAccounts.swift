@@ -25,9 +25,11 @@ final class GGGhostAccounts {
         let foldersDisposable = MetaDisposable()
         let recoveryDisposable = MetaDisposable()
         let offlineDisposable = MetaDisposable()
+        let readSync: GGGhostReadSync
 
         init(context: AccountContext) {
             self.context = context
+            self.readSync = GGGhostReadSync(context: context)
         }
 
         deinit {
@@ -51,6 +53,15 @@ final class GGGhostAccounts {
         return self.services[account]?.context
     }
 
+    /// The app leaves the screen: what was read a moment ago goes to the other devices now.
+    func sendReadsNow() {
+        for services in self.services.values { services.readSync.publishNow() }
+    }
+
+    func applyReadsAgain() {
+        for services in self.services.values { services.readSync.applyAgain() }
+    }
+
     var contexts: [AccountContext] {
         return self.services.values.compactMap { $0.context }
     }
@@ -61,6 +72,7 @@ final class GGGhostAccounts {
         if let existing = self.services[account] {
             if existing.context == nil {
                 existing.context = context
+                existing.readSync.restart(context: context)
             }
             return
         }

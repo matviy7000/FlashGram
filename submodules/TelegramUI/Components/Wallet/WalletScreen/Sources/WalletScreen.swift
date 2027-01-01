@@ -3546,11 +3546,7 @@ private final class WalletScreenComponent: Component {
             } else {
                 headerOriginY = environment.statusBarHeight + 10.0
             }
-            #if targetEnvironment(macCatalyst)
-            let placesLeadingButtonsOnRight = true
-            #else
-            let placesLeadingButtonsOnRight = false
-            #endif
+            let placesLeadingButtonsOnRight = isRunningOnMac
             let headerSize = self.header.update(
                 component: NavigationBarComponent(
                     theme: NavigationBarTheme(rootControllerTheme: environment.theme),

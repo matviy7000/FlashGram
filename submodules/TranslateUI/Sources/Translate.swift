@@ -203,11 +203,10 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
     case .enabled, .alternative:
         translateButtonAvailable = true
     case .system:
-        #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
-        if #available(iOS 18.0, *) {
+        // The system Translate sheet (translationPresentation) is unavailable in Mac Catalyst.
+        if #available(iOS 18.0, *), !ProcessInfo.processInfo.isMacCatalystApp {
             translateButtonAvailable = true
         }
-        #endif
     default:
         break
     }

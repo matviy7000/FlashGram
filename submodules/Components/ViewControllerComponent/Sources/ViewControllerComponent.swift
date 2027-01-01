@@ -244,6 +244,8 @@ open class ViewControllerComponentContainer: ViewController {
         let theme: Theme
         var resolvedTheme: PresentationTheme
         public let hostView: ComponentHostView<ViewControllerComponentContainer.Environment>
+        /// GHOST: where the content begins, for a screen that keeps a column of its own beside it (the folders on a Mac).
+        public var contentOrigin: CGPoint = CGPoint()
         
         private var currentIsVisible: Bool = false
         private var currentLayout: (layout: ContainerViewLayout, navigationHeight: CGFloat)?
@@ -299,7 +301,7 @@ open class ViewControllerComponentContainer: ViewController {
                 forceUpdate: self.controller?.forceNextUpdate ?? false,
                 containerSize: layout.size
             )
-            transition.setFrame(view: self.hostView, frame: CGRect(origin: CGPoint(), size: layout.size), completion: nil)
+            transition.setFrame(view: self.hostView, frame: CGRect(origin: self.contentOrigin, size: layout.size), completion: nil) // GHOST: contentOrigin
         }
         
         func updateIsVisible(isVisible: Bool, animated: Bool) {

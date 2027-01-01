@@ -166,16 +166,14 @@ final class BrowserNavigationBarComponent: Component {
             }
         }
         
-        #if targetEnvironment(macCatalyst)
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if self.window != nil {
+            if isRunningOnMac, self.window != nil {
                 DispatchQueue.main.async { [weak self] in
                     self?.state?.updated(transition: .immediate)
                 }
             }
         }
-        #endif
 
         @objc private func activatePressed() {
             guard let component = self.component else {
@@ -402,11 +400,7 @@ final class BrowserNavigationBarComponent: Component {
             } else {
                 centerX = centerLeftInset + (availableSize.width - centerLeftInset - centerRightInset) / 2.0
             }
-            #if targetEnvironment(macCatalyst)
-            let fitsTitleBetweenControls = true
-            #else
-            let fitsTitleBetweenControls = component.trailingButtonsInset > 0.0
-            #endif
+            let fitsTitleBetweenControls = isRunningOnMac || component.trailingButtonsInset > 0.0
             if fitsTitleBetweenControls {
                 // Beside a status island the right items sit further in: the title stays centered on the screen and
                 // ends before them, or takes the space between the items when that is too narrow.

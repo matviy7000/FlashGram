@@ -1,0 +1,8 @@
+{
+  "login.withQRCode": "Увійти за QR-кодом",
+  "login.withPhone": "Увійти за номером телефону",
+  "login.qrTitle": "Увійдіть за QR-кодом",
+  "login.qrStepOpen": "Відкрийте Telegram на телефоні, де ви вже ввійшли",
+  "login.qrStepDevices": "Налаштування → Пристрої → Під’єднати пристрій",
+  "login.qrStepScan": "Наведіть камеру на цей код"
+}

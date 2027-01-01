@@ -133,6 +133,7 @@ extension ReplayContext {
                 if transaction.messageExists(id: messageId) {
                     markMessageContentAsConsumedRemotely(transaction: transaction, messageId: messageId, consumeDate: date)
                 } else {
+                    ggMentionWasReadByServer(transaction: transaction, id: messageId) // GHOST: see GGPresenceHooks.seenMentions
                     // A channel's read of a message that is not stored: no unseen mention, reaction or vote any more
                     // (a read of contents clears all three), in the chat's key and its topic's.
                     updateUnstoredMessageCounters(transaction: transaction, id: messageId, threadId: threadId, kinds: MessageCounterKind.all, isMember: false)

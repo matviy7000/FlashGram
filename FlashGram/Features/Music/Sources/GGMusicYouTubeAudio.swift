@@ -3,19 +3,19 @@ import Foundation
 import GGCore
 import SwiftSignalKit
 
-/// Plays the exact recording a service row names by asking YouTube Music for
-/// that video's audio. A Spotify/Apple row is first matched against YouTube
-/// Music's own rows: only a row with the same title, the same artist and the
-/// same length is accepted, so a live version, remix or cover never stands in
-/// for the original.
+/// The sound of an upload: its address, its parts and the whole of it as a file. Which upload stands for a song of a service is
+/// found by `GGMusicFinder`.
 enum GGMusicYouTubeAudio {
     struct Stream {
         let videoID: String
         let itag: Int
         let length: Int64
+        let duration: Int
         let fileExtension: String
         let url: URL
         let mediaID: String?
+        /// The same sound in its lowest quality, which is enough to recognize the recording.
+        var light: (url: URL, length: Int64, mediaID: String?)? = nil
     }
 
     private struct Format {
@@ -56,66 +56,97 @@ enum GGMusicYouTubeAudio {
 
     // MARK: - Lookup
 
-    /// The exact rendition is preferred, but a service row whose exact upload
-    /// is not on YouTube Music still plays: the closest row of the same song is
-    /// used only when no verified recording exists. The row itself is chosen by
-    /// title, artist and length, so an unrelated video is not picked.
-    static func lookup(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+    /// The sound to download for a song: of the recording it names, or of the one that is found for it. When several remain it
+    /// is the likeliest one, since nobody can be asked here.
+    static func lookup(_ track: GGMusicTrack, isTrusted: Bool = false) -> Signal<GGMusicInternetAudio.Source?, NoError> {
         guard track.canSearchFullAudio else { return .single(nil) }
-        if let url = track.externalURL, GGMusicServiceLink(url)?.isSpotifyEpisode == true {
-            return self.lookupEpisode(track)
-        }
-        if let videoID = GGMusicSongSearch.videoID(of: track) {
-            // The row already names the exact video: no length veto.
+        return GGMusicFinder.find(track, listening: .always, isTrusted: isTrusted)
+        |> mapToSignal { found -> Signal<GGMusicInternetAudio.Source?, NoError> in
+            let videoID: String?
+            switch found {
+            case let .settled(_, sound, _, _): videoID = sound.videoID
+            case let .choice(_, options): videoID = options.first.flatMap(GGMusicSongSearch.videoID(of:))
+            case .missing, .postponed: videoID = nil
+            }
+            guard let videoID else { return .single(nil) }
             return self.source(videoID: videoID, matching: track, check: .none)
-            |> timeout(9.0, queue: .mainQueue(), alternate: .single(nil))
-            |> then(.single(nil))
-            |> take(1)
-        }
-        let verified: Signal<String?, NoError>
-        if track.duration > 0 {
-            verified = self.verifiedVideo(track.title + " " + track.performer, matching: track)
-            |> mapToSignal { videoID in
-                guard let videoID else { return self.verifiedVideo(track.title, matching: track) }
-                return .single(videoID)
-            }
-        } else {
-            // A row without a length cannot be verified by length; the
-            // best-effort search below is the only way it can play.
-            verified = .single(nil)
-        }
-        return verified
-        |> mapToSignal { videoID -> Signal<GGMusicInternetAudio.Source?, NoError> in
-            if let videoID { return self.source(videoID: videoID, matching: track, check: .strict) }
-            return self.bestVideo(track.title + " " + track.performer, matching: track)
-            |> mapToSignal { videoID in
-                if let videoID { return self.source(videoID: videoID, matching: track, check: .bestEffort) }
-                return self.bestVideo(track.title, matching: track)
-                |> mapToSignal { videoID in
-                    guard let videoID else { return .single(nil) }
-                    return self.source(videoID: videoID, matching: track, check: .bestEffort)
-                }
-            }
         }
         |> timeout(40.0, queue: .mainQueue(), alternate: .single(nil))
         |> then(.single(nil))
         |> take(1)
     }
 
+    /// "Enemy (with JID) - from the series Arcane League of Legends" by "Imagine Dragons, JID, Arcane, League of Legends" is
+    /// asked for as "Enemy Imagine Dragons JID": the rest finds covers and film scenes.
+    static func searchQuery(_ track: GGMusicTrack) -> String {
+        return ([self.bareTitle(track.title)] + self.artistNames(track.performer).prefix(2)).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The song and its first artist only.
+    static func searchWords(_ track: GGMusicTrack) -> String {
+        return ([GGMusicTitle(track.title).name.joined(separator: " ")] + self.artistNames(track.performer).prefix(1)).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func artistNames(_ performer: String) -> [String] {
+        return performer.components(separatedBy: CharacterSet(charactersIn: ",&;")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    /// The title without what a service adds to it: guests, the film it is from, the year of a new master. What tells one
+    /// recording from another (live, remix, acoustic, slowed) stays.
+    static func bareTitle(_ title: String) -> String {
+        var parts = title.replacingOccurrences(of: " \u{2013} ", with: " - ").replacingOccurrences(of: " \u{2014} ", with: " - ").components(separatedBy: " - ")
+        parts = parts.prefix(1) + parts.dropFirst().filter { !self.isLabel($0) && !self.isGuest($0) }
+        var result = "", rest = parts.joined(separator: " - ")[...]
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" }) {
+            guard let close = rest[open...].firstIndex(of: rest[open] == "(" ? ")" : "]") else { break }
+            let inside = String(rest[rest.index(after: open) ..< close])
+            result += rest[..<open]
+            if !self.isLabel(inside), !self.isGuest(inside) { result += rest[open ... close] }
+            rest = rest[rest.index(after: close)...]
+        }
+        result += rest
+        let bare = result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return bare.isEmpty ? title : bare
+    }
+
+    private static func foldedWords(_ text: String) -> [String] {
+        return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    private static func isGuest(_ text: String) -> Bool {
+        return self.foldedWords(text).first.map { ["feat", "ft", "featuring", "with"].contains($0) } == true
+    }
+
+    /// Says where a recording was published, not which recording it is.
+    private static func isLabel(_ text: String) -> Bool {
+        let words = self.foldedWords(text)
+        guard let first = words.first else { return true }
+        if first == "from" || words.contains(where: { $0 == "remaster" || $0 == "remastered" }) || (words.count == 1 && first.count == 4 && Int(first) != nil) { return true }
+        let labels: Set<String> = [
+            "official audio", "audio", "official lyric video", "lyric video", "lyrics", "official visualizer", "visualizer", "single version", "album version", "original version", "original album version",
+            "original mix", "original", "bonus track", "explicit", "clean", "mono", "stereo", "main version", "single", "soundtrack", "original soundtrack", "original motion picture soundtrack",
+            "official video", "official music video", "official hd video", "official lyrics video", "music video", "video", "lyric", "lyrics video", "with lyrics", "official clip", "clip officiel",
+            "videoclip", "video clip", "official", "hd", "hq", "4k", "visualiser", "audio only", "full song", "topic", "премьера клипа", "премьера песни", "официальное видео", "официальныи клип",
+            "офіціине відео", "прем єра", "прем єра кліпу", "клип", "кліп", "текст", "текст песни"
+        ]
+        return labels.contains(words.joined(separator: " "))
+    }
+
     /// Episodes can be uploads of music performances as well as spoken audio.
     /// Search public video metadata (including the description), since many
     /// such recordings are not present in YouTube Music's song catalogue.
-    private static func lookupEpisode(_ track: GGMusicTrack) -> Signal<GGMusicInternetAudio.Source?, NoError> {
+    static func episodeVideo(_ track: GGMusicTrack) -> Signal<String?, NoError> {
         guard track.duration > 0 else { return .single(nil) }
         return GGMusicSongSearch.episodeVideoSearch(track.title)
-        |> mapToSignal { candidates -> Signal<GGMusicInternetAudio.Source?, NoError> in
+        |> map { candidates -> String? in
             let ranked = candidates.compactMap { candidate -> (id: String, score: Int)? in
                 guard let id = GGMusicSongSearch.videoID(of: candidate.track),
                       let score = self.episodeVideoMatchScore(reference: track, candidate: candidate) else { return nil }
                 return (id, score)
             }.sorted { $0.score > $1.score }
-            guard let best = ranked.first, ranked.dropFirst().first?.score != best.score else { return .single(nil) }
-            return self.source(videoID: best.id, matching: track, check: .strict)
+            guard let best = ranked.first, ranked.dropFirst().first?.score != best.score else { return nil }
+            return best.id
         }
         |> timeout(30.0, queue: .mainQueue(), alternate: .single(nil))
         |> then(.single(nil))
@@ -154,239 +185,6 @@ enum GGMusicYouTubeAudio {
         }
         return expectedTitle.intersection(videoTitle).count * 2 + sharedCredits * 2
             + (candidate.verified ? 12 : 0) - difference
-    }
-
-    /// The closest song row when the exact recording is missing. A remix, live
-    /// version or cover is a different recording, so the title has to name the
-    /// same song and the length, when both sides know it, has to be close.
-    private static func bestVideo(_ query: String, matching track: GGMusicTrack) -> Signal<String?, NoError> {
-        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-        guard !query.isEmpty else { return .single(nil) }
-        return GGMusicSongSearch.rawMusicSearch(query)
-        |> mapToSignal { GGMusicSongSearch.resolveDurations($0) }
-        |> mapToSignal { rows -> Signal<String?, NoError> in
-            if let videoID = self.closestVideo(rows, to: track) { return .single(videoID) }
-            // The catalogue answers with the original when it does not know a cover, which is often only a video.
-            return GGMusicSongSearch.videoSearch(query) |> map { self.closestVideo($0, to: track) }
-        }
-        |> then(.single(nil))
-        |> take(1)
-    }
-
-    private static func closestVideo(_ rows: [GGMusicTrack], to track: GGMusicTrack) -> String? {
-        var seen = Set<String>()
-        var best: (videoID: String, score: Int, difference: Double)?
-        for row in rows {
-            guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
-                  let candidate = self.candidateScore(reference: track, candidate: row) else { continue }
-            // A row whose length is outside the tolerance is a different
-            // recording (live, remix, another song with the same title):
-            // it must not be picked just because its title matches best.
-            if track.duration > 0, let difference = candidate.difference,
-               difference > GGMusicRecordingMatch.durationTolerance(Double(track.duration)) { continue }
-            let score = candidate.title * 2 + candidate.artist
-            let difference = candidate.difference ?? .infinity
-            if let current = best {
-                if score > current.score || (score == current.score && difference < current.difference) {
-                    best = (videoID, score, difference)
-                }
-            } else {
-                best = (videoID, score, difference)
-            }
-        }
-        return best?.videoID
-    }
-
-    private static func candidateScore(reference: GGMusicTrack, candidate: GGMusicTrack)
-        -> (title: Int, artist: Int, difference: Double?)? {
-        guard reference.recording != nil, candidate.recording != nil else { return nil }
-        let referenceCredits = self.credits(title: reference.title, performer: reference.performer)
-        let candidateCredits = self.credits(title: candidate.title, performer: candidate.performer)
-        guard !referenceCredits.title.isEmpty, !candidateCredits.title.isEmpty else { return nil }
-        let title: Int
-        if referenceCredits.title == candidateCredits.title {
-            title = 2
-        } else if candidateCredits.title.hasPrefix(referenceCredits.title + " ")
-            || referenceCredits.title.hasPrefix(candidateCredits.title + " ")
-            || candidateCredits.title.contains(" " + referenceCredits.title) {
-            title = 1
-        } else {
-            return nil
-        }
-        // A service row without an artist is matched by title alone; when both
-        // sides carry credits they must share at least one artist so another
-        // artist's song with the same title is never substituted.
-        let artist: Int
-        if referenceCredits.artists.isEmpty || candidateCredits.artists.isEmpty {
-            artist = 0
-        } else {
-            let shared = referenceCredits.artists.intersection(candidateCredits.artists).count
-            guard shared > 0 else { return nil }
-            artist = referenceCredits.artists == candidateCredits.artists ? 2 : 1
-        }
-        var difference: Double?
-        if reference.duration > 0, candidate.duration > 0 {
-            let delta = abs(Double(reference.duration - candidate.duration))
-            guard delta <= max(20, Double(reference.duration) * 0.25) else { return nil }
-            difference = delta
-        }
-        return (title, artist, difference)
-    }
-
-    /// The video whose YouTube Music row is the same recording as `track`.
-    private static func verifiedVideo(_ query: String, matching track: GGMusicTrack) -> Signal<String?, NoError> {
-        guard track.recording != nil else { return .single(nil) }
-        return GGMusicSongSearch.rawMusicSearch(query)
-        |> map { rows in
-            var seen = Set<String>()
-            return rows.compactMap { row -> (videoID: String, track: GGMusicTrack)? in
-                guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted,
-                      row.recording != nil, self.creditsMatch(track, row) else { return nil }
-                return (videoID, row)
-            }
-        }
-        |> mapToSignal { rows -> Signal<String?, NoError> in
-            guard !rows.isEmpty else { return .single(nil) }
-            return GGMusicSongSearch.resolveDurations(rows.map(\.track))
-            |> map { resolved in
-                // YouTube Music orders results by relevance (Top Result Song card first,
-                // then Explicit/Clean/Album rows that often share the exact same length).
-                // Pick the closest duration, keeping the higher-ranked row on < 1s ties.
-                var best: (videoID: String, score: GGMusicRecordingMatch)?
-                for (row, candidate) in zip(rows, resolved) {
-                    guard let score = self.score(duration: candidate.duration, reference: track) else { continue }
-                    if let current = best {
-                        if current.score.durationDifference - score.durationDifference >= 1.0 {
-                            best = (row.videoID, score)
-                        }
-                    } else {
-                        best = (row.videoID, score)
-                    }
-                }
-                return best?.videoID
-            }
-        }
-        |> then(.single(nil))
-        |> take(1)
-    }
-
-    /// Services disagree about where a featured artist or soundtrack tag is
-    /// written: Spotify writes "Lose My Mind (feat. Doja Cat) [From F1® The Movie]"
-    /// or puts guests in the artist column, while YouTube Music writes "Lose My
-    /// Mind" with "Don Toliver & Doja Cat". Musical qualifiers (live, remix,
-    /// acoustic, slowed, etc.) remain part of `title` so different versions do
-    /// not collide.
-    static func creditsMatch(_ reference: GGMusicTrack, _ candidate: GGMusicTrack) -> Bool {
-        let referenceParts = self.credits(title: reference.title, performer: reference.performer)
-        let candidateParts = self.credits(title: candidate.title, performer: candidate.performer)
-        guard !referenceParts.title.isEmpty, referenceParts.title == candidateParts.title else { return false }
-        // A row without an artist credit is compared by its title; when both
-        // sides name artists they still have to describe the same credit set.
-        if referenceParts.artists.isEmpty || candidateParts.artists.isEmpty { return true }
-        return referenceParts.artists == candidateParts.artists
-    }
-
-    private static func credits(title rawTitle: String, performer rawPerformer: String) -> (title: String, artists: Set<String>) {
-        func foldWords(_ text: String) -> [String] {
-            return text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-                .map(String.init)
-        }
-        var extraArtists: [String] = []
-        var strippedTitle = ""
-        var index = rawTitle.startIndex
-        while index < rawTitle.endIndex {
-            let ch = rawTitle[index]
-            if ch == "(" || ch == "[" {
-                let closing: Character = ch == "(" ? ")" : "]"
-                if let end = rawTitle[rawTitle.index(after: index)...].firstIndex(of: closing) {
-                    let inside = String(rawTitle[rawTitle.index(after: index) ..< end])
-                    let words = foldWords(inside)
-                    if let first = words.first, ["feat", "ft", "featuring", "with"].contains(first) {
-                        extraArtists.append(contentsOf: words.dropFirst())
-                    } else if words.first == "from"
-                        || words == ["official", "audio"]
-                        || words == ["audio"]
-                        || words == ["official", "lyric", "video"]
-                        || words == ["lyric", "video"]
-                        || words == ["lyrics"]
-                        || words == ["official", "visualizer"]
-                        || words == ["visualizer"] {
-                        // Drop pure soundtrack / upload labels while preserving musical qualifiers.
-                    } else {
-                        strippedTitle.append(" ")
-                        strippedTitle.append(inside)
-                    }
-                    index = rawTitle.index(after: end)
-                    continue
-                }
-            }
-            strippedTitle.append(ch)
-            index = rawTitle.index(after: index)
-        }
-        var titleTokens = foldWords(strippedTitle)
-        if let featIndex = titleTokens.firstIndex(where: { ["feat", "ft", "featuring"].contains($0) }) {
-            extraArtists.append(contentsOf: titleTokens[(featIndex + 1)...])
-            titleTokens = Array(titleTokens[..<featIndex])
-        }
-        let performerTokens = foldWords(rawPerformer)
-        return (titleTokens.joined(separator: " "), Set(performerTokens + extraArtists))
-    }
-
-    private static func score(duration: Int, reference: GGMusicTrack) -> GGMusicRecordingMatch? {
-        guard reference.duration > 0, duration > 0 else { return nil }
-        let difference = abs(Double(reference.duration - duration))
-        guard difference <= GGMusicRecordingMatch.durationTolerance(Double(reference.duration)) else { return nil }
-        return GGMusicRecordingMatch(sameISRC: false, durationDifference: difference)
-    }
-
-    /// Other recordings of the same song, for the listener to choose from when
-    /// the exact one is not found. They are never substituted silently.
-    static func suggestions(_ track: GGMusicTrack) -> Signal<[GGMusicTrack], NoError> {
-        guard track.canSearchFullAudio, track.recording != nil else { return .single([]) }
-        let query = String((track.title + " " + track.performer).trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-        let catalogue = GGMusicSongSearch.rawMusicSearch(query) |> mapToSignal { GGMusicSongSearch.resolveDurations($0) }
-        return combineLatest(catalogue, GGMusicSongSearch.videoSearch(query))
-        |> map { self.similarRecordings($0 + $1, to: track) }
-        |> timeout(11.0, queue: .mainQueue(), alternate: .single([]))
-        |> then(.single([]))
-        |> take(1)
-    }
-
-    /// The same song comes first by its artist, then by the words that describe
-    /// the version ("1950s Soul"), then by its length.
-    static func similarRecordings(_ rows: [GGMusicTrack], to track: GGMusicTrack) -> [GGMusicTrack] {
-        func words(_ title: String) -> [String] {
-            return self.credits(title: title, performer: "").title.split(separator: " ").map(String.init)
-        }
-        let own = words(track.title)
-        // "Song - 1950s Soul" and "Song (1950s Soul)" both name the song first.
-        var name = own
-        for mark in [" - ", " \u{2013} ", " \u{2014} ", "(", "["] {
-            guard let range = track.title.range(of: mark) else { continue }
-            let start = words(String(track.title[..<range.lowerBound]))
-            if !start.isEmpty, start.count < name.count { name = start }
-        }
-        guard !name.isEmpty else { return [] }
-        let version = Set(own).subtracting(name)
-        let artists = self.credits(title: track.title, performer: track.performer).artists
-        let otherThanSongs = Set(["reaction", "karaoke", "tutorial", "mashup"]).subtracting(own)
-
-        var seen = Set<String>()
-        let similar = rows.enumerated().compactMap { index, row -> (row: GGMusicTrack, score: Int, difference: Int, index: Int)? in
-            guard let videoID = GGMusicSongSearch.videoID(of: row), seen.insert(videoID).inserted, row.duration > 0 else { return nil }
-            let title = words(row.title)
-            guard (" " + title.joined(separator: " ") + " ").contains(" " + name.joined(separator: " ") + " "),
-                  otherThanSongs.isDisjoint(with: title) else { return nil }
-            if track.duration > 0, row.duration * 2 < track.duration || row.duration > track.duration * 2 { return nil }
-            let sameArtist = !artists.isDisjoint(with: self.credits(title: row.title, performer: row.performer).artists)
-            return (row, version.intersection(title).count + (sameArtist ? 2 : 0), abs(row.duration - track.duration), index)
-        }
-        return similar.sorted {
-            if $0.score != $1.score { return $0.score > $1.score }
-            if track.duration > 0, $0.difference != $1.difference { return $0.difference < $1.difference }
-            return $0.index < $1.index
-        }.prefix(5).map(\.row)
     }
 
     /// How strictly to enforce the service row's length against YouTube's own
@@ -440,7 +238,7 @@ enum GGMusicYouTubeAudio {
             mustReject = track.duration > 0 && score == nil
         }
         guard !mustReject else { return nil }
-        let stream = Stream(videoID: videoID, itag: format.itag, length: format.contentLength,
+        let stream = Stream(videoID: videoID, itag: format.itag, length: format.contentLength, duration: details.duration,
                             fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
         return GGMusicInternetAudio.Source(url: format.url, fileExtension: format.fileExtension,
                                            filename: self.filename(track.title, extension: format.fileExtension),
@@ -454,7 +252,7 @@ enum GGMusicYouTubeAudio {
         return "\(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))).\(fileExtension)"
     }
 
-    private static func allows(_ url: URL, mediaID: String?) -> Bool {
+    static func allows(_ url: URL, mediaID: String?) -> Bool {
         guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
               host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"),
               url.path == "/videoplayback", let mediaID,
@@ -473,6 +271,45 @@ enum GGMusicYouTubeAudio {
     }
 
     // MARK: - Player
+
+    /// The address of an upload's sound, or why it is not given.
+    static func stream(videoID: String, preferredItag: Int? = nil) -> Signal<Stream, GGMusicRefusal> {
+        guard let request = self.playerRequest(videoID: videoID) else { return .fail(.unavailable) }
+        let answer = GGNetwork.shared.fetch(request)
+        |> mapError { _ in GGMusicRefusal.network }
+        |> mapToSignal { response -> Signal<Stream, GGMusicRefusal> in
+            guard let data = response.data else { return .fail(.network) }
+            guard let details = self.details(from: data) else { return .fail(self.refusal(in: data)) }
+            let format = details.formats.first(where: { $0.itag == preferredItag && $0.mimeType.hasPrefix("audio/mp4") }) ?? self.bestFormat(in: details.formats)
+            guard let format, self.allows(format.url, mediaID: format.mediaID) else { return .fail(.unavailable) }
+            var stream = Stream(videoID: videoID, itag: format.itag, length: format.contentLength, duration: details.duration,
+                                fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
+            stream.light = details.formats.filter { $0.mimeType.hasPrefix("audio/mp4") && $0.fileExtension == "m4a" && $0.contentLength > 0 && self.allows($0.url, mediaID: $0.mediaID) }
+                .min { $0.contentLength < $1.contentLength }.map { ($0.url, $0.contentLength, $0.mediaID) }
+            return .single(stream)
+        }
+        |> timeout(8.0, queue: .mainQueue(), alternate: .fail(.network))
+        return answer
+        |> `catch` { refusal -> Signal<Stream, GGMusicRefusal> in
+            // A dropped connection gets one more try.
+            return refusal == .network ? answer |> delay(0.7, queue: .mainQueue()) : .fail(refusal)
+        }
+    }
+
+    /// `playabilityStatus` of a response without any sound.
+    static func refusal(in data: Data) -> GGMusicRefusal {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let playability = root["playabilityStatus"] as? [String: Any], let status = playability["status"] as? String else { return .network }
+        let reason = ((playability["reason"] as? String) ?? "").lowercased()
+        switch status {
+        case "AGE_CHECK_REQUIRED", "AGE_VERIFICATION_REQUIRED", "CONTENT_CHECK_REQUIRED": return .ageRestricted
+        case "LOGIN_REQUIRED":
+            // The same status asks a busy network to prove that it is not a robot.
+            if reason.contains("bot") { return .network }
+            return reason.contains("private") ? .unavailable : .ageRestricted
+        default: return reason.contains("age") && !reason.contains("page") ? .ageRestricted : .unavailable
+        }
+    }
 
     private static func player(videoID: String) -> Signal<Details?, NoError> {
         guard let request = self.playerRequest(videoID: videoID) else { return .single(nil) }
@@ -539,7 +376,7 @@ enum GGMusicYouTubeAudio {
         let format = details.formats.first(where: { $0.itag == preferredItag && $0.mimeType.hasPrefix("audio/mp4") })
             ?? self.bestFormat(in: details.formats)
         guard let format else { return nil }
-        return Stream(videoID: videoID, itag: format.itag, length: format.contentLength,
+        return Stream(videoID: videoID, itag: format.itag, length: format.contentLength, duration: details.duration,
                       fileExtension: format.fileExtension, url: format.url, mediaID: format.mediaID)
     }
 
@@ -567,6 +404,15 @@ enum GGMusicYouTubeAudio {
                     var refreshes = 0
                     var failedOffset: Int64?
                     var chunks = 0
+                    // The song starts when all of it is here, so its parts are asked for side by side. What is refused is left
+                    // to the careful loop below.
+                    while offset < stream.length, let parts = await self.fetchChunks(of: current, from: offset) {
+                        guard lease.isActive else { throw CancellationError() }
+                        for part in parts {
+                            try handle.write(contentsOf: part)
+                            offset += Int64(part.count)
+                        }
+                    }
                     while offset < stream.length {
                         guard lease.isActive else { throw CancellationError() }
                         guard chunks < self.maximumChunks else { throw Failure.truncated }
@@ -634,10 +480,50 @@ enum GGMusicYouTubeAudio {
 
     private static func fetchChunk(url: URL, start: Int64, end: Int64, mediaID: String?) async throws -> Data {
         guard self.allows(url, mediaID: mediaID) else { throw Failure.unsafeURL }
-        let request = GGNetworkRequest(url: url, maxBytes: Int(self.chunkBytes), allowedHosts: ["*.googlevideo.com"],
-                                       userAgent: self.clientUserAgent,
-                                       headerFields: ["Range": "bytes=\(start)-\(end)", "Accept-Encoding": "identity"])
-        return try await self.fetch(request)
+        return try await self.fetch(self.rangeRequest(url: url, start: start, end: end))
+    }
+
+    /// The next few parts of the file in their order, or nil when one of them was not given.
+    private static func fetchChunks(of stream: Stream, from offset: Int64) async -> [Data]? {
+        let starts = stride(from: offset, to: min(stream.length, offset + 4 * self.chunkBytes), by: Int64.Stride(self.chunkBytes))
+        return await withTaskGroup(of: (Int64, Data?).self) { group in
+            for start in starts {
+                let end = min(stream.length, start + self.chunkBytes) - 1
+                group.addTask {
+                    let data = try? await self.fetchChunk(url: stream.url, start: start, end: end, mediaID: stream.mediaID)
+                    return (start, data.flatMap { Int64($0.count) == end - start + 1 ? $0 : nil })
+                }
+            }
+            var parts: [Int64: Data] = [:]
+            for await (start, data) in group {
+                guard let data else {
+                    group.cancelAll()
+                    return nil
+                }
+                parts[start] = data
+            }
+            return parts.sorted { $0.key < $1.key }.map(\.value)
+        }
+    }
+
+    /// All of the sound in its lowest quality, in a file that the caller deletes.
+    static func lightFile(of stream: Stream) async -> URL? {
+        guard let light = stream.light, light.length <= 12 * 1_024 * 1_024 else { return nil }
+        let sound = Stream(videoID: stream.videoID, itag: 0, length: light.length, duration: stream.duration, fileExtension: "m4a", url: light.url, mediaID: light.mediaID)
+        var data = Data()
+        while Int64(data.count) < sound.length {
+            guard !Task.isCancelled, let parts = await self.fetchChunks(of: sound, from: Int64(data.count)) else { return nil }
+            for part in parts { data.append(part) }
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
+        do { try data.write(to: file) } catch { return nil }
+        return file
+    }
+
+    static func rangeRequest(url: URL, start: Int64, end: Int64) -> GGNetworkRequest {
+        return GGNetworkRequest(url: url, maxBytes: Int(self.chunkBytes), allowedHosts: ["*.googlevideo.com"],
+                                userAgent: self.clientUserAgent,
+                                headerFields: ["Range": "bytes=\(start)-\(end)", "Accept-Encoding": "identity"])
     }
 
     /// DASH audio arrives as a fragmented `.m4a` whose `moov` repeats the track

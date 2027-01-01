@@ -220,28 +220,6 @@ enum GGSettingsAssistantResolution {
     case unavailable
 }
 
-private func ggSettingsAssistantCapabilities(_ row: GGMenuRow?, menu: GGMenuContext) -> String {
-    guard let row, row.isEnabled?(menu) != false else { return "find" }
-    switch row.kind {
-    case let .toggle(binding), let .expandableGroup(binding, _):
-        return "find/on/off; current: \(binding.value(in: menu) ? "on" : "off")"
-    case let .slider(binding, bounds, step, _):
-        return "find/set/up/down; range: \(bounds.lowerBound)...\(bounds.upperBound); step: \(step); current: \(binding.value(in: menu))"
-    case let .choice(binding, options), let .discreteChoice(binding, options):
-        let labels = options.prefix(5).map { $0.title() }.joined(separator: ", ")
-        let value = binding.value(in: menu)
-        let current = options.first(where: { $0.value == value })?.title() ?? ""
-        return "find/set; options: \(labels); current: \(current)"
-    case let .cards(binding, options):
-        let labels = options.prefix(5).map { $0.title() }.joined(separator: ", ")
-        let value = binding.value(in: menu)
-        let current = options.first(where: { $0.value == value })?.title() ?? ""
-        return "find/set; options: \(labels); current: \(current)"
-    default:
-        return "find"
-    }
-}
-
 private let ggAssistantTranslatedLabelsLock = NSLock()
 private var ggAssistantTranslatedLabelsCache: [String: [String: [String]]] = [:]
 
@@ -287,11 +265,9 @@ func ggSettingsAssistantLocalCandidates(_ input: String, menu: GGMenuContext) ->
     let ranked = GGSettingsAssistantModel.rankForLookup(subject, in: candidates)
     return ranked.prefix(6).compactMap { match in
         guard let entry = byId[match.id] else { return nil }
-        let row = entry.focusRowId.flatMap { GGMenuStorage.shared.rowsById[$0] }
-        let path = (entry.path + [entry.title]).joined(separator: " › ")
-        let variants = (ggSettingsAssistantAliases[entry.id] ?? []).prefix(2).joined(separator: ", ")
-        let capabilities = ggSettingsAssistantCapabilities(row, menu: menu)
-        let description = "\(path.prefix(96)) [\(capabilities.prefix(100))] \(variants.prefix(44))"
+        // What it is called and how people speak of it.
+        let words = ((GGSettingsAssistantKnowledge.nicknames[entry.id] ?? []) + (GGSettingsAssistantKnowledge.hiddenThings[entry.id] ?? []) + (ggSettingsAssistantAliases[entry.id] ?? [])).prefix(3).joined(separator: ", ")
+        let description = "\(entry.title.prefix(60)): \(words.prefix(110))"
         return (entry, description)
     }
 }
@@ -390,6 +366,87 @@ func ggSettingsAssistantNamedOption(_ command: GGSettingsAssistantCommand, menu:
     return nil
 }
 
+struct GGSettingsAssistantFound {
+    enum Target {
+        case setting(GGMenuSearchEntry)
+        /// Opened, not changed.
+        case telegram(GGSettingsAssistantKnowledge.TelegramPlace)
+    }
+
+    struct Match {
+        let target: Target
+        let operation: GGSettingsAssistantCommand.Operation
+    }
+
+    let matches: [Match]
+    let isSure: Bool
+}
+
+private var ggAssistantCatalogue: (key: String, value: GGSettingsAssistantReader.Catalogue)?
+
+/// Main thread. Every language's names of the settings are in it at once.
+private func ggSettingsAssistantCatalogue(_ entries: [GGMenuSearchEntry], menu: GGMenuContext) -> GGSettingsAssistantReader.Catalogue {
+    let key = "\(menu.accountID.rawValue)|\(GGMenuStorage.shared.revision)|\(GGSettingsStore.shared.currentRevision)|\(GGLocalization.shared.languageCode)"
+    if let ggAssistantCatalogue, ggAssistantCatalogue.key == key { return ggAssistantCatalogue.value }
+    var names: [String: [String]] = [:], details: [String: [String]] = [:]
+    for language in Set(["uk", "ru", "en", GGLocalization.shared.languageCode]) {
+        for entry in ggMenuSearchIndex(menuContext: menu, labelsIn: language) {
+            names[entry.id, default: []].append(entry.title)
+            details[entry.id, default: []] += entry.keywords + entry.path
+        }
+    }
+    // A row that opens a screen of its own is in the index by the screen's name, and in the handbook by the row's.
+    var openers: [String: String] = [:]
+    for row in GGMenuStorage.shared.rowsById.values {
+        if case let .tab(tabId) = row.kind { openers["tab." + tabId.rawValue] = row.id }
+    }
+    let settings = entries.compactMap { entry -> GGSettingsAssistantReader.Setting? in
+        if entry.focusRowId == nil {
+            return GGSettingsAssistantReader.Setting(
+                id: entry.id, kind: .place,
+                names: (names[entry.id] ?? []) + (openers[entry.id].flatMap { GGSettingsAssistantKnowledge.nicknames[$0] } ?? []),
+                details: details[entry.id] ?? []
+            )
+        }
+        // The tabs of the bar have a reader of their own.
+        guard !entry.id.hasPrefix("interface.tabBar.tab."), let row = entry.focusRowId.flatMap({ GGMenuStorage.shared.rowsById[$0] }), row.isEnabled?(menu) != false else { return nil }
+        let kind: GGSettingsAssistantReader.Setting.Kind
+        switch row.kind {
+        case .toggle, .expandableGroup: kind = .flag
+        case .slider: kind = .number
+        case .choice, .discreteChoice, .cards: kind = .choice
+        // A button or a screen: it is shown, and the person presses it.
+        case .action, .tab, .expandableList: kind = .place
+        default: return nil
+        }
+        let titles = names[entry.id] ?? [], nameHidden = kind == .flag && GGSettingsAssistantReader.Setting.titlesNameHidden(id: entry.id, titles: titles)
+        return GGSettingsAssistantReader.Setting(
+            id: entry.id, kind: kind,
+            names: (nameHidden ? [] : titles) + (ggSettingsAssistantAliases[entry.id] ?? []) + (GGSettingsAssistantKnowledge.nicknames[entry.id] ?? []),
+            hides: (nameHidden ? titles : []) + (GGSettingsAssistantKnowledge.hiddenThings[entry.id] ?? []), details: details[entry.id] ?? []
+        )
+    }
+    let places = GGSettingsAssistantKnowledge.telegram.map { GGSettingsAssistantReader.Setting(id: "tg." + $0.id, kind: .place, names: $0.names, details: []) }
+    let catalogue = GGSettingsAssistantReader.Catalogue(settings + places)
+    ggAssistantCatalogue = (key, catalogue)
+    return catalogue
+}
+
+/// What a free phrase is about: a setting of FlashGram or a place in Telegram's own.
+func ggSettingsAssistantRead(_ input: String, operation: GGSettingsAssistantCommand.Operation? = nil, menu: GGMenuContext) -> GGSettingsAssistantFound? {
+    let entries = ggMenuSearchIndex(menuContext: menu)
+    guard let reading = GGSettingsAssistantReader.read(input, operation: operation, in: ggSettingsAssistantCatalogue(entries, menu: menu)) else { return nil }
+    var matches: [GGSettingsAssistantFound.Match] = []
+    for match in reading.matches {
+        if let entry = entries.first(where: { $0.id == match.id }) {
+            matches.append(GGSettingsAssistantFound.Match(target: .setting(entry), operation: match.operation))
+        } else if let place = GGSettingsAssistantKnowledge.telegram.first(where: { "tg." + $0.id == match.id }) {
+            matches.append(GGSettingsAssistantFound.Match(target: .telegram(place), operation: .find))
+        }
+    }
+    return matches.isEmpty ? nil : GGSettingsAssistantFound(matches: matches, isSure: reading.isSure)
+}
+
 enum GGSettingsAssistantEdit {
     case operation(GGSettingsAssistantCommand.Operation)
     /// Exactly this value: a control of a card, or a change taken back.
@@ -404,9 +461,10 @@ struct GGSettingsAssistantOutcome {
     let change: GGSettingsAssistantMessage.Change?
 }
 
-/// `completed` may come later, after the menu's code was entered, or never.
-func ggSettingsAssistantPerform(_ edit: GGSettingsAssistantEdit, entry: GGMenuSearchEntry, menu: GGMenuContext, completed: @escaping (GGSettingsAssistantOutcome) -> Void) {
-    let failure = GGSettingsAssistantOutcome(isDone: false, text: GGStrings.Menu.Assistant.invalidValue, note: GGStrings.Menu.Assistant.invalidValue, change: nil)
+/// `completed` may come later, after the menu's code was entered, or never. The outcome is said in `language`.
+func ggSettingsAssistantPerform(_ edit: GGSettingsAssistantEdit, entry: GGMenuSearchEntry, menu: GGMenuContext, language: String, completed: @escaping (GGSettingsAssistantOutcome) -> Void) {
+    let invalid = GGLocalization.shared.withLookupLanguage(language) { GGStrings.Menu.Assistant.invalidValue }
+    let failure = GGSettingsAssistantOutcome(isDone: false, text: invalid, note: invalid, change: nil)
     guard let rowId = entry.focusRowId else {
         completed(failure)
         return
@@ -443,21 +501,19 @@ func ggSettingsAssistantPerform(_ edit: GGSettingsAssistantEdit, entry: GGMenuSe
                 return nil
             }
         }
-        guard let after = ggSettingsAssistantValue(row, menu: freshMenu), let title = ggSettingsAssistantTitle(after, row: row) else {
-            completed(failure)
-            return nil
+        let outcome = GGLocalization.shared.withLookupLanguage(language) { () -> GGSettingsAssistantOutcome? in
+            guard let after = ggSettingsAssistantValue(row, menu: freshMenu), let title = ggSettingsAssistantTitle(after, row: row) else { return nil }
+            let note = after == before ? GGStrings.Menu.Assistant.already : GGStrings.Menu.Assistant.done
+            var lines = [note, GGStrings.Menu.Assistant.result(setting: row.title(), value: title)]
+            if row.anyBindings.first?.isPendingRestart(freshMenu) == true { lines.append(GGStrings.Core.requiresRestartFooter) }
+            return GGSettingsAssistantOutcome(
+                isDone: true,
+                text: lines.joined(separator: "\n"),
+                note: note,
+                change: after == before ? nil : .init(rowId: rowId, before: before, after: after)
+            )
         }
-        var note: String? = after == before ? GGStrings.Menu.Assistant.already : nil
-        if row.anyBindings.first?.isPendingRestart(freshMenu) == true {
-            note = GGStrings.Core.requiresRestartFooter
-        }
-        let text = GGStrings.Menu.Assistant.result(setting: row.title(), value: title)
-        completed(GGSettingsAssistantOutcome(
-            isDone: true,
-            text: note.map { text + "\n" + $0 } ?? text,
-            note: note,
-            change: after == before ? nil : .init(rowId: rowId, before: before, after: after)
-        ))
+        completed(outcome ?? failure)
         return nil
     })
 }

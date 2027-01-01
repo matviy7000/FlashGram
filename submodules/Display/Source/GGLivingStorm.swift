@@ -14,7 +14,6 @@ final class GGLivingStorm {
     let layer = CALayer()
     /// Lit clouds move with the sky they belong to.
     private let lights = CALayer()
-    private weak var sky: CALayer?
     private let strike = CALayer()
     private let glow = CALayer()
     private let bank = CALayer()
@@ -27,14 +26,10 @@ final class GGLivingStorm {
     private var size: CGSize = .zero
     private var timer: Timer?
     private var intensity: Double = 0.0
-    private var tillStrike = 2
-    private var nextRun: CFTimeInterval = 0.0
-    private var lastCell = -1
-    private var lastStrike = -1
+    private var random = GGFlashStormRandom(seed: 0)
     private(set) var isRunning = false
 
     init(sky: CALayer) {
-        self.sky = sky
         sky.addSublayer(self.lights)
         for layer in [self.strike, self.glow, self.bank, self.smoke, self.embers, self.streak] {
             self.layer.addSublayer(layer)
@@ -61,6 +56,7 @@ final class GGLivingStorm {
         self.cells = []
         self.layer.isHidden = art == nil
         self.lights.isHidden = art == nil
+        self.layer.transform = CATransform3DIdentity
         self.layer.frame = CGRect(origin: .zero, size: size)
         guard let art else { return }
         self.cells = art.cells.map { cell in
@@ -84,6 +80,13 @@ final class GGLivingStorm {
         self.streak.transform = isReverse ? CATransform3DMakeScale(-1.0, 1.0, 1.0) : CATransform3DIdentity
     }
 
+    /// Fits a window that is being resized, until there are pictures of its new size.
+    func stretch(x: CGFloat, y: CGFloat) {
+        self.layer.anchorPoint = .zero
+        self.layer.position = .zero
+        self.layer.transform = CATransform3DMakeScale(x, y, 1.0)
+    }
+
     /// Two copies side by side: when the first has left, the second is where it was.
     private func fill(_ parent: CALayer, with tile: GGLivingStormArt.Tile, sideways: Bool) {
         while (parent.sublayers?.count ?? 0) < 2 { parent.addSublayer(CALayer()) }
@@ -105,21 +108,15 @@ final class GGLivingStorm {
         self.flow(self.smoke, "x", by: art.smoke.size.width * (mirrored ? -1.0 : 1.0), speed: 30.0)
         self.flow(self.embers, "y", by: -art.embers.size.height, speed: 26.0)
         // The clouds breathe as well as pass: they thicken over one part of the sky and thin out over another.
-        self.breathe(self.bank, "opacity", from: 1.0, to: 0.80, period: 13.0)
-        self.breathe(self.smoke, "opacity", from: 0.60, to: 1.0, period: 9.0)
-        // The sky behind them is wider than the screen by 8% on either side.
-        if let sky = self.sky {
-            self.breathe(sky, "transform.translation.x", from: Float(self.size.width * 0.07), to: Float(-self.size.width * 0.07), period: 26.0)
-        }
-        self.nextRun = CACurrentMediaTime() + Double.random(in: 5.0 ... 9.0)
-        if intensity > 0.0 { self.schedule(after: 0.35) }
+        Self.breathe(self.bank, "opacity", from: 1.0, to: 0.80, period: 13.0)
+        Self.breathe(self.smoke, "opacity", from: 0.60, to: 1.0, period: 9.0)
+        if intensity > 0.0 { self.schedule(after: CACurrentMediaTime() + 0.30) }
     }
 
     func stop() {
         self.timer?.invalidate()
         self.timer = nil
         self.isRunning = false
-        self.sky?.removeAnimation(forKey: "breath")
         for layer in [self.strike, self.glow, self.bank, self.smoke, self.embers, self.streak] + self.cells.flatMap({ [$0.light, $0.arc] }) {
             layer.removeAllAnimations()
         }
@@ -134,11 +131,16 @@ final class GGLivingStorm {
         flow.repeatCount = .infinity
         flow.preferredFrameRateRange = Self.clock
         // Wherever the last screen left off: the storm does not begin again with every chat.
-        flow.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: flow.duration)
+        flow.followStormClock(on: layer)
         layer.add(flow, forKey: "flow")
     }
 
-    private func breathe(_ layer: CALayer, _ key: String, from: Float, to: Float, period: CFTimeInterval) {
+    /// The sky behind the clouds is wider than the screen by 8% on either side.
+    static func breathe(_ sky: CALayer, width: CGFloat) {
+        self.breathe(sky, "transform.translation.x", from: Float(width * 0.07), to: Float(-width * 0.07), period: 26.0)
+    }
+
+    private static func breathe(_ layer: CALayer, _ key: String, from: Float, to: Float, period: CFTimeInterval) {
         let breath = CABasicAnimation(keyPath: key)
         breath.fromValue = from
         breath.toValue = to
@@ -146,62 +148,55 @@ final class GGLivingStorm {
         breath.autoreverses = true
         breath.repeatCount = .infinity
         breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        breath.preferredFrameRateRange = Self.clock
-        breath.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: period * 2.0)
+        breath.preferredFrameRateRange = self.clock
+        breath.followStormClock(on: layer)
         layer.add(breath, forKey: "breath")
     }
 
     // MARK: Lightning
 
-    private func schedule(after interval: TimeInterval) {
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in self?.tick() }
-        timer.tolerance = 0.12
+    /// By a clock and with chances that are the same for every storm on the screen: a lightning over both sides of a split
+    /// window is one lightning. A weaker storm is a slower one, not only a paler one.
+    private func schedule(after now: CFTimeInterval) {
+        let beat = GGFlashStormBeat.next(after: now, period: 1.5 * (1.9 - 0.9 * self.intensity))
+        let timer = Timer(timeInterval: max(0.0, beat.time - CACurrentMediaTime()), repeats: false) { [weak self] _ in self?.tick(beat) }
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    private func tick() {
+    private func tick(_ beat: GGFlashStormBeat) {
         guard self.isRunning, let art = self.art, !self.cells.isEmpty else { return }
-        // A weaker storm is a slower one, not only a paler one.
-        self.schedule(after: Double.random(in: 0.75 ... 2.3) * (1.9 - 0.9 * self.intensity))
-        self.tillStrike -= 1
-        if self.tillStrike <= 0 {
-            self.tillStrike = Int.random(in: 2 ... 4)
-            self.hit(art)
+        self.schedule(after: beat.time + 0.05)
+        self.random = GGFlashStormRandom(seed: beat.index &+ 1)
+        if beat.index.isMultiple(of: 3) {
+            // Each strike in its turn, so that none comes twice in a row.
+            self.hit(art, index: Int((beat.index / 3) % UInt64(art.strikes.count)))
         } else {
-            var index = Int.random(in: 0 ..< self.cells.count - 1)
-            if index >= self.lastCell, self.lastCell >= 0 { index += 1 }
-            self.light(index, art: art, strength: Double.random(in: 0.62 ... 0.95), after: 0.0, hasArc: Double.random(in: 0.0 ... 1.0) < 0.72)
+            let index = Int.random(in: 0 ..< self.cells.count, using: &self.random)
+            self.light(index, art: art, strength: Double.random(in: 0.62 ... 0.95, using: &self.random), after: 0.0, hasArc: Double.random(in: 0.0 ... 1.0, using: &self.random) < 0.72)
         }
-        let now = CACurrentMediaTime()
-        if now >= self.nextRun {
-            self.nextRun = now + Double.random(in: 11.0 ... 19.0) * (1.7 - 0.7 * self.intensity)
-            self.run()
-        }
+        if beat.index % 10 == 4 { self.run() }
     }
 
     /// One cloud from inside, and sometimes the one next to it as the discharge goes on.
     private func light(_ index: Int, art: GGLivingStormArt, strength: Double, after delay: Double, hasArc: Bool, goesOn: Bool = true) {
-        self.lastCell = index
-        let duration = Double.random(in: 0.75 ... 1.25)
+        let duration = Double.random(in: 0.75 ... 1.25, using: &self.random)
         self.flicker(self.cells[index].light, strength: strength, duration: duration, delay: delay)
         if hasArc { self.flicker(self.cells[index].arc, strength: min(1.0, strength + 0.15), duration: duration * 0.72, delay: delay + 0.04) }
-        guard goesOn, Double.random(in: 0.0 ... 1.0) < 0.55 else { return }
+        guard goesOn, Double.random(in: 0.0 ... 1.0, using: &self.random) < 0.55 else { return }
         let middle = CGPoint(x: art.cells[index].frame.midX, y: art.cells[index].frame.midY)
         let others = art.cells.indices.filter { $0 != index }.sorted { a, b in
             hypot(art.cells[a].frame.midX - middle.x, art.cells[a].frame.midY - middle.y) < hypot(art.cells[b].frame.midX - middle.x, art.cells[b].frame.midY - middle.y)
         }
-        if let next = others.prefix(2).randomElement() {
-            self.light(next, art: art, strength: strength * 0.72, after: delay + Double.random(in: 0.12 ... 0.26), hasArc: Bool.random(), goesOn: false)
+        if let next = others.prefix(2).randomElement(using: &self.random) {
+            self.light(next, art: art, strength: strength * 0.72, after: delay + Double.random(in: 0.12 ... 0.26, using: &self.random), hasArc: Bool.random(using: &self.random), goesOn: false)
         }
     }
 
     /// Down to the city, out of the cloud that it starts in.
-    private func hit(_ art: GGLivingStormArt) {
-        var index = Int.random(in: 0 ..< art.strikes.count)
-        if index == self.lastStrike { index = (index + 1) % art.strikes.count }
-        self.lastStrike = index
-        let strike = art.strikes[index], mirrored = Bool.random(), width = self.size.width
+    private func hit(_ art: GGLivingStormArt, index: Int) {
+        let strike = art.strikes[index], mirrored = Bool.random(using: &self.random), width = self.size.width
         func side(_ x: CGFloat) -> CGFloat { return mirrored ? width - x : x }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -224,7 +219,7 @@ final class GGLivingStorm {
 
     /// Two or three peaks that die away. Never more: quick flashing is hard on the eyes, and for some people dangerous.
     private func flicker(_ layer: CALayer, strength: Double, duration: Double, delay: Double) {
-        let peak = strength * (0.35 + 0.65 * self.intensity), second = Double.random(in: 0.45 ... 0.75), third = Double.random(in: 0.12 ... 0.34)
+        let peak = strength * (0.35 + 0.65 * self.intensity), second = Double.random(in: 0.45 ... 0.75, using: &self.random), third = Double.random(in: 0.12 ... 0.34, using: &self.random)
         let flicker = CAKeyframeAnimation(keyPath: "opacity")
         flicker.values = [0.0, peak, peak * 0.28, peak * second, peak * 0.20, peak * third, 0.0]
         flicker.keyTimes = [0.0, 0.07, 0.20, 0.36, 0.52, 0.66, 1.0]
@@ -237,7 +232,7 @@ final class GGLivingStorm {
     /// The speedster, behind the nearest houses.
     private func run() {
         guard let art = self.art else { return }
-        let reach = art.streak.size.width, height = self.size.height * CGFloat.random(in: 0.80 ... 0.89), mirrored = self.streak.transform.m11 < 0.0
+        let reach = art.streak.size.width, height = self.size.height * CGFloat.random(in: 0.80 ... 0.89, using: &self.random), mirrored = self.streak.transform.m11 < 0.0
         let from = CGPoint(x: -reach * 0.5, y: height), to = CGPoint(x: self.size.width + reach * 0.6, y: height - 10.0)
         let run = CABasicAnimation(keyPath: "position")
         run.fromValue = NSValue(cgPoint: mirrored ? CGPoint(x: self.size.width - from.x, y: from.y) : from)

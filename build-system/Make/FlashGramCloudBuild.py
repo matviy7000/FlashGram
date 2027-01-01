@@ -19,6 +19,8 @@ FIXTURE_BUNDLE_ID = 'com.local.telegram'
 FIXTURE_TEAM_ID = 'C67CF9S4VU'
 APP_ROOT = 'Payload/Telegram.app/'
 APP_INFO_PLIST = APP_ROOT + 'Info.plist'
+# The extensions of a package with widgets (//Telegram:sideloadWidgets), by the end of their bundle identifiers.
+EXTENSIONS = {'.Widget': 'com.apple.widgetkit-extension', '.Share': 'com.apple.share-services'}
 
 
 def build_configuration(env, template):
@@ -69,15 +71,15 @@ def package_ipa(ipa, destination, env, build_number, *, include_widgets=False):
             raise ValueError('Packaging expects an unsigned FlashGram sideload app.')
         if names.count(APP_INFO_PLIST) != 1:
             raise ValueError('The FlashGram package must contain exactly one app Info.plist.')
-        if len(extension_plists) != int(include_widgets):
+        expected = {configuration['bundle_id'] + suffix: point for suffix, point in EXTENSIONS.items()} if include_widgets else {}
+        if len(extension_plists) != len(expected):
             raise ValueError('The IPA has an unexpected number of extensions.')
         extensions = {}
-        if include_widgets:
-            path = extension_plists[0]
+        for path in extension_plists:
             extension = plistlib.loads(unsigned.read(path))
-            if (extension.get('CFBundleIdentifier') != configuration['bundle_id'] + '.Widget'
-                    or extension.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.widgetkit-extension'):
-                raise ValueError('The optional extension must be the FlashGram WidgetKit extension.')
+            point = expected.pop(extension.get('CFBundleIdentifier'), None)
+            if point is None or extension.get('NSExtension', {}).get('NSExtensionPointIdentifier') != point:
+                raise ValueError('The optional extensions must be the FlashGram widgets and the Share extension.')
             extension['CFBundleVersion'] = build_number
             extensions[path] = extension
         info = plistlib.loads(unsigned.read(APP_INFO_PLIST))
@@ -145,7 +147,8 @@ def build(env):
     print('Built {}'.format(destination))
 
 
-def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None, include_widgets=False, include_carplay_audio=False):
+def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cache_dir=None, include_widgets=False, include_carplay_audio=False,
+                override_xcode=False):
     if platform.machine() != 'arm64':
         raise ValueError('The FlashGram device build requires an Apple silicon runner.')
     with (ROOT / 'build-system' / 'flashgram-configuration.example.json').open() as source:
@@ -177,6 +180,8 @@ def compile_ipa(env, build_number, configuration_name, *, keep_going=False, cach
         run('build-system/FlashGramBuild.sh', GG_PATCHES_ONLY='1')
         run('FlashGram/Features/Vless/Core/build-core.sh')
         command = [sys.executable, '-u', 'build-system/Make/Make.py']
+        if override_xcode:
+            command.append('--overrideXcodeVersion')
         if cache_dir is not None:
             command.extend(['--cacheDir', str(cache_dir.resolve())])
         command.extend(['build', '--sideload', '--compileOnly', '--configurationPath', str(config_path),
@@ -201,9 +206,10 @@ if __name__ == '__main__':
     parser.add_argument('--build-number', default='1')
     parser.add_argument('--configuration', choices=('debug_arm64', 'release_arm64'), default='debug_arm64')
     parser.add_argument('--keep-going', action='store_true', help='Continue after an error to report independent build failures.')
-    parser.add_argument('--include-widgets', action='store_true', help='Build or package the optional WidgetKit extension.')
+    parser.add_argument('--include-widgets', action='store_true', help='Build or package the optional extensions: the widgets and «Share → FlashGram».')
     parser.add_argument('--include-carplay-audio', action='store_true',
                         help='Request the CarPlay audio entitlement for an Apple-approved signing profile.')
+    parser.add_argument('--override-xcode-version', action='store_true', help='Build with the selected Xcode instead of the one in versions.json.')
     parser.add_argument('--cache-dir', type=Path, help='Directory for Bazel to reuse successful build outputs.')
     arguments = parser.parse_args()
     device_build = arguments.verify_only or arguments.ipa_output is not None
@@ -226,7 +232,8 @@ if __name__ == '__main__':
         else:
             ipa, bundle_id = compile_ipa(os.environ, arguments.build_number, arguments.configuration,
                                          keep_going=arguments.keep_going, cache_dir=arguments.cache_dir, include_widgets=arguments.include_widgets,
-                                         include_carplay_audio=arguments.include_carplay_audio)
+                                         include_carplay_audio=arguments.include_carplay_audio,
+                                         override_xcode=arguments.override_xcode_version)
             verify_ipa(ipa, bundle_id)
             destination = arguments.ipa_output
             if destination is not None:

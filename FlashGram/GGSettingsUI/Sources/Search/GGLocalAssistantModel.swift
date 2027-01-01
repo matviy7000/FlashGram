@@ -136,57 +136,42 @@ enum GGLocalAssistantInference {
     static var isAvailable: Bool { return GGLocalAssistantIsAvailable() }
     private static let queue = DispatchQueue(label: "org.flashgram.assistant-inference", qos: .userInitiated)
 
-    struct Prediction: Decodable {
-        let index: Int
-        let action: String
-        let value: String
-
-        var operation: GGSettingsAssistantCommand.Operation? {
-            switch self.action {
-            case "find": return .find
-            case "on": return .toggle(true)
-            case "off": return .toggle(false)
-            case "set": return self.value.isEmpty || self.value.count > 80 ? nil : .set(self.value)
-            case "up": return .step(1)
-            case "down": return .step(-1)
-            default: return nil
-            }
-        }
-    }
-
-    static func predict(
-        input: String, candidates: [String], readOnly: Bool, modelPath: URL,
-        completion: @escaping (Prediction?) -> Void
-    ) -> Disposable {
+    /// Asked for one thing only: which of the settings is meant. A model of this size answered none of the requests right when
+    /// it also had to say what to do with the setting; that is read by the app itself.
+    static func choose(input: String, candidates: [String], modelPath: URL, completion: @escaping (Int?) -> Void) -> Disposable {
         let cancellation = GGLocalAssistantCancellation()
         let deadline = DispatchWorkItem { cancellation.cancel() }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 55, execute: deadline)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25, execute: deadline)
         let catalogue = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
         let safeInput = input.replacingOccurrences(of: "<|", with: "< |")
-        let mode = readOnly ? "This is a question about a setting. Use find, clarify, or unavailable." : "Use the action the user actually requests."
         let prompt = """
         <|im_start|>system
-        Match the user's FlashGram settings request to a numbered row. Use only its listed actions.
-        \(mode)
-        Output only JSON: action, index, value. Use an empty value except for set. For set, use the requested number or a listed option. Use index 0 with clarify or unavailable if the target or change is unclear.
-        Direct requests include “щоб не працювало” (off), “хочу щоб працювало” (on), “блискавки яскравіше” (up), “гучність трохи тихіше” (down), and “вистав на шістдесят” (set, 60).
-        “Де увімкнути”, “чи ввімкнено”, “как включить”, “how to enable”, and “не вимикай” are not requests to edit. For them use find or clarify.
-        Numbered settings:
-        \(catalogue)
-        <|im_end|>
+        Ти помічник месенджера FlashGram. Людина пише прохання, а ти вибираєш один рядок зі списку, який це робить.
+        Думай по кроках:
+        1. Про що прохання: про яку річ на екрані, звук, повідомлення чи людей.
+        2. Який рядок саме про цю річ. Після двокрапки написано, як про неї говорять.
+        3. Напиши лише номер цього рядка.
+        Приклад.
+        1. Снігопад: сніг, сніжинки
+        2. Памʼять: скільки займає телеграм, кеш
+        3. Дзвінки: хто може мені дзвонити
+        Прохання: у мене закінчилось місце
+        Відповідь: 2<|im_end|>
         <|im_start|>user
-        \(safeInput)<|im_end|>
+        \(catalogue)
+        Прохання: \(safeInput)
+        Відповідь:<|im_end|>
         <|im_start|>assistant
 
         """
         self.queue.async {
             defer { deadline.cancel() }
-            let prediction: Prediction? = autoreleasepool {
-                guard !cancellation.isCancelled(), let raw = GGLocalAssistantRun(modelPath.path, prompt, cancellation),
-                      let data = raw.data(using: .utf8) else { return nil }
-                return try? JSONDecoder().decode(Prediction.self, from: data)
+            let choice: Int? = autoreleasepool {
+                guard !cancellation.isCancelled(), let answer = GGLocalAssistantRun(modelPath.path, prompt, cancellation), let number = Int(answer),
+                      (1 ... candidates.count).contains(number) else { return nil }
+                return number - 1
             }
-            DispatchQueue.main.async { completion(prediction) }
+            DispatchQueue.main.async { completion(choice) }
         }
         return ActionDisposable {
             deadline.cancel()

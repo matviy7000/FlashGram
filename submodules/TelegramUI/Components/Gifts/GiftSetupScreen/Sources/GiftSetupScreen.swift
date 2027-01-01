@@ -1181,12 +1181,10 @@ private final class GiftSetupScreenComponent: Component {
                 environment: {},
                 containerSize: CGSize(width: 44.0, height: 44.0)
             )
-            #if targetEnvironment(macCatalyst)
-            let trailingEdge = availableSize.width - max(rawSideInset, environment.safeInsets.right) - 16.0
-            var closeButtonFrame = CGRect(origin: CGPoint(x: trailingEdge - closeButtonSize.width, y: 16.0), size: closeButtonSize)
-            #else
-            let closeButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + 16.0, y: 16.0), size: closeButtonSize)
-            #endif
+            var closeButtonFrame = CGRect(origin: CGPoint(x: rawSideInset + 16.0, y: 16.0), size: closeButtonSize)
+            if isRunningOnMac {
+                closeButtonFrame.origin.x = availableSize.width - max(rawSideInset, environment.safeInsets.right) - 16.0 - closeButtonSize.width
+            }
             if let view = self.closeButton.view, view.superview == nil {
                 self.navigationBarContainer.addSubview(view)
             }
@@ -1226,9 +1224,9 @@ private final class GiftSetupScreenComponent: Component {
                 // unfolded screen in portrait `updateScrolling` moves it clear of the status island while the sheet's
                 // top is beside it.
                 let doneButtonFrame = CGRect(origin: CGPoint(x: availableSize.width - rawSideInset - 16.0 - max(0.0, environment.safeInsets.right - rawSideInset) - doneButtonSize.width, y: 16.0), size: doneButtonSize)
-                #if targetEnvironment(macCatalyst)
-                closeButtonFrame.origin.x = doneButtonFrame.minX - 12.0 - closeButtonSize.width
-                #endif
+                if isRunningOnMac {
+                    closeButtonFrame.origin.x = doneButtonFrame.minX - 12.0 - closeButtonSize.width
+                }
                 if environment.navigationBarTrailingButtonsInset > 0.0, let island = environment.reservedCorners.topRight {
                     let islandInset = max(0.0, environment.safeInsets.right + environment.navigationBarTrailingButtonsInset - rawSideInset) - max(0.0, environment.safeInsets.right - rawSideInset)
                     self.doneButtonIslandLayout = (doneButtonFrame, islandInset, island.height)

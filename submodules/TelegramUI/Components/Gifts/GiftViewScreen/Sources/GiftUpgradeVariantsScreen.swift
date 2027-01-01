@@ -1193,11 +1193,7 @@ private final class GiftUpgradeVariantsScreenComponent: Component {
             // unfolded screen in portrait `updateScrolling` moves it clear of the status island while the sheet's
             // top is beside it, rather than by the island's full width wherever the sheet is.
             let playbackButtonFrame = CGRect(origin: CGPoint(x: fillingSize - 16.0 - max(0.0, environment.safeInsets.right - rawSideInset) - playbackButtonSize.width, y: 16.0), size: playbackButtonSize)
-            #if targetEnvironment(macCatalyst)
-            let closeButtonX = playbackButtonFrame.minX - 12.0 - closeButtonSize.width
-            #else
-            let closeButtonX = 16.0
-            #endif
+            let closeButtonX: CGFloat = isRunningOnMac ? playbackButtonFrame.minX - 12.0 - closeButtonSize.width : 16.0
             let closeButtonFrame = CGRect(origin: CGPoint(x: closeButtonX, y: 16.0), size: closeButtonSize)
             if let view = self.closeButton.view {
                 transition.setFrame(view: view, frame: closeButtonFrame)

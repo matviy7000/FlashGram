@@ -145,6 +145,30 @@ final class GGSigningAppleCertificateTrustTests: XCTestCase {
         XCTAssertEqual(allowed & CFOptionFlags(kSecRevocationNetworkAccessDisabled), 0)
     }
 
+    /// Apple's server did not answer: a certificate of the account's own list still signs, unless it is known to be revoked.
+    func testUnlessRevokedNeedsNoAnswerButStillEveryOtherCheck() throws {
+        let flags = GGSigningAppleCertificateTrust.revocationFlags(for: .allowed, revocation: .unlessRevoked)
+        XCTAssertEqual(flags & CFOptionFlags(kSecRevocationRequirePositiveResponse), 0)
+        XCTAssertNotEqual(flags & CFOptionFlags(kSecRevocationNetworkAccessDisabled), 0)
+
+        let assets = try self.assets()
+        let chain = [self.leaf, try self.asset(assets, self.wwdrG3), try self.asset(assets, self.rootOriginal)]
+        func deadline(_ chain: [Data], trusted: Bool = true) throws -> Date {
+            return try GGSigningAppleCertificateTrust.checkResult(
+                GGSigningAppleTrustEvaluation(trusted: trusted, chainDER: chain, revocationChecked: nil, revocationValidUntil: nil),
+                expectedLeaf: self.leaf, leafExpires: self.verifiedAt.addingTimeInterval(86_400), verifiedAt: self.verifiedAt,
+                completedAt: self.verifiedAt.addingTimeInterval(1), assets: assets, revocation: .unlessRevoked, cancellation: GGSigningCancellation())
+        }
+        XCTAssertEqual(try deadline(chain), self.verifiedAt.addingTimeInterval(GGSigningAppleCertificateTrust.maximumEvaluationSeconds))
+        XCTAssertThrowsError(try deadline(chain, trusted: false)) { XCTAssertEqual($0 as? GGSigningAppleTrustError, .trustNotEstablished) }
+        XCTAssertThrowsError(try deadline([Data("other-leaf".utf8)] + chain.dropFirst())) { XCTAssertEqual($0 as? GGSigningAppleTrustError, .unexpectedLeaf) }
+    }
+
+    func testOnlyAnAnswerThatWasNotGivenIsInconclusive() {
+        for error in [GGSigningAppleTrustError.revocationNotConfirmed, .trustNotEstablished, .staleEvaluation] { XCTAssertTrue(error.isInconclusive, "\(error)") }
+        for error in [GGSigningAppleTrustError.certificateRevoked, .unexpectedLeaf, .untrustedAnchor, .unexpectedChain] { XCTAssertFalse(error.isInconclusive, "\(error)") }
+    }
+
     func testResultGateAcceptsEachPinnedChainButClampsToSixtySeconds() throws {
         let assets = try self.assets()
         let completed = self.verifiedAt.addingTimeInterval(1)
@@ -281,19 +305,23 @@ final class GGSigningAppleCertificateTrustTests: XCTestCase {
     func testVerifyOnWorkerFailsClosedWithoutTrustMaterial() {
         let expectation = self.expectation(description: "worker")
         DispatchQueue.global(qos: .userInitiated).async {
-            XCTAssertFalse(Thread.isMainThread)
-            XCTAssertThrowsError(try GGSigningAppleCertificateTrust.verify(self.cms([]),
-                expectedTeam: self.team, cancellation: GGSigningCancellation())) {
-                XCTAssertEqual($0 as? GGSigningAppleTrustError, .invalidEvidence)
-            }
-            let cancellation = GGSigningCancellation()
-            cancellation.cancel()
-            XCTAssertThrowsError(try GGSigningAppleCertificateTrust.verify(self.cms([]),
-                expectedTeam: self.team, cancellation: cancellation)) {
-                XCTAssertEqual($0 as? GGSigningError, .cancelled)
-            }
+            self.verifyWithoutTrustMaterial()
             expectation.fulfill()
         }
         self.wait(for: [expectation], timeout: 10)
+    }
+
+    private func verifyWithoutTrustMaterial() {
+        XCTAssertFalse(Thread.isMainThread)
+        XCTAssertThrowsError(try GGSigningAppleCertificateTrust.verify(self.cms([]),
+            expectedTeam: self.team, cancellation: GGSigningCancellation())) {
+            XCTAssertEqual($0 as? GGSigningAppleTrustError, .invalidEvidence)
+        }
+        let cancellation = GGSigningCancellation()
+        cancellation.cancel()
+        XCTAssertThrowsError(try GGSigningAppleCertificateTrust.verify(self.cms([]),
+            expectedTeam: self.team, cancellation: cancellation)) {
+            XCTAssertEqual($0 as? GGSigningError, .cancelled)
+        }
     }
 }

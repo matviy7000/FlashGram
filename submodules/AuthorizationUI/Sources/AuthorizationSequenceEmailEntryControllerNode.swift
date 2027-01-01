@@ -48,6 +48,7 @@ final class AuthorizationDividerNode: ASDisplayNode {
 }
 
 final class AuthorizationSequenceEmailEntryControllerNode: ASDisplayNode, UITextFieldDelegate {
+    private let ggStorm = GGAuthorizationStorm() // GHOST: the theme behind the login screens
     private let strings: PresentationStrings
     private let theme: PresentationTheme
     private let mode: AuthorizationSequenceEmailEntryController.Mode
@@ -144,7 +145,7 @@ final class AuthorizationSequenceEmailEntryControllerNode: ASDisplayNode, UIText
             return UITracingLayerView()
         })
         
-        self.backgroundColor = self.theme.list.plainBackgroundColor
+        self.backgroundColor = GGAuthorizationStorm.backgroundColor(theme: self.theme) // GHOST: the theme behind the login screens
         
         self.codeField.textField.delegate = self
         
@@ -200,6 +201,7 @@ final class AuthorizationSequenceEmailEntryControllerNode: ASDisplayNode, UIText
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.ggStorm.update(in: self.view, size: layout.size, theme: self.theme) // GHOST: see above
         let previousInputHeight = self.layoutArguments?.0.inputHeight ?? 0.0
         let newInputHeight = layout.inputHeight ?? 0.0
         

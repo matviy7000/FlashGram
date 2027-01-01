@@ -848,10 +848,10 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 corners.formUnion([.bottomLeft, .bottomRight])
             }
 
-            let bounds = rowNode.bounds
-            let rawRect = rowNode.contentBounds
-                .inset(by: UIEdgeInsets(top: 0.0, left: insets.left, bottom: 0.0, right: insets.right))
-                .offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+            // A row that moves because another one was removed or added slides by its bounds, and its content stays at zero. A
+            // mask placed by those bounds in the middle of the slide kept that offset afterwards and hid the whole row.
+            let bounds = CGRect(origin: CGPoint(), size: CGSize(width: rowNode.bounds.width, height: max(0.0, rowNode.layout.contentSize.height)))
+            let rawRect = bounds.inset(by: UIEdgeInsets(top: 0.0, left: insets.left, bottom: 0.0, right: insets.right))
             // Clip the outer edge of translucent cards where the previous mask could leave a fringe.
             let edge: CGFloat = 1.0
             let top = corners.contains(.topLeft) ? edge : 0.0
@@ -1447,6 +1447,8 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         }
                     }
                     
+                    // A row can change its height, or become the first or last of its block, while the visible range stays the same.
+                    strongSelf.updateFlashBlockMasks()
                     strongSelf.afterTransactionCompleted?()
                 }
             })

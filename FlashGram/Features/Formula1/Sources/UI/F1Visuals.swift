@@ -74,10 +74,13 @@ struct F1Metric: View {
     let value: String
     let tint: Color
     var size: CGFloat = 30
+    /// Off for what changes every second: the roll is drawn anew for every frame.
+    var isRolling = true
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(value).font(.system(size: size, weight: .black, design: .monospaced))
-                .foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.5).f1Rolling(value)
+            let number = Text(value).font(.system(size: size, weight: .black, design: .monospaced))
+                .foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.5)
+            if isRolling { number.f1Rolling(value) } else { number }
             Text(title).font(.caption.weight(.semibold)).foregroundColor(.white.opacity(0.65))
                 .lineLimit(2).minimumScaleFactor(0.8)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -290,10 +293,16 @@ struct F1StandingRow: View {
 struct F1Countdown: View {
     let date: Date
     let accent: Color
+    @Environment(\.f1IsShown) private var isShown
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 1)) { timeline in
-            row(Int(max(0, date.timeIntervalSince(timeline.date))))
+        // The pages beside the open one and below it stay built, and need no clock.
+        if isShown {
+            TimelineView(.periodic(from: Date(), by: 1)) { timeline in
+                row(Int(max(0, date.timeIntervalSince(timeline.date))))
+            }
+        } else {
+            row(Int(max(0, date.timeIntervalSince(Date()))))
         }
     }
 
@@ -302,12 +311,12 @@ struct F1Countdown: View {
             part(GGStrings.Formula1.days, remaining / 86400, accent)
             part(GGStrings.Formula1.hours, remaining / 3600 % 24, .white)
             part(GGStrings.Formula1.countdownMinutes, remaining / 60 % 60, .white)
-            part(GGStrings.Formula1.countdownSeconds, remaining % 60, .white.opacity(0.75))
+            part(GGStrings.Formula1.countdownSeconds, remaining % 60, .white.opacity(0.75), isRolling: false)
         }
     }
 
-    private func part(_ title: String, _ value: Int, _ tint: Color) -> some View {
-        F1Metric(title: title, value: String(format: "%02d", value), tint: tint, size: 33)
+    private func part(_ title: String, _ value: Int, _ tint: Color, isRolling: Bool = true) -> some View {
+        F1Metric(title: title, value: String(format: "%02d", value), tint: tint, size: 33, isRolling: isRolling)
     }
 }
 

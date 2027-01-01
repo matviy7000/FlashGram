@@ -43,6 +43,10 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         let activateImmediately: Bool
         let restartsAudioOnActivation: Bool
         let recordsDuringCalls: Bool
+        // GHOST: music, see `idlePlayback`.
+        let keepsSessionWhenIdle: Bool
+        // GHOST: the inaudible sound that keeps the app running, see `holdsForMusic`.
+        let isFallback: Bool
         let manualActivate: (ManagedAudioSessionControl) -> Void
         let deactivate: (Bool) -> Signal<Void, NoError>
         let headsetConnectionStatusChanged: (Bool) -> Void
@@ -72,6 +76,8 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             self.activateImmediately = params.activateImmediately
             self.restartsAudioOnActivation = params.restartsAudioOnActivation
             self.recordsDuringCalls = params.recordsDuringCalls
+            self.keepsSessionWhenIdle = params.keepsSessionWhenIdle
+            self.isFallback = params.fallbackPlayback
             self.manualActivate = params.manualActivate
             self.deactivate = params.deactivate
             self.headsetConnectionStatusChanged = params.headsetConnectionStatusChanged
@@ -109,6 +115,18 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     private var deactivateTimer: SwiftSignalKit.Timer?
     private var callKitAudioSessionIsActive: Bool = false
     private var systemInterrupted = false
+    // GHOST: the music that is open while no client holds the session.
+    private var idlePlayback: ManagedAudioSessionIdlePlayback = .none
+    /// The last holder was that music, so the session it leaves is its own.
+    private var lastHolderKeepsSession = false
+    /// That music has left the session, and at most the fallback sound uses it since. That sound mixes with others, and in a
+    /// session that mixes iOS would take the headphones' button away from the paused music.
+    private var holdsForMusic = false
+    private var isHoldingForMusic: Bool { return self.holdsForMusic && self.idlePlayback != .none }
+    /// The session would have been released by now and stays for that music.
+    private var isKeptForIdlePlayback = false
+    private var lastActivationTime: Double?
+    private var lastSuspensionRecoveryTime: Double?
 
     private let isHeadsetPluggedInSync = Atomic<Bool>(value: false)
     private var isHeadsetPluggedInValue: Bool = false {
@@ -181,6 +199,11 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             self.observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session, queue: nil, using: { [weak self] notification in
                 guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext else { return }
                 if case .system = context.source {
+                    // GHOST: reported late, once an app that iOS had suspended runs again.
+                    if context.interruptionContext == nil {
+                        self?.handleSystemDeactivation()
+                        return
+                    }
                     self?.handleSystemInterruption(began: true, shouldResume: false)
                     // A deactivation without another app's interruption has no matching end.
                     // GHOST: neither has the one for headphones or a car that went away.
@@ -227,6 +250,25 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     /// Preserve playback intent and rebuild the audio renderer when the session is returned.
     func handleSystemInterruption(began: Bool, shouldResume: Bool, wasSuspended: Bool = false) {
         self.queue.async {
+            // GHOST: nobody sounds, and the session kept for paused music now belongs to someone else.
+            if began, self.holders.isEmpty, self.isKeptForIdlePlayback, self.idlePlayback != .continuing {
+                self.forgetIdleSession()
+                self.notifyIsActive()
+                return
+            }
+            // GHOST: another app plays now, so the paused music has lost its place. The fallback sound mixes with that app.
+            if began, self.isHoldingForMusic, self.idlePlayback == .paused, !self.systemInterrupted, !self.callKitAudioSessionIsActive,
+               self.holders.allSatisfy({ $0.isFallback }) {
+                self.holdsForMusic = false
+                self.isSessionActive = false
+                self.isConfigurationStale = true
+                for holder in self.holders where holder.isActive {
+                    holder.needsRestart = holder.restartsAudioOnActivation
+                }
+                self.update()
+                self.notifyIsActive()
+                return
+            }
             if began {
                 self.systemInterrupted = !wasSuspended
                 self.isSessionActive = false
@@ -252,6 +294,52 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             self.update()
             self.notifyIsActive()
         }
+    }
+
+    // GHOST: the system ended the session without another app's interruption, for one because it had suspended the app. An app
+    // hears of that only when it runs again, which can be after the Play that woke it: that song goes on then.
+    func handleSystemDeactivation() {
+        self.queue.async {
+            let now = CACurrentMediaTime()
+            let hasJustStarted = self.lastActivationTime.map { now - $0 < 2.0 } ?? false
+            let recoveredBefore = self.lastSuspensionRecoveryTime.map { now - $0 < 10.0 } ?? false
+            let goesOn = hasJustStarted && !recoveredBefore
+            if goesOn {
+                self.lastSuspensionRecoveryTime = now
+            }
+            self.handleSystemInterruption(began: true, shouldResume: false)
+            // Such a deactivation has no matching end.
+            self.handleSystemInterruption(began: false, shouldResume: goesOn)
+        }
+    }
+
+    // GHOST: see `ManagedAudioSessionIdlePlayback`.
+    public func setIdlePlayback(_ value: ManagedAudioSessionIdlePlayback) {
+        self.queue.async {
+            guard self.idlePlayback != value else {
+                return
+            }
+            self.idlePlayback = value
+            if value == .none {
+                self.holdsForMusic = false
+                if self.isKeptForIdlePlayback {
+                    self.applyNone()
+                } else {
+                    self.reapplySession()
+                }
+            }
+            self.notifyIsActive()
+        }
+    }
+
+    private func forgetIdleSession() {
+        self.holdsForMusic = false
+        self.isKeptForIdlePlayback = false
+        self.lastHolderKeepsSession = false
+        self.appliedConfiguration = nil
+        self.appliedRoute = nil
+        self.isConfigurationStale = false
+        self.isSessionActive = false
     }
 
     // GHOST: playback pauses when the car goes away, as it does without headphones, rather than going on aloud.
@@ -536,7 +624,11 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     /// asked for the session: a CallKit call). A call or recorder that left while others stayed does not
     /// take their grace away.
     private func noteRemoval(of holder: Holder) {
+        if holder.keepsSessionWhenIdle {
+            self.holdsForMusic = !holder.removesAfterDeactivation
+        }
         if self.holders.isEmpty {
+            self.lastHolderKeepsSession = holder.isFallback ? self.isHoldingForMusic : holder.keepsSessionWhenIdle && !holder.removesAfterDeactivation
             switch holder.holderClass {
             case .call, .recorder:
                 self.releasesImmediately = true
@@ -646,6 +738,11 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
         self.deactivateTimer?.invalidate()
         self.deactivateTimer = nil
+        self.isKeptForIdlePlayback = false
+        self.lastHolderKeepsSession = false
+        if !holder.isFallback {
+            self.holdsForMusic = false
+        }
 
         holder.isActive = true
         holder.hasRequestedSession = false
@@ -726,8 +823,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         }
 
         let requesters = self.requesters
-        let holders = requesters.map { (type: $0.type, outputMode: $0.outputMode) }
-        guard let configuration = mergedAudioSessionConfiguration(holders, headphones: self.isHeadsetPluggedInValue) else {
+        guard let configuration = self.mergedConfiguration(requesters) else {
             return self.isSessionActive
         }
         self.writeConfiguration(configuration, canBounce: requesters.count == 1)
@@ -743,6 +839,15 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         return self.isSessionActive
     }
 
+    private func mergedConfiguration(_ requesters: [Holder]) -> AudioSessionConfiguration? {
+        var holders = requesters.map { (type: $0.type, outputMode: $0.outputMode) }
+        // GHOST: see `holdsForMusic`.
+        if !requesters.isEmpty, self.isHoldingForMusic, requesters.allSatisfy({ $0.isFallback }) {
+            holders.append((type: .play(mixWithOthers: false), outputMode: .system))
+        }
+        return mergedAudioSessionConfiguration(holders, headphones: self.isHeadsetPluggedInValue)
+    }
+
     /// The admitted set changed: bring the configuration and the route in line with whoever still
     /// asks for the session, in place.
     private func reapplySession() {
@@ -750,7 +855,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
             return
         }
         let requesters = self.requesters
-        guard let configuration = mergedAudioSessionConfiguration(requesters.map { (type: $0.type, outputMode: $0.outputMode) }, headphones: self.isHeadsetPluggedInValue) else {
+        guard let configuration = self.mergedConfiguration(requesters) else {
             return
         }
         let configurationChanged = configuration != self.appliedConfiguration
@@ -808,6 +913,7 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         do {
             try self.backend.setActive(true, notifyOthersOnDeactivation: false)
             self.isSessionActive = true
+            self.lastActivationTime = CACurrentMediaTime()
         } catch let error {
             managedAudioSessionLog("ConcurrentManagedAudioSession activate error \(error)")
             return
@@ -876,6 +982,15 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
         if !self.holders.isEmpty || self.systemInterrupted || self.callKitAudioSessionIsActive {
             return
         }
+        // GHOST: music between two songs or on pause.
+        if self.lastHolderKeepsSession && self.idlePlayback != .none && self.isSessionActive {
+            self.isKeptForIdlePlayback = true
+            managedAudioSessionLog("ConcurrentManagedAudioSession stays active for music that is \(self.idlePlayback)")
+            self.updateDerivedState()
+            return
+        }
+        self.lastHolderKeepsSession = false
+        self.isKeptForIdlePlayback = false
 
         self.appliedConfiguration = nil
         self.appliedRoute = nil
@@ -903,6 +1018,10 @@ public final class ConcurrentManagedAudioSession: NSObject, ManagedAudioSession 
     // MARK: - State reported to clients
 
     private var isActiveValue: Bool {
+        // GHOST: paused music does not keep the app running.
+        if self.isKeptForIdlePlayback && self.idlePlayback != .continuing && !self.callKitAudioSessionIsActive {
+            return false
+        }
         return self.appliedConfiguration != nil || self.callKitAudioSessionIsActive
     }
 

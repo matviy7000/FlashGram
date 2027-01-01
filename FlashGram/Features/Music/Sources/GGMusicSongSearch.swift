@@ -16,29 +16,20 @@ enum GGMusicSongSearch {
         let verified: Bool
     }
 
-    private static let browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    static let browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
+    /// What the search field finds: the records first, in the order of the catalogue, then clips and uploads that are not among
+    /// them. Nil when nobody has answered.
     static func search(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
         let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         guard !query.isEmpty else { return .single([]) }
-        let payload: [String: Any] = [
-            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
-            "query": query
-        ]
-        let body = try? JSONSerialization.data(withJSONObject: payload)
-        let primary: Signal<[GGMusicTrack]?, NoError>
-        if let body, let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") {
-            let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
-                                           allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
-            primary = self.fetch(request)
-            |> map { $0.flatMap(Self.musicResults) }
-        } else {
-            primary = .single(nil)
-        }
-        return primary
-        |> mapToSignal { music -> Signal<[GGMusicTrack]?, NoError> in
-            if let music, !music.isEmpty { return self.resolveDurations(music) |> map { Optional($0) } }
-            return self.webPage(query) |> map { $0.flatMap(Self.webResults) ?? music }
+        return combineLatest(GGMusicCatalogue.search(query, kind: .songs), GGMusicCatalogue.search(query, kind: .videos))
+        |> take(1)
+        |> mapToSignal { songs, videos -> Signal<[GGMusicTrack]?, NoError> in
+            guard songs?.isEmpty == false || videos?.isEmpty == false else {
+                return self.videos(query) |> map { $0 ?? songs?.map(\.track) }
+            }
+            return .single(((songs ?? []) + (videos ?? [])).map(\.track))
         }
     }
 
@@ -71,16 +62,27 @@ enum GGMusicSongSearch {
         |> take(1)
     }
 
+    /// The song as its own page at the service names it, nil if it is not a song of that service.
+    static func spotifyItem(_ track: GGMusicTrack) -> Signal<(title: String, performer: String, duration: Int, clip: URL?)?, NoError>? {
+        guard let link = track.serviceURL.flatMap(GGMusicServiceLink.init), link.isSpotifyItem else { return nil }
+        let request = GGNetworkRequest(url: link.embed, maxBytes: 1024 * 1024, allowedHosts: ["open.spotify.com"], userAgent: self.browserAgent)
+        return self.fetch(request)
+        |> map { $0.flatMap { link.spotifyItem(in: $0) } }
+        |> then(.single(nil))
+        |> take(1)
+    }
+
+    /// Those of the songs, which have none, that got a name from their own pages.
+    static func named(_ tracks: [GGMusicTrack]) -> Signal<[GGMusicTrack], NoError> {
+        let requests = tracks.compactMap { track in
+            self.spotifyItem(track).map { $0 |> map { $0.flatMap { track.named($0.title, by: $0.performer, duration: $0.duration) } } }
+        }
+        return requests.isEmpty ? .single([]) : combineLatest(requests) |> map { $0.compactMap { $0 } }
+    }
+
     /// `videoDetails.lengthSeconds` is the only place a song's length appears now.
     private static func duration(for track: GGMusicTrack) -> Signal<Int?, NoError> {
-        if let url = track.externalURL, let link = GGMusicServiceLink(url), link.isSpotifyItem {
-            let request = GGNetworkRequest(url: link.embed, maxBytes: 1024 * 1024,
-                                           allowedHosts: ["open.spotify.com"], userAgent: self.browserAgent)
-            return self.fetch(request)
-            |> map { $0.flatMap { link.spotifyItemDuration(in: $0) } }
-            |> then(.single(nil))
-            |> take(1)
-        }
+        if let item = self.spotifyItem(track) { return item |> map { $0?.duration } }
         guard let id = self.videoID(of: track) else { return .single(nil) }
         let payload: [String: Any] = [
             "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
@@ -103,7 +105,11 @@ enum GGMusicSongSearch {
     }
 
     static func videoID(of track: GGMusicTrack) -> String? {
-        guard let externalURL = track.externalURL, let components = URLComponents(string: externalURL),
+        return track.externalURL.flatMap(self.videoID(ofURL:))
+    }
+
+    static func videoID(ofURL url: String) -> String? {
+        guard let components = URLComponents(string: url),
               let host = components.host?.lowercased() else { return nil }
         let id: String?
         if host == "youtu.be" {
@@ -117,28 +123,18 @@ enum GGMusicSongSearch {
         return id
     }
 
-    /// YouTube Music rows without a resolved length, used for exact-recording
-    /// checks before any player request is made.
-    static func rawMusicSearch(_ query: String) -> Signal<[GGMusicTrack], NoError> {
-        let query = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-        guard !query.isEmpty else { return .single([]) }
-        let payload: [String: Any] = [
-            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250304.01.00", "hl": "en", "gl": "US"]],
-            "query": query
-        ]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload),
-              let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else { return .single([]) }
-        let request = GGNetworkRequest(url: url, maxBytes: 2 * 1024 * 1024,
-                                       allowedHosts: ["music.youtube.com"], jsonBody: body, userAgent: self.browserAgent)
-        return self.fetch(request)
-        |> map { $0.flatMap(Self.musicResults) ?? [] }
-        |> then(.single([]))
-        |> take(1)
-    }
-
-    /// Ordinary videos, which YouTube Music leaves out.
-    static func videoSearch(_ query: String) -> Signal<[GGMusicTrack], NoError> {
-        return self.webPage(query) |> map { $0.flatMap(Self.webResults) ?? [] }
+    /// Ordinary videos, which YouTube Music leaves out; nil when the search gave no answer.
+    static func videos(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
+        return Signal<Double, NoError> { subscriber in
+            subscriber.putNext(self.webPace.wait())
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        |> mapToSignal { seconds in
+            let page = self.webPage(String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)))
+            return seconds > 0 ? page |> delay(seconds, queue: .mainQueue()) : page
+        }
+        |> map { $0.flatMap(Self.webResults) }
     }
 
     static func searchPlaylists(_ query: String) -> Signal<[GGMusicTrack]?, NoError> {
@@ -185,7 +181,11 @@ enum GGMusicSongSearch {
             return answer |> delay(1.0, queue: .mainQueue())
         }
         |> `catch` { error -> Signal<Data?, NoError> in
-            if case let .http(code) = error, code == 403 || code == 429 { pause?.start(seconds: 15 * 60) }
+            if case let .http(code) = error {
+                if let pause, code == 403 || code == 429 { pause.start(seconds: 15 * 60) }
+                // Too many searches in a row lead to a page that asks to prove one is a person.
+                if request.url.path == "/results", [302, 403, 429].contains(code) { self.webPace.rest(seconds: 15) }
+            }
             return .single(nil)
         }
         |> timeout(7.0, queue: .mainQueue(), alternate: late)
@@ -212,6 +212,37 @@ enum GGMusicSongSearch {
     }
 
     private static let musicPause = Pause()
+
+    /// Ordinary search turns a network away after a handful of requests in a row, but it answers one every few seconds for
+    /// as long as it is asked. A few of them may still go at once: a search somebody has just started does not wait.
+    final class Pace {
+        private let interval: Double
+        private let burst: Double
+        private let lock = NSLock()
+        private var next = Date.distantPast
+
+        init(interval: Double, burst: Int) {
+            self.interval = interval
+            self.burst = Double(burst - 1)
+        }
+
+        /// Takes a turn and says in how many seconds it comes.
+        func wait(now: Date = Date()) -> Double {
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            let turn = max(self.next, now.addingTimeInterval(-self.interval * self.burst))
+            self.next = turn.addingTimeInterval(self.interval)
+            return max(0, turn.timeIntervalSince(now))
+        }
+
+        func rest(seconds: Double, now: Date = Date()) {
+            self.lock.lock()
+            self.next = max(self.next, now.addingTimeInterval(seconds))
+            self.lock.unlock()
+        }
+    }
+
+    private static let webPace = Pace(interval: 2.5, burst: 3)
 
     static func musicResults(_ data: Data) -> [GGMusicTrack]? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -432,7 +463,7 @@ enum GGMusicSongSearch {
         return results
     }
 
-    private static func track(id: String?, title: String?, performer: String, duration: Int, artworkURL: String? = nil) -> GGMusicTrack? {
+    static func track(id: String?, title: String?, performer: String, duration: Int, artworkURL: String? = nil) -> GGMusicTrack? {
         guard let id, id.count == 11, self.isVideoIdentifier(id),
               let title, !title.isEmpty, (0 ... 604_800).contains(duration) else { return nil }
         let resolvedArtwork = artworkURL.flatMap(GGMusicArtwork.allowedURL)?.absoluteString ?? "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"
@@ -440,7 +471,7 @@ enum GGMusicSongSearch {
                             artworkURL: resolvedArtwork)
     }
 
-    private static func thumbnailURL(_ value: Any?) -> String? {
+    static func thumbnailURL(_ value: Any?) -> String? {
         guard let container = value as? [String: Any] else { return nil }
         let renderer = (container["musicThumbnailRenderer"] as? [String: Any]) ?? container
         let inner = (renderer["thumbnail"] as? [String: Any]) ?? renderer
@@ -454,13 +485,13 @@ enum GGMusicSongSearch {
         return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
     }
 
-    private static func label(_ value: Any?) -> String? {
+    static func label(_ value: Any?) -> String? {
         guard let label = value as? [String: Any] else { return nil }
         if let text = (label["simpleText"] as? String) ?? (label["content"] as? String) { return text }
         return (label["runs"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
     }
 
-    private static func duration(_ text: String) -> Int? {
+    static func duration(_ text: String) -> Int? {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
         guard (2 ... 3).contains(parts.count) else { return nil }
         var seconds = 0

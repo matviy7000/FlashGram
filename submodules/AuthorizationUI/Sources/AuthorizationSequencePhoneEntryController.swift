@@ -327,7 +327,8 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     override public func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         
-        if self.shouldAnimateIn {
+        if self.controllerNode.ggQRNode != nil { // GHOST: login with a QR code needs no keyboard
+        } else if self.shouldAnimateIn {
             self.animatingIn = true
             if let (buttonFrame, buttonTitle, animationSnapshot, textSnapshot) = self.transitionInArguments {
                 self.controllerNode.willAnimateIn(buttonFrame: buttonFrame, buttonTitle: buttonTitle, animationSnapshot: animationSnapshot, textSnapshot: textSnapshot)
@@ -343,7 +344,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         
-        if !self.animatingIn {
+        if !self.animatingIn, self.controllerNode.ggQRNode == nil { // GHOST: login with a QR code needs no keyboard
             self.controllerNode.activateInput()
         }
     }
@@ -381,8 +382,25 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         self.confirmationController = nil
     }
     
+    // GHOST: the keyboard of a Mac or an iPad: Return agrees to the number on the card, Escape goes back to it
+    override public var keyCommands: [UIKeyCommand]? {
+        guard self.confirmationController != nil else {
+            return nil
+        }
+        return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(self.ggEscapePressed))]
+    }
+    
+    @objc private func ggEscapePressed() {
+        if !self.inProgress {
+            self.dismissConfirmation()
+        }
+    }
+    
     @objc func nextPressed() {
-        guard self.confirmationController == nil else {
+        if let confirmationController = self.confirmationController { // GHOST: Return agrees to the number on the card
+            if !confirmationController.inProgress {
+                confirmationController.proceed()
+            }
             return
         }
         let (_, _, number) = self.controllerNode.codeAndNumber

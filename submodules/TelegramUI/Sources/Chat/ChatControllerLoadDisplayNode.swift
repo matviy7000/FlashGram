@@ -1420,6 +1420,7 @@ extension ChatControllerImpl {
                             case let .result(messageId):
                                 if let messageId = messageId {
                                     strongSelf.navigateToMessage(from: nil, to: .id(messageId, NavigateToMessageParams(timestamp: nil, quote: nil)))
+                                    strongSelf.ggMarkMentionSeen(messageId) // GHOST: the button goes once it has been pressed
                                 }
                             case .loading:
                                 break

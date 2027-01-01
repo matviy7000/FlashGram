@@ -160,6 +160,18 @@ typedef enum {
 @end
 
 
+// GHOST: opaque in the middle, nothing at the edge.
+static CALayer *GGSoftEdge(CGRect bounds) {
+    CAGradientLayer *layer = [CAGradientLayer layer];
+    layer.type = kCAGradientLayerRadial;
+    layer.frame = bounds;
+    layer.startPoint = CGPointMake(0.5, 0.5);
+    layer.endPoint = CGPointMake(1.0, 1.0);
+    layer.colors = @[(id)[UIColor blackColor].CGColor, (id)[UIColor blackColor].CGColor, (id)[UIColor clearColor].CGColor];
+    layer.locations = @[@0.0, @0.76, @1.0];
+    return layer;
+}
+
 @implementation RMIntroViewController
 
 - (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal
@@ -400,6 +412,9 @@ typedef enum {
         _glkView.enableSetNeedsDisplay = false;
         _glkView.userInteractionEnabled = false;
         _glkView.delegate = self;
+        if (self.blendsWithBackdrop) { // GHOST: the black square becomes a soft shade around the picture
+            _glkView.layer.mask = GGSoftEdge(_glkView.bounds);
+        }
         
         [self setupGL];
         [self.view addSubview:_glkView];
@@ -469,7 +484,7 @@ typedef enum {
     }
     _loadedView = true;
     
-    self.view.backgroundColor = _backgroundColor;
+    self.view.backgroundColor = self.blendsWithBackdrop ? [UIColor clearColor] : _backgroundColor; // GHOST: see `blendsWithBackdrop`
     
     [self loadGL];
     
@@ -526,9 +541,20 @@ typedef enum {
     snapshotView.frame = _glkView.frame;
     return snapshotView;
 #else
+    UIView *shownEmblemView = _welcomeEmblemView.hidden ? nil : _welcomeEmblemView.subviews.firstObject;
+    if (shownEmblemView != nil) { // GHOST: the emblem covers the first page's drawing, which must not show for a moment
+        UIImageView *emblemView = [[UIImageView alloc] initWithImage:self.welcomeEmblem];
+        emblemView.frame = [shownEmblemView convertRect:shownEmblemView.bounds toView:self.view];
+        emblemView.layer.cornerRadius = shownEmblemView.layer.cornerRadius;
+        emblemView.clipsToBounds = YES;
+        return emblemView;
+    }
     UIImage *image = _glkView.snapshot;
     UIImageView *imageView = [[UIImageView alloc] initWithFrame:_glkView.frame];
     imageView.image = image;
+    if (self.blendsWithBackdrop) { // GHOST: see `blendsWithBackdrop`
+        imageView.layer.mask = GGSoftEdge(imageView.bounds);
+    }
     return imageView;
 #endif
 }
@@ -684,6 +710,16 @@ typedef enum {
     
     if (!_alternativeLanguageButton.isHidden) {
         startButtonY += languageButtonSpread;
+    }
+    
+    // GHOST: the sizes above are those of iPhones and iPads. A window on a Mac has any size, so the picture, the text and the
+    // dots stand together in the middle of what the button leaves.
+    if ([NSProcessInfo processInfo].isMacCatalystApp) {
+        startButtonY = _alternativeLanguageButton.isHidden ? 80.0f : 80.0f + languageButtonSpread;
+        CGFloat available = self.view.bounds.size.height - startButtonY;
+        glViewY = MAX(28.0f, floor((available - 397.0f) / 2.0f));
+        pageY = glViewY + 214.0f;
+        pageControlY = pageY + 176.0f;
     }
     
     _pageControl.frame = CGRectMake(0, pageControlY, self.view.bounds.size.width, 7);

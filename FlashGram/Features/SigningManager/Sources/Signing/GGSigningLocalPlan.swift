@@ -7,6 +7,16 @@ enum GGSigningLocalError: Error {
 }
 
 struct GGSigningLocalPlan {
+    /// Which certificates of this phone may sign.
+    enum Certificates: Equatable, Sendable {
+        /// Those Apple has just confirmed.
+        case confirmed
+        /// Apple's revocation service does not answer, but its portal has just listed this one as active.
+        case listed(String)
+        /// Neither answers: any that is not known to be revoked. iOS has the last word when it installs the app.
+        case unconfirmed
+    }
+
     let identity: GGSigningPreparedIdentity
     let selections: [GGSigningBundleProfileSelection]
     let context: GGSigningCompatibilityContext
@@ -31,6 +41,26 @@ struct GGSigningLocalPlan {
         }
     }
 
+    /// The plan of the first choice that has one. Only Apple's silence about a certificate leads from one choice to the
+    /// next: anything it did say, and materials that are missing or do not fit, end the search.
+    static func first(of choices: [Certificates], cancellation: GGSigningCancellation, pause: TimeInterval = 1.0,
+                      select: (Certificates) throws -> Self) throws -> Self {
+        var failure: Error = GGSigningLocalError.invalidProfile
+        for (index, choice) in choices.enumerated() {
+            if index > 0, choices[index - 1] == choice { Thread.sleep(forTimeInterval: pause) }
+            try cancellation.check()
+            do {
+                return try select(choice)
+            } catch {
+                try cancellation.check()
+                failure = error
+                if case .listed = choice { continue }
+                guard (error as? GGSigningAppleTrustError)?.isInconclusive == true else { throw error }
+            }
+        }
+        throw failure
+    }
+
     private struct Candidate {
         let selections: [GGSigningBundleProfileSelection]
         let context: GGSigningCompatibilityContext
@@ -40,21 +70,22 @@ struct GGSigningLocalPlan {
 
     static func select(application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]],
                        deviceUDID: String, materialsRoot: URL, cancellation: GGSigningCancellation,
-                       allowIdentityRewrite: Bool = false) throws -> Self {
+                       allowIdentityRewrite: Bool = false, allowed: Certificates = .confirmed) throws -> Self {
         let certificates = GGSigningKeychain()
         let best = try self.selectCandidate(application: application, inspections: inspections, deviceUDID: deviceUDID,
                                             materialsRoot: materialsRoot, cancellation: cancellation, allowIdentityRewrite: allowIdentityRewrite,
-                                            certificates: certificates, authenticate: true)
+                                            certificates: certificates, authenticate: true, allowed: allowed)
         guard let identity = best.identity else { throw GGSigningLocalError.invalidProfile }
         return Self(identity: identity, selections: best.selections, context: best.context, expiry: best.expiry)
     }
 
     private static func authenticateIdentity(_ certificate: GGSigningCertificateInfo, team: String,
-                                             certificates: GGSigningKeychain, cancellation: GGSigningCancellation) throws -> GGSigningPreparedIdentity {
+                                             certificates: GGSigningKeychain, allowed: Certificates,
+                                             cancellation: GGSigningCancellation) throws -> GGSigningPreparedIdentity {
         let importedIdentity = try certificates.read(id: certificate.id)
         let leaf = SecCertificateCopyData(importedIdentity.certificate) as Data
         let verified = try GGSigningAppleCertificateTrust.verifyCertificate(leaf, expectedTeam: team,
-                                                                           network: .allowed, cancellation: cancellation)
+            network: .allowed, revocation: allowed == .confirmed ? .confirmed : .unlessRevoked, cancellation: cancellation)
         let assets = try GGSigningAppleTrustAssets.load(cancellation: cancellation, budget: GGSigningCodeDirectoryBudget())
         guard let intermediate = assets.intermediates.first(where: { Data(SHA256.hash(data: $0)) == verified.intermediateSHA256 }) else {
             throw GGSigningLocalError.invalidProfile
@@ -66,13 +97,16 @@ struct GGSigningLocalPlan {
     private static func selectCandidate(application: GGSigningApplication, inspections: [Data: [GGSigningMachOEntitlementInspection]],
                                         deviceUDID: String, materialsRoot: URL, cancellation: GGSigningCancellation,
                                         allowIdentityRewrite: Bool, certificates: GGSigningKeychain,
-                                        authenticate: Bool = false) throws -> Candidate {
+                                        authenticate: Bool = false, allowed: Certificates = .confirmed) throws -> Candidate {
         try cancellation.check()
         let profiles = GGSigningProfileStore(root: materialsRoot)
         try profiles.prepare()
         let now = Date()
         let imported = try profiles.list().filter { $0.metadata.creationDate <= now && $0.metadata.expirationDate > now }
-        let available = try certificates.list().filter { ($0.notValidAfter ?? .distantFuture) > now }
+        let available = try certificates.list().filter { info in
+            if case let .listed(id) = allowed, info.id != id { return false }
+            return (info.notValidAfter ?? .distantFuture) > now
+        }
         guard !imported.isEmpty, !available.isEmpty else { throw GGSigningLocalError.missingMaterials }
         let certificateIDs = Set(available.map(\.id))
         var profileBytes = 0
@@ -145,7 +179,8 @@ struct GGSigningLocalPlan {
                 if selections.count == requests.count, !selections.isEmpty, expiry > (best?.expiry ?? .distantPast) {
                     let identity: GGSigningPreparedIdentity?
                     do {
-                        identity = authenticate ? try self.authenticateIdentity(info, team: key.team, certificates: certificates, cancellation: cancellation) : nil
+                        identity = authenticate ? try self.authenticateIdentity(info, team: key.team, certificates: certificates,
+                                                                               allowed: allowed, cancellation: cancellation) : nil
                     } catch {
                         try cancellation.check()
                         if firstAuthenticationError == nil { firstAuthenticationError = error }

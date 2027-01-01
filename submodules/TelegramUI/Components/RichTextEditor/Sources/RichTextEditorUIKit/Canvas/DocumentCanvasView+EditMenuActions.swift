@@ -34,7 +34,7 @@ extension DocumentCanvasView {
             UIAction(title: editMenuStrings.lookUp) { [weak self] _ in self?.presentLookUp() },
         ]
         #if !targetEnvironment(macCatalyst)   // SwiftUI's translationPresentation is unavailable in Mac Catalyst
-        if #available(iOS 17.4, *) {
+        if #available(iOS 17.4, *), !ProcessInfo.processInfo.isMacCatalystApp {
             elements.append(UIAction(title: editMenuStrings.translate) { [weak self] _ in self?.presentTranslate() })
         }
         #endif
@@ -76,7 +76,7 @@ extension DocumentCanvasView {
         // Not offered in the menu there: SwiftUI's translationPresentation is unavailable in Mac Catalyst.
         return
         #else
-        guard #available(iOS 17.4, *) else { return }
+        guard #available(iOS 17.4, *), !ProcessInfo.processInfo.isMacCatalystApp else { return }
         guard let term = selectedPlainText(), let vc = owningViewController() else { return }
         weak var host: UIViewController?
         let hc = UIHostingController(rootView: TranslatePresenter(text: term) { host?.dismiss(animated: false) })

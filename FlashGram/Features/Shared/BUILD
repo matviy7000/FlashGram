@@ -38,9 +38,12 @@ swift_test(
     name = "GGFeaturesSharedTests",
     srcs = [
         "Sources/GhostMode/GGSendDelaySeconds.swift",
+        "Sources/GhostMode/GhostReadNote.swift",
+        "Sources/GhostMode/GhostSeenMentions.swift",
         "Sources/Messages/GGScrollToNextMerge.swift",
         "Sources/Messages/GGReplyTemplateLimits.swift",
         "Sources/Voice/GGVoiceOriginalTranscript.swift",
+        "//FlashGram/GGHooks:SeenMentionCountSources",
     ] + glob([
         "Tests/**/*.swift",
     ]),

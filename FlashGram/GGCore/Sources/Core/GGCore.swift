@@ -48,6 +48,12 @@ public enum GGCore {
     private static let lock = GGUnfairLock()
     private static var currentEnvironment: GGCoreEnvironment?
 
+    /// The app runs on a Mac, as `build-system/FlashGramMac.py` packs it. The Signing Manager stays on the iPhone.
+    public static let isMac: Bool = {
+        if #available(iOS 14.0, macOS 11.0, *), ProcessInfo.processInfo.isiOSAppOnMac { return true }
+        return ProcessInfo.processInfo.isMacCatalystApp
+    }()
+
     public static func isFlashGramURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return false }
         return scheme == "flashgram" || scheme == "ghostgram" || scheme == "gg"

@@ -15,6 +15,7 @@ public enum GGMusicModule {
         let _ = GGMusicAppearance.showsInCar
         let _ = GGMusicAppearance.carTeam
         self.registerAppearanceSettings()
+        GGMusicStream.register()
         MainActor.assumeIsolated { GGMusicCarRemote.shared.start() }
         GGAccountHooks.accountWillBeRemoved.register { id in
             DispatchQueue.main.async { GGMusicCarPlayBridge.accountRemoved(id: id.int64) }

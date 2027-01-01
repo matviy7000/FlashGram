@@ -35,6 +35,9 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
     private let maskView: UIImageView
     
     private var blurView: VariableBlurView?
+    // GHOST: the storm above the wallpaper belongs to the edge as well, or the edge would be dark.
+    private let stormMirror = GGFlashStormMirror(frame: .zero)
+    private var stormMaskHeight: CGFloat?
     
     private weak var parentNode: WallpaperBackgroundNodeImpl?
     private var index: Int?
@@ -81,6 +84,40 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
         self.containerNode.addSubnode(self.overlayNode)
         
         self.index = parentNode.edgeEffectNodes.add(Weak(self))
+        // GHOST: see `stormMirror`
+        self.stormMirror.isHidden = true
+        self.stormMirror.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.stormMirror.enteredWindow = { [weak self] in self?.stormChanged() }
+        self.containerMaskingNode.view.addSubview(self.stormMirror)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.stormChanged), name: GGFlashStormView.visibilityChanged, object: nil)
+    }
+
+    @objc private func stormChanged() {
+        guard let params = self.params, self.stormMaskHeight != nil || GGFlashStormMirror.isPossible(behind: self.view) else { return }
+        self.updateImpl(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, transition: .immediate)
+    }
+
+    private func updateStormMirror(edge: WallpaperEdgeEffectEdge) -> Bool {
+        guard self.stormMirror.show(behind: self.view) else {
+            self.stormMirror.isHidden = true
+            if self.stormMaskHeight != nil {
+                self.stormMaskHeight = nil
+                self.maskView.image = nil
+            }
+            return false
+        }
+        self.stormMirror.isHidden = false
+        self.stormMirror.frame = self.containerMaskingNode.view.bounds
+        let height = max(2.0, edge.size)
+        if self.stormMaskHeight != height {
+            self.stormMaskHeight = height
+            // Messages disappear before they reach the window's edge.
+            let isBottom = edge.edge == .bottom
+            self.maskView.image = generateGradientImage(size: CGSize(width: 1.0, height: height), colors: [UIColor.black, UIColor.black, UIColor(white: 0.0, alpha: 0.0)],
+                                                        locations: [0.0, 0.25, 1.0], isInverted: isBottom)?
+                .resizableImage(withCapInsets: UIEdgeInsets(top: isBottom ? height : 0.0, left: 0.0, bottom: isBottom ? 0.0 : height, right: 0.0), resizingMode: .stretch)
+        }
+        return true
     }
     
     deinit {
@@ -139,7 +176,9 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
         transition.updateFrame(node: self.containerMaskingNode, frame: CGRect(origin: CGPoint(), size: rect.size))
         transition.updateBounds(node: self.containerNode, bounds: CGRect(origin: CGPoint(x: rect.minX, y: rect.minY), size: rect.size))
         
-        if self.maskView.image?.size.height != edge.size {
+        let isOverStorm = self.updateStormMirror(edge: edge) // GHOST: see `stormMirror`
+        let alpha = isOverStorm ? 1.0 : alpha, blur = blur && !isOverStorm
+        if !isOverStorm, self.maskView.image?.size.height != edge.size {
             self.maskView.image = EdgeEffectView.generateEdgeGradient(baseHeight: edge.size, isInverted: edge.edge == .bottom)
         }
         

@@ -237,6 +237,7 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.roundAvatarsInForums
         let _ = InterfaceSettings.storyRingColor
 
+        let _ = GGMacLayout.foldersAtSide
         let _ = InterfaceSettings.foldersAtBottom
         let _ = InterfaceSettings.foldersAtBottomImported
         let _ = InterfaceSettings.hideAllChats

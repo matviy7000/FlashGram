@@ -140,8 +140,7 @@ private func deviceSafeInsets(deviceMetrics: DeviceMetrics, windowSize: CGSize) 
 /// table, whose values the layout has been tuned against.
 /// Also carries the corner blocks (see `iPhoneDuoReservedArea`) and the fold.
 private func windowReservedArea(hostView: WindowHostView, deviceMetrics: DeviceMetrics, windowSize: CGSize, orientation: UIInterfaceOrientation, shownStatusBarReports: IPhoneDuoShownStatusBarReports) -> WindowReservedArea {
-    #if targetEnvironment(macCatalyst)
-    if let window = hostView.eventView as? UIWindow {
+    if isRunningOnMac, let window = hostView.eventView as? UIWindow {
         var insets = hostView.containerView.safeAreaInsets
         if catalystUsesInlineTitlebar(window.windowScene) {
             // Only the window buttons occupy this row. The header clears them horizontally.
@@ -150,7 +149,6 @@ private func windowReservedArea(hostView: WindowHostView, deviceMetrics: DeviceM
         insets.bottom = 0.0 // The bottom inset is carried separately by WindowLayout.
         return WindowReservedArea(safeInsets: insets, reservedCorners: .none, division: nil, hasSystemTitlebar: true)
     }
-    #endif
     if DeviceMetrics.hasMultipleDisplays {
         // The system's insets and status block, while they describe the window's posture; the live values lag behind
         // rotations and folds, and the table's settled ones stand in meanwhile. Postures the table does not list keep
@@ -427,15 +425,11 @@ public final class WindowHostView {
     /// Multi-display devices only: the fold while the system reports it active, in `eventView`
     /// coordinates. Nil before iOS 27.1.
     fileprivate var activeDivision: CGRect? {
-        #if targetEnvironment(macCatalyst)
-        // Catalyst: UIView.reservedRegions(kind:) (iOS 27.1) is absent from the Catalyst SDK and a Mac has no fold.
-        return nil
-        #else
-        if #available(iOS 27.1, *) {
+        // UIView.reservedRegions(kind:) is absent from Mac Catalyst, and a Mac has no fold.
+        if #available(iOS 27.1, *), !isRunningOnMac {
             return self.eventView.reservedRegions(kind: .division).first(where: \.isActive)?.frame
         }
         return nil
-        #endif
     }
     
     /// Multi-display devices only: the occlusion regions the system reports as active (the status corner block and
@@ -640,6 +634,8 @@ public class Window1 {
     
     private var isInteractionBlocked = false
     
+    private var ggSecondaryClick: GGSecondaryClick? // GHOST: see `GGSecondaryClick`
+    
     public init(hostView: WindowHostView, statusBarHost: StatusBarHost?) {
         self.hostView = hostView
         self.badgeView = UIImageView()
@@ -780,6 +776,10 @@ public class Window1 {
                 f(controller)
                 return true
             })
+        }
+        
+        if isRunningOnMac { // GHOST: a right click opens the menus
+            self.ggSecondaryClick = GGSecondaryClick(view: self.hostView.containerView)
         }
         
         self.presentationContext.view = self.hostView.containerView

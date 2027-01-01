@@ -53,11 +53,13 @@ swift_library(
         "//submodules/PhotoResources:PhotoResources",
         "//submodules/Postbox:Postbox",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramAudio:TelegramAudio",
         "//submodules/TelegramCore:TelegramCore",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/MediaPlayer:UniversalMediaPlayer",
         "//submodules/MusicAlbumArtResources:MusicAlbumArtResources",
+        "//submodules/Utils/RangeSet:RangeSet",
     ],
     visibility = ["//visibility:public"],
 )

@@ -85,6 +85,37 @@ private struct F1CarSceneView: UIViewRepresentable {
         }
 
         private static let queue = DispatchQueue(label: "org.flashgram.formula1.garage", qos: .userInitiated)
+
+        /// A Mac: SceneKit's own gestures know neither the wheel nor two fingers on a trackpad.
+        func addScrolling(to view: SCNView) {
+            for (types, action) in [(UIScrollTypeMask.discrete, #selector(self.wheel(_:))), (.continuous, #selector(self.scroll(_:)))] {
+                let gesture = UIPanGestureRecognizer(target: self, action: action)
+                gesture.allowedScrollTypesMask = types
+                gesture.allowedTouchTypes = []
+                view.addGestureRecognizer(gesture)
+            }
+        }
+
+        @objc private func wheel(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view as? SCNView else { return }
+            let move = gesture.translation(in: view).y
+            gesture.setTranslation(.zero, in: view)
+            guard self.stage != nil, move != 0, let camera = view.pointOfView else { return }
+            // As far as the pinch goes: not into the car, not out of the studio.
+            let target = view.defaultCameraController.target, place = camera.presentation.worldPosition
+            let distance = sqrtf(powf(place.x - target.x, 2) + powf(place.y - target.y, 2) + powf(place.z - target.z, 2))
+            let step = distance * Float(max(-60, min(60, move))) * 0.01
+            guard step > 0 ? distance - step > 3.2 : distance - step < 16 else { return }
+            view.defaultCameraController.translateInCameraSpaceBy(x: 0, y: 0, z: -step)
+        }
+
+        @objc private func scroll(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view as? SCNView else { return }
+            let move = gesture.translation(in: view)
+            gesture.setTranslation(.zero, in: view)
+            guard self.stage != nil else { return }
+            view.defaultCameraController.rotateBy(x: Float(-move.x) * 0.4, y: Float(-move.y) * 0.3)
+        }
     }
 
     final class Ticket: @unchecked Sendable {
@@ -108,6 +139,7 @@ private struct F1CarSceneView: UIViewRepresentable {
         controls.inertiaEnabled = true
         controls.minimumVerticalAngle = 1
         controls.maximumVerticalAngle = 88
+        if GGCore.isMac { context.coordinator.addScrolling(to: view) }
         return view
     }
 
@@ -159,7 +191,7 @@ struct F1CarViewer: View {
                 self.header(tint)
                 Spacer()
                 if self.isReady {
-                    Text(GGStrings.Formula1.carModelGesture).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.6))
+                    Text(GGCore.isMac ? GGStrings.Formula1.carModelGestureMac : GGStrings.Formula1.carModelGesture).font(.caption.weight(.medium)).foregroundColor(.white.opacity(0.6))
                 } else {
                     HStack(spacing: 8) {
                         if !self.failed { ProgressView().tint(.white) }

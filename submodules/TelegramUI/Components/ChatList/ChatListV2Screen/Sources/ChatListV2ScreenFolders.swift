@@ -119,6 +119,22 @@ extension ChatListV2Screen {
         })
     }
 
+    /// GHOST: shared by the header with tabs and the one beside the folders' column.
+    private func ggUnreadOnlyPanel() -> HeaderPanelContainerComponent.Panel {
+        let presentationData = self.presentationData
+        return HeaderPanelContainerComponent.Panel(
+            key: "unreadOnly",
+            orderIndex: -1,
+            component: AnyComponent(ChatListUnreadOnlyPanelComponent(
+                theme: presentationData.theme,
+                strings: presentationData.strings,
+                action: { [weak self] in
+                    self?.setIsUnreadOnly(false)
+                }
+            ))
+        )
+    }
+
     /// The header's panels (`ChatListControllerNode.updateNavigationBar`, CLCN:1619-1783): the folder tabs when there is
     /// more than one folder.
     func headerPanels(isTablet: Bool, backgroundTint: UIColor?, headerPaintsBackdrop: Bool) -> AnyComponent<Empty>? {
@@ -224,7 +240,10 @@ extension ChatListV2Screen {
             )
         }
 
-        guard let folders = self.shared.folders, folders.tabEntries.count > 1 else {
+        guard let folders = self.shared.folders, folders.tabEntries.count > 1, self.ggFolderRailWidth.isZero else { // GHOST: beside the chats on a Mac
+            if self.isUnreadOnly, !self.ggFolderRailWidth.isZero { // GHOST: the panel that ends "Show Unread"
+                panels.insert(self.ggUnreadOnlyPanel(), at: 0)
+            }
             if panels.isEmpty {
                 return nil
             }
@@ -304,17 +323,7 @@ extension ChatListV2Screen {
             selectionFill: GGFlashStormView.folderSelectionColor(isDark: presentationData.theme.overallDarkAppearance)
         ))
         if self.isUnreadOnly {
-            panels.insert(HeaderPanelContainerComponent.Panel(
-                key: "unreadOnly",
-                orderIndex: -1,
-                component: AnyComponent(ChatListUnreadOnlyPanelComponent(
-                    theme: presentationData.theme,
-                    strings: presentationData.strings,
-                    action: { [weak self] in
-                        self?.setIsUnreadOnly(false)
-                    }
-                ))
-            ), at: 0)
+            panels.insert(self.ggUnreadOnlyPanel(), at: 0)
         }
         return AnyComponent(HeaderPanelContainerComponent(
             theme: presentationData.theme,
@@ -426,6 +435,10 @@ extension ChatListV2Screen {
 
     /// Reorder Tabs (reference 10.4): the tabs take their editing look and the tab bar is disabled until Done.
     func beginReorderingFolders() {
+        if self.ggFolderRailWidth > 0.0 { // GHOST: the header, where tabs are dragged, has none on a Mac
+            self.openFilterSettings()
+            return
+        }
         self.isReorderingFolders = true
         self.isReorderingTabsValue.set(true)
         (self.parent as? TabBarController)?.updateIsTabBarEnabled(false, transition: .animated(duration: 0.2, curve: .easeInOut))

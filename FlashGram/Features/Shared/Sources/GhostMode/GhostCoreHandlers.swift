@@ -32,6 +32,7 @@ enum GGGhostCoreHandlers {
         GGPresenceHooks.consumeContent.register({ request in
             return GGGhostCoreHandlers.shouldConsume(request)
         })
+        GGPresenceHooks.seenMentions.register(GGGhostSeenMentionStore())
         // Inside the transaction that stores (or, for the share extension, Siri and the quick
         // forward, sends) the batch: the chat's peer is known, so a bot is never scheduled.
         GGOutgoingHooks.sendDelay.register({ request in
@@ -39,7 +40,7 @@ enum GGGhostCoreHandlers {
         }, order: 100)
     }
 
-    private static func account(forAccountPeerId accountPeerId: PeerId?) -> GGAccountID? {
+    fileprivate static func account(forAccountPeerId accountPeerId: PeerId?) -> GGAccountID? {
         guard let accountPeerId = accountPeerId, let id = GGAccountHooks.accountId(forAccountPeerId: accountPeerId) else {
             return nil
         }
@@ -100,7 +101,7 @@ enum GGGhostCoreHandlers {
                 }
                 ledger.dropLocalRead(account: account, key: key)
             }
-            if !GGGhostPolicy.hides(.readReceipts, peerId: peerId, account: account) {
+            if !GGGhostPolicy.hidesHistoryRead(peerId: peerId, account: account) {
                 // Only worth remembering while ghost mode is on or a kept read is now superseded.
                 if GGGhostPolicy.isEnabled(account) || ledger.keptRead(account: account, key: key) != nil {
                     if let maxId = maxId {
@@ -200,5 +201,28 @@ enum GGGhostCoreHandlers {
         }
         // One delay for text and media since 2026-10-27.
         return GGSendDelayPolicy.scheduleTime(account: account, accountPeerId: request.accountPeerId, peerId: request.peerId, peer: request.peer, serverTime: request.serverTime)
+    }
+}
+
+/// The mentions seen here, for TelegramCore: with ghost mode off too, as the server still counts the earlier ones.
+private final class GGGhostSeenMentionStore: GGSeenMentionStore {
+    func seenMentions(accountPeerId: PeerId, peerId: PeerId, threadId: Int64?) -> [MessageId.Id] {
+        guard let account = GGGhostCoreHandlers.account(forAccountPeerId: accountPeerId) else { return [] }
+        return GGGhostReadLedger.shared.seenMentions(account: account).ids(peerId.ggGhostKey, threadId: threadId)
+    }
+
+    func isMentionSeen(accountPeerId: PeerId, id: MessageId) -> Bool {
+        guard let account = GGGhostCoreHandlers.account(forAccountPeerId: accountPeerId) else { return false }
+        return GGGhostReadLedger.shared.seenMentions(account: account).contains(id.peerId.ggGhostKey, id: id.id)
+    }
+
+    func addSeenMention(accountPeerId: PeerId, id: MessageId, threadId: Int64?) {
+        guard let account = GGGhostCoreHandlers.account(forAccountPeerId: accountPeerId), id.namespace == Namespaces.Message.Cloud else { return }
+        GGGhostReadLedger.shared.addSeenMention(account: account, key: id.peerId.ggGhostKey, id: id.id, threadId: threadId)
+    }
+
+    func forgetSeenMentions(accountPeerId: PeerId, peerId: PeerId, ids: [MessageId.Id]) {
+        guard let account = GGGhostCoreHandlers.account(forAccountPeerId: accountPeerId) else { return }
+        GGGhostReadLedger.shared.forgetSeenMentions(account: account, key: peerId.ggGhostKey, ids: ids)
     }
 }

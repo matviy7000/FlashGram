@@ -171,6 +171,7 @@ func _internal_markReactionsOrPollVotesAsSeenInteractively(postbox: Postbox, mes
 /// The server's read of a message's contents. A cloud read clears its unseen reactions and votes too (the owner); a
 /// secret chat's read only consumes.
 func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: MessageId, consumeDate: Int32?) {
+    ggMentionWasReadByServer(transaction: transaction, id: messageId) // GHOST: see GGPresenceHooks.seenMentions
     if let message = transaction.getMessage(messageId) {
         let clearsReactionsAndVotes = messageId.peerId.namespace != Namespaces.Peer.SecretChat
         var updateMessage = false

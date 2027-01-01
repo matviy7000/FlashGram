@@ -469,6 +469,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
         var commitAfterLayout: (() -> Void)?
         
+        if let left = self.currentController { // GHOST: where a chat that opens over the music leads back to
+            self.ggLastTabs[left.ggSplitGroup ?? ""] = ObjectIdentifier(left)
+        }
         let tabBarSelectedIndex = self.selectedIndex
         self.tabBarControllerNode.updateSelectedIndex(index: tabBarSelectedIndex)
         
@@ -544,6 +547,36 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         commitAfterLayout?()
         
         self.scheduleNeighbourPreload()
+        
+        // GHOST: the right column of a Mac's window belongs to the tab in front (`ViewController.ggSplitGroup`).
+        if self.ggShownSplitGroup != self.ggSplitGroup {
+            self.ggShownSplitGroup = self.ggSplitGroup
+            (self.navigationController as? NavigationController)?.ggSplitGroupChanged()
+        }
+    }
+    
+    // GHOST: see above
+    private var ggShownSplitGroup: String?
+    private var ggLastTabs: [String: ObjectIdentifier] = [:]
+    
+    // GHOST: see above
+    open override var ggSplitGroup: String? {
+        get {
+            return self.currentController?.ggSplitGroup
+        } set {
+        }
+    }
+    
+    // GHOST: see above
+    open override func ggShowSplitGroup(_ group: String?) {
+        guard self.ggSplitGroup != group else {
+            return
+        }
+        let tabs = self.controllers.indices.filter { self.controllers[$0].ggSplitGroup == group && !(self.controllers[$0] is TabBarActionController) }
+        let last = self.ggLastTabs[group ?? ""]
+        if let index = tabs.first(where: { ObjectIdentifier(self.controllers[$0]) == last }) ?? tabs.first {
+            self.selectedIndex = index
+        }
     }
     
     /// What the tab that became the current one gets however it was selected, by a tap or by a swipe: its content

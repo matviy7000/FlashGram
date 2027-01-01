@@ -1449,7 +1449,8 @@ extension StoreMessage {
                     var notificationFlags: NotificationInfoMessageAttributeFlags = []
                     if (flags & (1 << 4)) != 0 {
                         notificationFlags.insert(.personal)
-                        let notConsumed = (flags & (1 << 5)) != 0
+                        // GHOST: a mention seen here in ghost mode stays seen, though the server has it as unseen (GGPresenceHooks.seenMentions)
+                        let notConsumed = (flags & (1 << 5)) != 0 && !(namespace == Namespaces.Message.Cloud && ggMentionIsSeenHere(accountPeerId: accountPeerId, id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: id)))
                         attributes.append(ConsumablePersonalMentionMessageAttribute(consumed: !notConsumed, pending: false))
                     }
                     if (flags & (1 << 13)) != 0 {
@@ -1583,7 +1584,8 @@ extension StoreMessage {
                     }
                     if (flags & (1 << 4)) != 0 {
                         notificationFlags.insert(.personal)
-                        let notConsumed = (flags & (1 << 5)) != 0
+                        // GHOST: a mention seen here in ghost mode stays seen, though the server has it as unseen (GGPresenceHooks.seenMentions)
+                        let notConsumed = (flags & (1 << 5)) != 0 && !(namespace == Namespaces.Message.Cloud && ggMentionIsSeenHere(accountPeerId: accountPeerId, id: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: id)))
                         attributes.append(ConsumablePersonalMentionMessageAttribute(consumed: !notConsumed, pending: false))
                     }
                     if (flags & (1 << 13)) != 0 {

@@ -21,19 +21,39 @@ enum GGSigningUI {
         }
     }
 
+    static func authenticationErrorText(_ error: GGSigningAppleAuthError) -> String {
+        switch error {
+        case .invalidCredentials: return GGStrings.SigningManager.authInvalidCredentials
+        case let .wrongPassword(code): return GGStrings.SigningManager.authWrongPasswordError(code: String(code))
+        case .accountNotFound: return GGStrings.SigningManager.authAccountNotFoundError(code: "-20970")
+        case .accountLocked: return GGStrings.SigningManager.authAccountLocked
+        case .invalidAnisette: return GGStrings.SigningManager.authIdentityRefusedError(code: "-22421")
+        case let .identityRefused(code): return GGStrings.SigningManager.authIdentityRefusedError(code: String(code))
+        case .incorrectVerificationCode: return GGStrings.SigningManager.authIncorrectCode
+        case .requiresTwoFactor: return GGStrings.SigningManager.accountUnauthorizedError
+        case .textMessageRefused: return GGStrings.SigningManager.authTextMessageError
+        case let .rejected(code, _): return GGStrings.SigningManager.authRejectedError(code: String(code))
+        case let .unavailable(status): return GGStrings.SigningManager.appleUnavailableError(code: String(status))
+        case .handshake: return GGStrings.SigningManager.appleUnavailableError(code: "–")
+        case .network: return GGStrings.SigningManager.appleConnectionError
+        }
+    }
+
+    static func anisetteErrorText(_ error: GGSigningAnisetteError) -> String {
+        switch error {
+        case .appleUnreachable: return GGStrings.SigningManager.appleConnectionError
+        case let .appleRefused(code): return GGStrings.SigningManager.authIdentityRefusedError(code: String(code))
+        case .storage: return GGStrings.SigningManager.storageError
+        default: return GGStrings.SigningManager.anisetteError
+        }
+    }
+
     static func accountErrorText(_ error: Error) -> String {
         if let auth = error as? GGSigningAppleAuthError {
-            switch auth {
-            case .invalidCredentials: return GGStrings.SigningManager.authInvalidCredentials
-            case .accountLocked: return GGStrings.SigningManager.authAccountLocked
-            case .invalidAnisette: return GGStrings.SigningManager.anisetteError
-            case .incorrectVerificationCode, .requiresTwoFactor: return GGStrings.SigningManager.authIncorrectCode
-            case let .rejected(code, _): return GGStrings.SigningManager.portalCodeError(code: String(code))
-            case .handshake, .network: return GGStrings.SigningManager.certificateVerificationError
-            }
+            return self.authenticationErrorText(auth)
         }
-        if error is GGSigningAnisetteError {
-            return GGStrings.SigningManager.anisetteError
+        if let anisette = error as? GGSigningAnisetteError {
+            return self.anisetteErrorText(anisette)
         }
         if let portal = error as? GGSigningApplePortalError {
             return self.portalErrorText(portal)
@@ -47,7 +67,7 @@ enum GGSigningUI {
         if let reason = error as? GGSigningError {
             return self.errorText(reason)
         }
-        return GGStrings.SigningManager.certificateVerificationError
+        return GGStrings.SigningManager.appleConnectionError
     }
 
     static func portalErrorText(_ error: GGSigningApplePortalError) -> String {
@@ -60,13 +80,15 @@ enum GGSigningUI {
             return GGStrings.SigningManager.bundleIDUnavailableError(id: id)
         case .invalidDeviceIdentifier: return GGStrings.SigningManager.localSigningDeviceRequired
         case let .rejected(code, _): return GGStrings.SigningManager.portalCodeError(code: String(code))
-        case .badResponse, .network: return GGStrings.SigningManager.certificateVerificationError
+        case let .unavailable(status): return GGStrings.SigningManager.appleUnavailableError(code: String(status))
+        case .badResponse: return GGStrings.SigningManager.appleUnavailableError(code: "–")
+        case .network: return GGStrings.SigningManager.appleConnectionError
         }
     }
 
     static func provisioningErrorText(_ error: GGSigningProvisioningError) -> String {
         switch error {
-        case .notSignedIn: return GGStrings.SigningManager.noAccount
+        case .notSignedIn: return GGStrings.SigningManager.accountRequiredError
         case .unauthorized: return GGStrings.SigningManager.accountUnauthorizedError
         case .noTeams: return GGStrings.SigningManager.noTeamsError
         case let .teamMismatch(team): return GGStrings.SigningManager.teamMismatchError(team: team)
@@ -78,7 +100,8 @@ enum GGSigningUI {
         case .appIDQuotaExceeded: return GGStrings.SigningManager.appIDQuotaExceededError(used: "10", limit: "10")
         case let .bundleIdentifierUnavailable(id), let .invalidBundleIdentifier(id):
             return GGStrings.SigningManager.bundleIDUnavailableError(id: id)
-        case .anisette: return GGStrings.SigningManager.anisetteError
+        case let .anisette(anisette): return self.anisetteErrorText(anisette)
+        case let .authentication(authentication): return self.authenticationErrorText(authentication)
         case let .portal(portal): return self.portalErrorText(portal)
         case let .material(material): return self.materialErrorText(material)
         }
@@ -107,8 +130,8 @@ enum GGSigningUI {
         if let portal = error as? GGSigningApplePortalError {
             return self.portalErrorText(portal)
         }
-        if error is GGSigningAnisetteError {
-            return GGStrings.SigningManager.anisetteError
+        if let anisette = error as? GGSigningAnisetteError {
+            return self.anisetteErrorText(anisette)
         }
         if let material = error as? GGSigningMaterialError {
             return self.materialErrorText(material)

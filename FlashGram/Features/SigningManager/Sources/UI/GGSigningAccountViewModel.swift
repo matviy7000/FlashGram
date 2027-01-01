@@ -17,6 +17,8 @@ final class GGSigningAccountViewModel: ObservableObject {
     @Published var preferences = GGSigningAccountPreferences()
     @Published private(set) var twoFactorChallenge: GGSigningAppleTwoFactorChallenge?
     @Published private(set) var isBusy = false
+    /// The address of the account that was signed in, so that it need not be typed again.
+    private(set) var lastUsername: String?
     @Published var errorMessage: String?
 
     private let storageResult: Result<GGSigningAccountStorage, Error>
@@ -209,6 +211,10 @@ final class GGSigningAccountViewModel: ObservableObject {
                 try await self.syncPortalMetadata(account: account, store: store, anisette: anisette, cancellation: cancellation)
             } catch {
                 guard (error as? GGSigningError) != .cancelled, (try? cancellation.check()) != nil else { return }
+                switch error {
+                case GGSigningProvisioningError.unauthorized, GGSigningApplePortalError.unauthorized: self.sessionEnded()
+                default: break
+                }
                 self.errorMessage = GGSigningUI.accountErrorText(error)
             }
         }
@@ -263,8 +269,12 @@ final class GGSigningAccountViewModel: ObservableObject {
             var updated = self.preferences
             updated.serverURLString = resolved
             updated.clientInfoOverride = nil
-            // The old ADI identity belongs to the previous Anisette server.
-            try store.remove(.anisette)
+            // The identity belongs to the previous server, unless the two share them. Apple would ask for a code again.
+            if let server = URL(string: resolved),
+               !GGSigningAnisetteConfiguration.shareIdentity(self.preferences.anisetteConfiguration.baseURL, server) {
+                try store.remove(.anisette)
+            }
+            GGSigningAnisetteMemory.remember(nil)
             try store.savePreferences(updated)
             self.preferences = updated
             self.anisetteCheckMessage = nil
@@ -310,8 +320,20 @@ final class GGSigningAccountViewModel: ObservableObject {
         }
     }
 
+    /// Apple no longer takes the saved session. The screen goes straight to the sign-in.
+    func sessionEnded() {
+        guard self.account != nil else { return }
+        self.forgetAccount()
+    }
+
     func signOut() {
         self.dismissTwoFactor()
+        self.forgetAccount()
+        self.errorMessage = nil
+    }
+
+    private func forgetAccount() {
+        self.lastUsername = self.account?.username ?? self.lastUsername
         if let store = try? self.storageResult.get() {
             try? store.clearAccount()
         }
@@ -319,7 +341,6 @@ final class GGSigningAccountViewModel: ObservableObject {
         self.developer = nil
         self.teams = []
         self.devices = []
-        self.errorMessage = nil
     }
 
     // MARK: - Private
@@ -365,15 +386,9 @@ final class GGSigningAccountViewModel: ObservableObject {
             dev = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
             fetchedTeams = try await portal.fetchTeams(account: account, cancellation: cancellation)
         } catch GGSigningApplePortalError.unauthorized where !didRefreshToken && account.canRefreshAppToken {
-            guard let refreshed = try? await GGSigningAppleGSAClient(anisette: anisette).refreshAppToken(
-                for: account,
-                cancellation: cancellation
-            ) else {
-                throw GGSigningApplePortalError.unauthorized
-            }
-            account = refreshed
-            try? store.saveAccount(refreshed)
-            self.account = refreshed
+            account = try await GGSigningProvisioner.renewedSession(of: account, anisette: anisette, cancellation: cancellation)
+            try? store.saveAccount(account)
+            self.account = account
             dev = try? await portal.fetchDeveloper(account: account, cancellation: cancellation)
             fetchedTeams = try await portal.fetchTeams(account: account, cancellation: cancellation)
         }

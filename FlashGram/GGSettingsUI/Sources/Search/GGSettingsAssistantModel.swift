@@ -40,7 +40,7 @@ struct GGSettingsAssistantCommand: Equatable {
                                    "а", "і ще", "а ще", "ще", "ще раз", "також", "ещё", "еще", "also", "швиденько", "швидко", "быстро", "сделай так чтобы", "тепер", "зараз", "потім", "теперь", "сейчас", "now", "зроби так щоб", "зроби так шоб", "зроби мені", "мне нужно", "мне надо", "я хочу чтобы"]
 
     static func cleanPhrase(_ input: String) -> String {
-        var phrase = String(input.prefix(200))
+        var phrase = String(input.prefix(400))
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         while let lead = self.leadIns.first(where: { phrase.hasPrefix($0 + " ") || phrase.hasPrefix($0 + ",") }) {
@@ -59,7 +59,7 @@ struct GGSettingsAssistantCommand: Equatable {
     static let maximumEdits = 6
 
     static func parts(of input: String) -> [String] {
-        let bounded = self.cleanPhrase(String(input.prefix(200)).replacingOccurrences(of: #"\s*[\r\n]+\s*"#, with: "; ", options: .regularExpression))
+        let bounded = self.cleanPhrase(String(input.prefix(400)).replacingOccurrences(of: #"\s*[\r\n]+\s*"#, with: "; ", options: .regularExpression))
         var start = bounded.startIndex
         var parts: [String] = []
         for match in self.editSeparator.matches(in: bounded, range: NSRange(bounded.startIndex..., in: bounded)) {
@@ -269,7 +269,7 @@ struct GGSettingsAssistantCommand: Equatable {
     /// question that merely contains those words ("як хочу змінити") is not one.
     /// Lead-ins before the wish are skipped ("ну дивись, я хочу, шоб…").
     static func isWish(_ input: String) -> Bool {
-        let raw = input.prefix(200).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+        let raw = input.prefix(400).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?…"))
         let wish = #"^(?:я\s+)?(?:хочу|хочеться|хотів|хотіла|мені треба|мені потрібно|треба|потрібно|щоб|щоби|шоб|want|i want)\b"#
@@ -586,6 +586,11 @@ enum GGSettingsAssistantModel {
             }
             return 2.0 * Double(self.trigrams.intersection(other.trigrams).count) / Double(self.trigrams.count + other.trigrams.count)
         }
+    }
+
+    /// 1 = the same word; from 0.87 up it is another form of it or a slip of the finger.
+    static func similarity(_ lhs: String, _ rhs: String) -> Double {
+        return Word(lhs).similarity(to: Word(rhs))
     }
 
     static func rank(_ query: String, in candidates: [Candidate]) -> [Match] {

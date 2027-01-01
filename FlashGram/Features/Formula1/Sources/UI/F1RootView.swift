@@ -2,6 +2,7 @@ import SwiftUI
 import GGCore
 import GGFormula1Artwork
 import GGFormula1Core
+import Display
 import UIKit
 
 struct F1Card<Content: View>: View {
@@ -23,6 +24,7 @@ struct F1Card<Content: View>: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(LinearGradient(colors: [colors.primary.opacity(0.16), colors.primary.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
             .f1Reveal()
+            .f1Card()
     }
 }
 
@@ -87,6 +89,57 @@ struct F1Empty: View {
     }
 }
 
+/// How far the pages and the tab bar go in a wide window.
+enum F1Wide {
+    /// From edge to edge of a Mac's window, as on a phone.
+    static let content: CGFloat = GGCore.isMac ? .infinity : 850
+    static let bar: CGFloat = 620
+}
+
+/// The part of a Mac's window that moves it: the header, where nothing else is pressed. It also tells how much of the
+/// header the buttons of the window take, which is known only once it is in place.
+struct F1WindowHandle: UIViewRepresentable {
+    let inset: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Handle {
+        let view = Handle()
+        // A layer with nothing to draw gets no touches.
+        view.layer.contents = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }.cgImage
+        catalystEnableWindowDragging(on: view)
+        return view
+    }
+
+    func updateUIView(_ view: Handle, context: Context) { view.inset = self.inset }
+
+    final class Handle: UIView {
+        var inset: ((CGFloat) -> Void)?
+        private var told: CGFloat?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            self.measure()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            self.measure()
+        }
+
+        /// Again after the page has come in, or the window has finished growing to the full screen.
+        private func measure() {
+            for delay in [0, 0.5, 1.2] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.window != nil else { return }
+                    let value = catalystWindowControlsInset(in: self, rowTop: 8)
+                    guard value != self.told else { return }
+                    self.told = value
+                    self.inset?(value)
+                }
+            }
+        }
+    }
+}
+
 struct F1RootView: View {
     @ObservedObject var model: F1CenterModel
     let motion: F1PageMotion
@@ -105,7 +158,9 @@ struct F1RootView: View {
                 } else {
                     header.transition(.opacity)
                 }
-            }.frame(height: 60)
+            }
+            .frame(maxWidth: F1Wide.content).frame(maxWidth: .infinity).frame(height: 60)
+            .background { if GGCore.isMac { F1WindowHandle { model.windowInset = $0 } } }
 
             ZStack(alignment: .bottom) {
                 F1StackPage(motion: motion, isCovered: model.route != nil) { tabs.background(F1Backdrop(colors: colors)) }
@@ -113,6 +168,7 @@ struct F1RootView: View {
                 ForEach(Array(model.path.enumerated()).suffix(3), id: \.offset) { index, route in
                     F1StackPage(motion: motion, isCovered: index < model.path.count - 1) {
                         routeView(route).id(route)
+                            .environment(\.f1IsShown, index == model.path.count - 1)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(F1Backdrop(colors: colors))
                     }
@@ -147,27 +203,44 @@ struct F1RootView: View {
             }.buttonStyle(F1PressStyle()).accessibilityLabel(Text(GGStrings.Formula1.home))
             Text(routeTitle(route)).font(.headline).lineLimit(2)
             Spacer()
-        }.padding(.horizontal, 16)
+        }.padding(.leading, max(16, model.windowInset)).padding(.trailing, 16)
     }
 
-    private var header: some View {
+    @ViewBuilder private var header: some View {
+        if GGCore.isMac, #available(iOS 16.0, *) {
+            // Beside the buttons of a narrow window the mark goes first, then what the keyboard does as well.
+            ViewThatFits(in: .horizontal) {
+                headerRow()
+                headerRow(hasMark: false)
+                headerRow(hasMark: false, hasRefresh: false)
+            }
+        } else {
+            headerRow(hasRefresh: false)
+        }
+    }
+
+    private func headerRow(hasMark: Bool = true, hasRefresh: Bool = true) -> some View {
         HStack(spacing: 12) {
-            F1BrandMark().frame(width: 56, height: 26).accessibilityLabel(Text(GGStrings.Formula1.title))
+            if hasMark { F1BrandMark().frame(width: 56, height: 26).accessibilityLabel(Text(GGStrings.Formula1.title)) }
             Menu {
                 ForEach(Array(Set(model.years + [model.year, F1Date.currentYear(), F1Date.currentYear()+1])).sorted(by: >), id: \.self) { year in
                     Button(String(year)) { model.selectYear(year) }
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(String(model.year)).font(.title3.bold().monospacedDigit())
+                    Text(String(model.year)).font(.title3.bold().monospacedDigit()).fixedSize()
                     Image(systemName: "chevron.down").font(.caption.weight(.bold))
                 }.padding(.horizontal, 12).padding(.vertical, 10).f1Glass()
             }
             if model.loading { ProgressView().scaleEffect(0.85) }
             Spacer()
+            // A mouse cannot pull the page down.
+            if hasRefresh {
+                Button { Task { await model.load(force: true) } } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).background(Circle().fill(colors.panel)) }.buttonStyle(F1PressStyle()).disabled(model.loading).accessibilityLabel(Text(GGStrings.Formula1.refresh)).help(GGStrings.Formula1.refresh)
+            }
             Button { model.choose(.catalog) } label: { Image(systemName: "magnifyingglass").frame(width: 44, height: 44).background(Circle().fill(colors.panel)) }.buttonStyle(F1PressStyle()).accessibilityLabel(Text(GGStrings.Formula1.search))
             Button { model.push(.preferences) } label: { Image(systemName: "gearshape").frame(width: 44, height: 44).background(Circle().fill(colors.panel)) }.buttonStyle(F1PressStyle()).accessibilityLabel(Text(GGStrings.Formula1.preferences))
-        }.padding(.horizontal, 18)
+        }.padding(.leading, max(18, model.windowInset)).padding(.trailing, 18)
     }
 
     private var tabs: some View {
@@ -183,6 +256,7 @@ struct F1RootView: View {
                         case .me: F1MeView(model: model)
                         }
                     }
+                    .environment(\.f1IsShown, model.tab == tab && model.route == nil)
                     .refreshable { await model.load(force: true) }
                     .allowsHitTesting(model.tab == tab)
                     .accessibilityHidden(model.tab != tab)
@@ -195,8 +269,8 @@ struct F1RootView: View {
         F1NativeNavigationBar(selection: model.tab, turn: model.turn, colors: colors, reduceMotion: reduceMotion, select: { tab in
             model.choose(tab)
         }, exit: returnToFlashGram)
-        .frame(height: 54)
-        .padding(.horizontal, 13).padding(.bottom, 5)
+        .frame(height: 54).frame(maxWidth: F1Wide.bar)
+        .padding(.horizontal, 13).padding(.bottom, GGCore.isMac ? 14 : 5)
     }
 
     private func routeTitle(_ route: F1Route) -> String {
@@ -234,7 +308,7 @@ struct F1RootView: View {
             F1ReactionView(model: model)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                F1PageStack {
                     switch route {
                     case let .event(id):
                         if let event = model.findEvent(id) { F1EventView(model: model, event: event) } else { F1Empty(text: GGStrings.Formula1.invalidLink, colors: colors) }
@@ -263,7 +337,7 @@ struct F1RootView: View {
                     case .simulator: F1ChampionshipView(model: model)
                     case .widgets: F1WidgetsView(model: model)
                     }
-                }.padding(16).padding(.bottom, 68).frame(maxWidth: 850).frame(maxWidth: .infinity)
+                }.padding(16).padding(.bottom, 68).frame(maxWidth: F1Wide.content).frame(maxWidth: .infinity)
             }
         }
     }
@@ -279,8 +353,8 @@ private struct F1TabPage<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) { content }
-                    .padding(16).padding(.bottom, 68).frame(maxWidth: 850)
+                F1PageStack { content }
+                    .padding(16).padding(.bottom, 68).frame(maxWidth: F1Wide.content)
                     .frame(maxWidth: .infinity).id("top")
             }
             .onChange(of: topRequest) { _ in
@@ -314,11 +388,13 @@ struct F1HomeView: View {
             }
         }
         if let next = model.next() {
-            F1RaceHero(model: model, event: next.event, session: next.session)
-            HStack {
-                F1Action(title: GGStrings.Formula1.weekend, symbol: "calendar", colors: colors, emphasized: true) { model.push(.event(next.event.id)) }
-                F1Action(title: GGStrings.Formula1.reminder, symbol: "bell", colors: colors) { model.push(.session(next.session.id)) }
-            }
+            VStack(spacing: 14) {
+                F1RaceHero(model: model, event: next.event, session: next.session)
+                HStack {
+                    F1Action(title: GGStrings.Formula1.weekend, symbol: "calendar", colors: colors, emphasized: true) { model.push(.event(next.event.id)) }
+                    F1Action(title: GGStrings.Formula1.reminder, symbol: "bell", colors: colors) { model.push(.session(next.session.id)) }
+                }
+            }.f1Card()
             if model.forecast != .null {
                 F1Card(colors: colors) {
                     HStack {
@@ -347,8 +423,13 @@ struct F1HomeView: View {
             if completedSeason, let champion = season.driverStandings.first {
                 F1StandingHero(entry: champion, colors: colors, year: season.year, eyebrow: GGStrings.Formula1.driverChampion) {
                     model.push(.driver(champion.id))
-                }.frame(height: 298)
-                if let constructor = season.teamStandings.first {
+                }.frame(height: 298).f1Card()
+                if model.fitsThreeCards, let constructor = season.teamStandings.first {
+                    // Three cards of a size, side by side.
+                    F1StandingHero(entry: constructor, colors: colors, year: season.year, eyebrow: GGStrings.Formula1.teamChampion) {
+                        model.push(.team(constructor.id))
+                    }.frame(height: 298).f1Card()
+                } else if let constructor = season.teamStandings.first {
                     Button { model.push(.team(constructor.id)) } label: {
                         HStack(spacing: 12) {
                             Capsule().fill(colors.team(constructor.id)).frame(width: 4, height: 47)
@@ -368,10 +449,10 @@ struct F1HomeView: View {
                             }
                         }
                         .background(colors.panel).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    }.buttonStyle(F1PressStyle())
+                    }.buttonStyle(F1PressStyle()).f1Card()
                 }
             } else {
-                F1SpotlightCarousel(model: model, season: season)
+                F1SpotlightCarousel(model: model, season: season).f1Card()
             }
         }
         F1GarageStrip(colors: colors)
@@ -379,7 +460,7 @@ struct F1HomeView: View {
             if season.cached || season.partial { Label(season.cached ? GGStrings.Formula1.cached : GGStrings.Formula1.partial, systemImage: "clock").font(.caption).foregroundColor(colors.secondary) }
             if model.preferences.permitsSeason(season, now: Date()) {
                 if completedSeason && (!model.preferences.favoritesDrivers.isEmpty || !model.preferences.favoritesTeams.isEmpty) {
-                    F1SpotlightCarousel(model: model, season: season)
+                    F1SpotlightCarousel(model: model, season: season).f1Card()
                 }
                 if !season.driverStandings.isEmpty {
                     F1Card(colors: colors) {
@@ -410,7 +491,7 @@ struct F1HomeView: View {
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .background { F1HeroBackground(tint: colors.accent).clipShape(RoundedRectangle(cornerRadius: 24)) }
                 .clipShape(RoundedRectangle(cornerRadius: 24))
-        }.buttonStyle(F1PressStyle())
+        }.buttonStyle(F1PressStyle()).f1Card()
         if !model.preferences.onboardingComplete {
             F1Card(colors: colors) {
                 Text(GGStrings.Formula1.favorites).font(.headline)

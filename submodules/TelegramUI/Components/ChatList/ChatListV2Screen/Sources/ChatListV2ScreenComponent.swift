@@ -455,7 +455,12 @@ final class ChatListV2ScreenComponent: Component {
             self.environment = environment
 
             self.backgroundColor = environment.theme.chatList.backgroundColor
-            self.flashStorm.frame = CGRect(origin: .zero, size: availableSize)
+            // GHOST: the storm goes on under the folders' column, so that both sides of a Mac's window see one sky.
+            let ggRailWidth = (environment.controller() as? ChatListV2Screen)?.ggFolderRailWidth ?? 0.0
+            self.flashStorm.frame = CGRect(x: -ggRailWidth, y: 0.0, width: availableSize.width + ggRailWidth, height: availableSize.height)
+            // The folder to the left of the open one would show through the column.
+            self.pagesContainer.clipsToBounds = !ggRailWidth.isZero
+            (environment.controller() as? ChatListV2Screen)?.ggScheduleFolderRailUpdate()
             self.updateFlashStorm(theme: environment.theme)
 
             if isFirstUpdate {
@@ -580,7 +585,7 @@ final class ChatListV2ScreenComponent: Component {
             let active = theme.overallDarkAppearance && GGFlashStormView.isDesignEnabled
             let animate = self.isShown && GGFlashStormView.isAnimationsEnabled
             self.flashStorm.configure(active: active, animate: animate)
-            self.flashStorm.setChatListShadeOpacity(ggChatListStormWashColor(theme: theme).cgColor.alpha)
+            self.flashStorm.listWash = ggChatListStormWashColor(theme: theme)
             self.inlinePage?.updateFlashStorm(active: active, animate: animate)
         }
 

@@ -240,7 +240,8 @@ func appleDeviceIcon(deviceModel device: String, platform: String, systemVersion
     if device.contains("ipad") {
         return iPadIcon(device: device)
     }
-    if (platform.contains("macos") || systemVersion.contains("macos")) && device.contains("mac") {
+    // GHOST: a Mac is known by its name too: the platform of an app with its own API key is not "macOS".
+    if (platform.contains("macos") || systemVersion.contains("macos")) && device.contains("mac") || device.hasPrefix("mac") || device.hasPrefix("imac") {
         return macIcon(device: device)
     }
     return nil

@@ -231,6 +231,43 @@ final class GGMusicPlaylistTests: GGMusicTestCase {
         }
     }
 
+    func testTheQueueGoesOnPastSongsThatCannotBePlayed() {
+        ggMusicOnMain {
+            let tracks = (1 ... 5).map { GGMusicFixtures.track(Int32($0)) }
+            var gone: Set<String> = [tracks[1].id, tracks[2].id]
+            var latest: SharedMediaPlaylistState?
+            let playlist = GGMusicPlaybackPlaylist(id: "fixture", tracks: tracks, startId: tracks[0].id,
+                resolver: { gone.contains($0.id) ? .single(nil) : .single(.standalone(media: GGMusicFixtures.file())) })
+            let subscription = playlist.state.start(next: { latest = $0 })
+            defer { playlist.invalidate(); subscription.dispose() }
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, tracks[3])
+            XCTAssertEqual(latest?.playedToEnd, false)
+            // Repeating a queue of nothing but such songs has to end.
+            gone = Set(tracks.map(\.id))
+            playlist.setLooping(.all)
+            playlist.control(.next)
+            XCTAssertEqual(latest?.playedToEnd, true)
+            XCTAssertNil(latest?.item)
+        }
+    }
+
+    func testWithoutAConnectionTheQueueGoesOnWithDownloadedSongs() {
+        ggMusicOnMain {
+            let tracks = (1 ... 4).map { GGMusicFixtures.track(Int32($0)) }
+            var isOffline = true
+            let playlist = GGMusicPlaybackPlaylist(id: "fixture", tracks: tracks, startId: tracks[0].id,
+                isAvailable: { !isOffline || $0.id == tracks[2].id },
+                resolver: { _ in .single(.standalone(media: GGMusicFixtures.file())) })
+            defer { playlist.invalidate() }
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, tracks[2])
+            isOffline = false
+            playlist.control(.next)
+            XCTAssertEqual(playlist.selectedTrack, tracks[3])
+        }
+    }
+
     func testRepeatAllWrapsAndRepeatOneIsNotImplementedAsPlaylistNext() {
         ggMusicOnMain {
             let tracks = [GGMusicFixtures.track(1), GGMusicFixtures.track(2)]
