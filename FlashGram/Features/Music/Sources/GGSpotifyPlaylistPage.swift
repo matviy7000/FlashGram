@@ -19,9 +19,20 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
         let total: Int
         let rows: [Row]
         let title: String?
+        /// The page is at the end of its list.
+        var isEnd: Bool? = nil
 
         var displayTotal: Int { return max(self.total, self.rows.count) }
         var isComplete: Bool { return self.total > 0 && self.rows.count == self.total }
+
+        /// Spotify counts songs that it no longer shows, too: its data said 119 where the list had 118. At the end of a list
+        /// without a gap they are not missing. The page for a phone does not number its rows. Nil while some may still come.
+        var withoutHiddenSongs: Page? {
+            let hidden = self.total - self.rows.count
+            guard self.isEnd == true, (1 ... 5).contains(hidden), hidden * 10 <= self.total,
+                  self.rows.allSatisfy({ $0.position == nil }) || self.rows.enumerated().allSatisfy({ $0.element.position == $0.offset }) else { return nil }
+            return Page(total: self.rows.count, rows: self.rows, title: self.title)
+        }
 
         func merging(_ previous: Page?, limit: Int) -> Page {
             let previous = previous.flatMap { self.total == 0 || $0.total == 0 || self.total == $0.total ? $0 : nil }
@@ -48,7 +59,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             for row in unpositioned where rows.count < count && known.insert(row.url).inserted {
                 rows.append(row)
             }
-            return Page(total: total, rows: rows, title: self.title ?? previous?.title)
+            return Page(total: total, rows: rows, title: self.title ?? previous?.title, isEnd: self.isEnd)
         }
     }
 
@@ -209,6 +220,11 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
             if let bestPage = self.bestPage {
                 if bestPage.isComplete || bestPage.rows.count == self.maximumTracks {
                     self.finish(.success(bestPage))
+                    return
+                }
+                if CFAbsoluteTimeGetCurrent() - self.lastProgress > 4, let page = bestPage.withoutHiddenSongs {
+                    self.progress?(page)
+                    self.finish(.success(page))
                     return
                 }
                 if CFAbsoluteTimeGetCurrent() - self.lastProgress > 8 {
@@ -377,6 +393,7 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                 duration: lengthOf(row, audioTrack, link.pathname.replace(/^.*\/(track|episode)\/([A-Za-z0-9]{22})\/?$/, 'spotify:$1:$2'))
             }];
         });
+        let isEnd = false;
         if (total <= 0 || entries.length < total) {
             let scrolled = false;
             for (let element = list; element && element !== document.body; element = element.parentElement) {
@@ -387,10 +404,14 @@ final class GGSpotifyPlaylistPage: NSObject, WKNavigationDelegate {
                     break;
                 }
             }
-            if (!scrolled) window.scrollBy(0, Math.max(120, window.innerHeight * 0.75));
+            if (!scrolled) {
+                const before = window.scrollY;
+                window.scrollBy(0, Math.max(120, window.innerHeight * 0.75));
+                isEnd = window.scrollY === before;
+            }
         }
         const title = document.querySelector('h1')?.textContent?.trim().slice(0, 256) || null;
-        return { total, rows: entries, title };
+        return { total, rows: entries, title, isEnd };
     })()
     """#
 }

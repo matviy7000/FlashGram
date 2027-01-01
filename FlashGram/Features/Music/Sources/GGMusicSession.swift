@@ -17,6 +17,8 @@ final class GGMusicSession {
     enum OfflineMode {
         case channelOrInternet
         case direct(GGMusicInternetAudio.Source)
+        /// From the page of this upload, which plays it to the account of the listener.
+        case page(String)
     }
 
     private struct OfflineAudio {
@@ -164,6 +166,8 @@ final class GGMusicSession {
     private let preloading = MetaDisposable()
     private var preloadedIDs: [String] = []
     private let refusals = MetaDisposable()
+    private let signIns = MetaDisposable()
+    private var restrictedLoads: [String: MetaDisposable] = [:]
     private var refusedUploads = Set<String>()
     private var generation = UUID()
     private var revision = 0
@@ -488,7 +492,11 @@ final class GGMusicSession {
             case .postponed: self.refusalReasons[track.id] = .network
             case .settled, .choice: break
             }
-            return self.otherReference(track)
+            return self.pageReference(track)
+            |> mapToSignal { [weak self] reference -> Signal<FileMediaReference?, NoError> in
+                if let reference { return .single(reference) }
+                return self?.otherReference(track) ?? .single(nil)
+            }
         }
     }
 
@@ -618,6 +626,60 @@ final class GGMusicSession {
         }
     }
 
+    /// A song that YouTube gives only to the account of the listener comes as a file, which stays in the playlist. Nobody has
+    /// to do anything for it after the first sign-in.
+    private func pageReference(_ track: GGMusicTrack) -> Signal<FileMediaReference?, NoError> {
+        let context = self.context
+        // It may have come while another song was playing.
+        if let row = self.playlists.lazy.flatMap(\.tracks).first(where: { $0.id == track.id && $0.localAudio != nil }), GGMusicLibrary.isOffline(row, context: context) {
+            return GGMusicLibrary.playbackReference(row, context: context)
+        }
+        guard self.isNetworkAvailable, GGMusicYouTubeAccount.isSignedIn.value, let videoID = GGMusicYouTubeAccount.restrictedUpload(of: track) else { return .single(nil) }
+        self.restrictedLoads.removeValue(forKey: track.id)?.dispose()
+        return GGMusicYouTubeAccount.download(videoID, for: track, directory: GGMusicLibrary.directory(context))
+        |> deliverOnMainQueue
+        |> mapToSignal { [weak self] prepared -> Signal<FileMediaReference?, NoError> in
+            guard let self, let prepared else { return .single(nil) }
+            if !self.adopt(prepared) { self.temporaryAudio[track.id] = prepared }
+            self.changed(rows: true)
+            return GGMusicLibrary.playbackReference(prepared.track, context: context, localDirectory: prepared.directory)
+        }
+    }
+
+    /// Puts a loaded song in the place of its row. False when no playlist has it.
+    private func adopt(_ audio: GGMusicInternetAudio.Prepared) -> Bool {
+        let current = GGMusicLibrary.playlists.snapshot(for: self.context.account.id.gg)
+        guard current.value.contains(where: { $0.tracks.contains { $0.id == audio.track.id } }) else { return false }
+        let values = current.value.map { playlist -> GGMusicPlaylist in
+            var playlist = playlist
+            playlist.tracks = playlist.tracks.map { $0.id == audio.track.id ? audio.track : $0 }
+            return playlist
+        }
+        guard GGMusicLibrary.playlists.set(values, matching: current) != nil else { return false }
+        audio.adopt()
+        // It is the upload that was found for the song: nothing else can be looked for.
+        self.recordings.rememberHeard(audio.track)
+        return true
+    }
+
+    /// The songs of the playlists that had to wait for the account.
+    private func loadRestricted() {
+        let songs = self.playlists.flatMap(\.tracks).filter { $0.externalURL != nil && GGMusicYouTubeAccount.restrictedUpload(of: $0) != nil }
+        for song in songs { self.loadRestricted(song) }
+    }
+
+    private func loadRestricted(_ song: GGMusicTrack) {
+        guard GGMusicYouTubeAccount.isSignedIn.value, let videoID = GGMusicYouTubeAccount.restrictedUpload(of: song), self.restrictedLoads[song.id] == nil,
+              self.requestedTrack?.id != song.id else { return }
+        let load = MetaDisposable()
+        self.restrictedLoads[song.id] = load
+        load.set((GGMusicYouTubeAccount.download(videoID, for: song, directory: GGMusicLibrary.directory(self.context))
+        |> deliverOnMainQueue).start(next: { [weak self] prepared in
+            guard let self else { return }
+            if let prepared, self.requestedTrack?.id != song.id, self.adopt(prepared) { self.changed(rows: true) }
+        }, completed: { [weak self] in self?.restrictedLoads[song.id] = nil }))
+    }
+
     private func otherReference(_ track: GGMusicTrack) -> Signal<FileMediaReference?, NoError> {
         guard self.isNetworkAvailable, track.canSearchFullAudio else { return .single(nil) }
         let context = self.context
@@ -664,6 +726,7 @@ final class GGMusicSession {
                 |> then(self.find(track)
                 |> deliverOnMainQueue
                 |> mapToSignal { [weak self] found -> Signal<Never, NoError> in
+                    if case .missing(_, .ageRestricted) = found { self?.loadRestricted(track) }
                     guard let self, let sound = self.remember(found, for: track) else { return .complete() }
                     return GGMusicStream.preload(sound, for: track, mediaBox: mediaBox)
                 })
@@ -673,6 +736,7 @@ final class GGMusicSession {
 
     /// An upload that was refused in the middle of the song gives way to another one.
     private func observeRefusals() {
+        self.signIns.set((GGMusicYouTubeAccount.signIns.signal() |> deliverOnMainQueue).start(next: { [weak self] in self?.loadRestricted() }))
         self.refusals.set((GGMusicStream.refusals.signal() |> deliverOnMainQueue).start(next: { [weak self] videoID in
             guard let self, let track = self.requestedTrack, track.externalURL != nil, self.playback != nil,
                   let item = self.playerState?.item as? GGMusicPlaybackItem, item.track.id == track.id,
@@ -825,6 +889,7 @@ final class GGMusicSession {
                 }
                 self.checkedIDs.insert(track.id)
                 if let found { let _ = self.remember(found, for: track) }
+                if case .missing(_, .ageRestricted)? = found { self.loadRestricted(track) }
                 if case .missing? = found, let kept = track.recordingURL.flatMap(GGMusicSongSearch.videoID(ofURL:)) {
                     self.recordings.remember(kept, for: track, isChosen: false)
                 }
@@ -947,8 +1012,10 @@ final class GGMusicSession {
         let saved = Dictionary(uniqueKeysWithValues: expected.value.flatMap(\.tracks).map { ($0.id, $0) })
         let tracks = tracks.filter { saved[$0.id] == $0 }
         let candidates: [GGMusicTrack]
-        if case .direct = mode { candidates = Array(tracks.filter { $0.serviceURL != nil }.prefix(1)) }
-        else { candidates = tracks.filter(\.hasServiceAudioMetadata) }
+        switch mode {
+        case .direct, .page: candidates = Array(tracks.filter { $0.serviceURL != nil }.prefix(1))
+        case .channelOrInternet: candidates = tracks.filter(\.hasServiceAudioMetadata)
+        }
         self.unavailableOfflineTracks = 0
         self.downloadRequestID = UUID()
         if candidates.isEmpty {
@@ -956,6 +1023,7 @@ final class GGMusicSession {
             completion?(nil)
             return
         }
+        for track in candidates { self.restrictedLoads.removeValue(forKey: track.id)?.dispose() }
         let search = OfflineSearch(tracks: tracks, candidates: candidates, expected: expected, action: action, mode: mode, completion: completion)
         self.downloadState = GGMusicDownloadState()
         self.offlineSearch = search
@@ -1023,12 +1091,23 @@ final class GGMusicSession {
         |> mapToSignal { download($0) }
         |> mapToSignal { audio -> Signal<OfflineAudio?, NoError> in
             if let audio { return .single(audio) }
+            return self.restrictedSource(track, directory: directory)
+        }
+        |> mapToSignal { audio -> Signal<OfflineAudio?, NoError> in
+            if let audio { return .single(audio) }
             return self.channelSource(track, candidates: channelTracks)
             |> mapToSignal { channel -> Signal<OfflineAudio?, NoError> in
                 if let channel { return .single(OfflineAudio(track: channel.track, prepared: nil)) }
                 return GGMusicInternetAudio.lookup(track) |> mapToSignal { download($0) }
             }
         }
+    }
+
+    /// What YouTube has given to nobody without an account.
+    private func restrictedSource(_ track: GGMusicTrack, directory: URL) -> Signal<OfflineAudio?, NoError> {
+        guard GGMusicYouTubeAccount.isSignedIn.value, let videoID = GGMusicYouTubeAccount.restrictedUpload(of: track) else { return .single(nil) }
+        return GGMusicYouTubeAccount.download(videoID, for: track, directory: directory)
+        |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
     }
 
     private func offlineSource(_ track: GGMusicTrack, in batch: OfflineSearch) -> Signal<OfflineAudio?, NoError> {
@@ -1043,6 +1122,9 @@ final class GGMusicSession {
         case let .direct(source):
             result = GGMusicInternetAudio.download(source, for: track, directory: directory,
                                                 expectedDuration: track.duration > 0 ? track.duration : nil)
+            |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
+        case let .page(videoID):
+            result = GGMusicYouTubeAccount.download(videoID, for: track, directory: directory)
             |> map { $0.map { OfflineAudio(track: $0.track, prepared: $0) } }
         }
         return result |> mapToSignal { [context = self.context] audio in
@@ -1160,6 +1242,8 @@ final class GGMusicSession {
         self.preloading.dispose()
         self.listening.dispose()
         self.refusals.dispose()
+        self.signIns.dispose()
+        for load in self.restrictedLoads.values { load.dispose() }
         self.checkTurn?.cancel()
         self.sleepTimer?.invalidate()
         self.promise.invalidate()

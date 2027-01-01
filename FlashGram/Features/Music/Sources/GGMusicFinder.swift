@@ -51,7 +51,9 @@ enum GGMusicFinder {
         |> mapToSignal { answer -> Signal<Found, NoError> in
             switch answer {
             case .failure(.network): return .single(.postponed(track))
-            case let .failure(refusal): return search(refusal, known)
+            case let .failure(refusal):
+                if refusal == .ageRestricted { GGMusicYouTubeAccount.remember(restricted: known, for: track) }
+                return search(refusal, known)
             case let .success(sound):
                 if isNamed { return .single(.settled(track, sound, isFinal: true, isHeard: isEpisode)) }
                 return self.hears(track, in: known, listening)
@@ -288,6 +290,7 @@ enum GGMusicFinder {
                 return .single((.postponed(search.track), search))
             case let .failure(refusal):
                 search.refused.insert(videoID)
+                if refusal == .ageRestricted, search.refusal != .ageRestricted { GGMusicYouTubeAccount.remember(restricted: videoID, for: search.track) }
                 search.refusal = search.refusal == .ageRestricted ? .ageRestricted : refusal
                 return self.settle(rest, of: search)
             case let .success(sound):
@@ -412,15 +415,23 @@ enum GGMusicFinder {
         |> mapToSignal { rows -> Signal<[GGMusicTrack], NoError> in
             var search = Search(track: track)
             search.rows = rows ?? []
-            return combineLatest(search.ranked().prefix(12).map { item -> Signal<GGMusicTrack?, NoError> in
-                guard let videoID = GGMusicSongSearch.videoID(of: item.row.track) else { return .single(nil) }
+            return combineLatest(search.ranked().prefix(12).map { item -> Signal<(track: GGMusicTrack?, restricted: String?), NoError> in
+                guard let videoID = GGMusicSongSearch.videoID(of: item.row.track) else { return .single((nil, nil)) }
                 return GGMusicSoundBook.shared.sound(videoID)
-                |> map { _ in Optional(item.row.track) }
-                |> `catch` { .single($0 == .network ? item.row.track : nil) }
+                |> map { _ in (item.row.track, nil) }
+                |> `catch` { refusal in
+                    .single((refusal == .network ? item.row.track : nil, refusal == .ageRestricted && item.likeness.isExact ? videoID : nil))
+                }
                 |> take(1)
             })
             |> take(1)
-            |> map { $0.compactMap { $0 } }
+            |> map { answers in
+                // The likeliest of those that are closed: the record rather than its video.
+                if let videoID = answers.lazy.compactMap(\.restricted).first, GGMusicYouTubeAccount.restrictedUpload(of: track) == nil {
+                    GGMusicYouTubeAccount.remember(restricted: videoID, for: track)
+                }
+                return answers.compactMap(\.track)
+            }
         }
     }
 }

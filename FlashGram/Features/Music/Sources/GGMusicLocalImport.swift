@@ -79,6 +79,13 @@ enum GGMusicLocalImport {
         return track
     }
 
+    /// The sound of a video as a file of its own. Nil for a file that is nothing but sound.
+    static func sound(of url: URL) async throws -> URL? {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)])
+        guard try await !asset.loadTracks(withMediaType: .video).isEmpty, try await !asset.loadTracks(withMediaType: .audio).isEmpty else { return nil }
+        return try await GGMusicPlainSound.make(of: url)
+    }
+
     static func matchedCatalogTrack(_ candidates: [GGMusicTrack], duration: Double, isrc: String? = nil) -> GGMusicTrack? {
         let matches = candidates.compactMap { candidate -> (value: GGMusicTrack, key: String, score: GGMusicRecordingMatch)? in
             guard candidate.canFindFullAudio,

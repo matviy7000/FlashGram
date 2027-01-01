@@ -108,7 +108,7 @@
   "music.listen": "Listen",
   "music.searchPlaylist": "Search in playlist",
   "music.otherRecording": "Other Recording",
-  "music.ageRestricted": "YouTube gives this recording only to people who have confirmed their age, so it cannot be played here. Confirming it in a Google account does not help: FlashGram asks YouTube without an account.",
+  "music.ageRestricted": "YouTube gives this recording only to people who have confirmed their age. Sign in to YouTube once, and FlashGram will download such songs by itself. YouTube forbids downloads and may restrict the account, so a spare one is safer. Or attach a file of your own to the song.",
   "music.recordingUnavailable": "YouTube no longer gives this recording: it was removed or closed for your country.",
   "music.recordingNotFound": "No recording of this song was found.",
   "music.searchBusy": "YouTube is not answering right now. Try again in a few minutes.",
@@ -119,5 +119,16 @@
   "music.ownFileHint": "You can give the song a file of your own: its “•••” menu → “{action}”.",
   "music.openInService": "Open in {service}",
   "music.buyInStore": "Buy in the iTunes Store · {price}",
-  "music.buyInfo": "The iTunes Store sells this song as an ordinary file without protection. Buy it on a Mac and attach the file to the song: then it plays here, also without a connection."
+  "music.buyInfo": "The iTunes Store sells this song as an ordinary file without protection. Buy it on a Mac and attach the file to the song: then it plays here, also without a connection.",
+  "music.fileAttached": "The file is attached to the song.",
+  "music.fileFromChat": "From a Telegram chat",
+  "music.fileFromDevice": "From files on this device",
+  "music.youtubeConfirm": "YouTube asks to confirm the age in this account. Open the page of the song, confirm it there and tap “Done”.",
+  "music.youtubeDownload": "Download from YouTube",
+  "music.youtubeFailed": "The song could not be taken from the YouTube page. Try again, or attach a file of your own.",
+  "music.youtubeInfo": "Only needed for age-restricted songs; the others play without an account. Sign in once, and such songs download by themselves from then on. You sign in on Google’s page: FlashGram neither reads nor keeps the password. YouTube’s rules forbid downloads, so Google may restrict the account. A spare one is safer.",
+  "music.youtubeLoading": "Downloading the song from the YouTube page. Keep FlashGram open, this takes up to a minute.",
+  "music.youtubeOpenPage": "Open the YouTube page",
+  "music.youtubeSignIn": "Sign in to YouTube",
+  "music.youtubeSignOut": "Sign out of YouTube"
 }

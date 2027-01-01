@@ -11547,7 +11547,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.addToPlaylist")
         }
 
-        /// YouTube gives this recording only to people who have confirmed their age, so it cannot be played here. Confirming it in a Google account does not help: Flash...
+        /// YouTube gives this recording only to people who have confirmed their age. Sign in to YouTube once, and FlashGram will download such songs by itself. YouTube ...
         public static var ageRestricted: Swift.String {
             return GGLocalization.shared.string("music.ageRestricted")
         }
@@ -11735,6 +11735,21 @@ public enum GGStrings {
         /// Night
         public static var eqNight: Swift.String {
             return GGLocalization.shared.string("music.eqNight")
+        }
+
+        /// The file is attached to the song.
+        public static var fileAttached: Swift.String {
+            return GGLocalization.shared.string("music.fileAttached")
+        }
+
+        /// From a Telegram chat
+        public static var fileFromChat: Swift.String {
+            return GGLocalization.shared.string("music.fileFromChat")
+        }
+
+        /// From files on this device
+        public static var fileFromDevice: Swift.String {
+            return GGLocalization.shared.string("music.fileFromDevice")
         }
 
         /// Find songs
@@ -12115,6 +12130,46 @@ public enum GGStrings {
         /// FlashGram's player in the storm of your theme: the song, Previous, Play and Next. From iOS 26 it is on the CarPlay screen too. Choose the playlist and the th...
         public static var widgetInfo: Swift.String {
             return GGLocalization.shared.string("music.widgetInfo")
+        }
+
+        /// YouTube asks to confirm the age in this account. Open the page of the song, confirm it there and tap “Done”.
+        public static var youtubeConfirm: Swift.String {
+            return GGLocalization.shared.string("music.youtubeConfirm")
+        }
+
+        /// Download from YouTube
+        public static var youtubeDownload: Swift.String {
+            return GGLocalization.shared.string("music.youtubeDownload")
+        }
+
+        /// The song could not be taken from the YouTube page. Try again, or attach a file of your own.
+        public static var youtubeFailed: Swift.String {
+            return GGLocalization.shared.string("music.youtubeFailed")
+        }
+
+        /// Only needed for age-restricted songs; the others play without an account. Sign in once, and such songs download by themselves from then on. You sign in on Go...
+        public static var youtubeInfo: Swift.String {
+            return GGLocalization.shared.string("music.youtubeInfo")
+        }
+
+        /// Downloading the song from the YouTube page. Keep FlashGram open, this takes up to a minute.
+        public static var youtubeLoading: Swift.String {
+            return GGLocalization.shared.string("music.youtubeLoading")
+        }
+
+        /// Open the YouTube page
+        public static var youtubeOpenPage: Swift.String {
+            return GGLocalization.shared.string("music.youtubeOpenPage")
+        }
+
+        /// Sign in to YouTube
+        public static var youtubeSignIn: Swift.String {
+            return GGLocalization.shared.string("music.youtubeSignIn")
+        }
+
+        /// Sign out of YouTube
+        public static var youtubeSignOut: Swift.String {
+            return GGLocalization.shared.string("music.youtubeSignOut")
         }
     }
 

@@ -247,7 +247,7 @@ enum GGMusicYouTubeAudio {
                                            stream: stream)
     }
 
-    private static func filename(_ title: String, extension fileExtension: String) -> String {
+    static func filename(_ title: String, extension fileExtension: String) -> String {
         let name = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\u{0}", with: "-")
         return "\(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))).\(fileExtension)"
     }

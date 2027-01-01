@@ -516,4 +516,23 @@ final class GGMusicLibraryTests: GGMusicTestCase {
         let later = GGSpotifyPlaylistPage.Page(total: 3, rows: [row(second, 1, duration: "")], title: nil).merging(page, limit: 6)
         XCTAssertEqual(later.rows.map(\.duration), ["3:17", "3:17", "3:17"])
     }
+
+    /// Its data counted 119 songs, the list showed 118.
+    func testSongsThatSpotifyHidesAreNotMissing() {
+        func page(total: Int, positions: [Int?], isEnd: Bool?) -> GGSpotifyPlaylistPage.Page {
+            return .init(total: total, rows: positions.map { .init(position: $0, url: "https://open.spotify.com/track/0123456789ABCDEFGHIJKL", title: "Test", artist: "Artist", image: "", duration: "3:17", isrc: nil) }, title: "Playlist", isEnd: isEnd)
+        }
+        let list = Array(0 ..< 118).map(Optional.init)
+        let settled = page(total: 119, positions: list, isEnd: true).withoutHiddenSongs
+        XCTAssertEqual(settled?.displayTotal, 118)
+        XCTAssertEqual(settled?.isComplete, true)
+        XCTAssertEqual(page(total: 119, positions: Array(repeating: nil, count: 118), isEnd: true).withoutHiddenSongs?.displayTotal, 118)
+        // The list goes on, has a gap, lacks too many, or lacks nothing.
+        XCTAssertNil(page(total: 119, positions: list, isEnd: false).withoutHiddenSongs)
+        XCTAssertNil(page(total: 119, positions: list, isEnd: nil).withoutHiddenSongs)
+        XCTAssertNil(page(total: 120, positions: list.filter { $0 != 50 } + [118], isEnd: true).withoutHiddenSongs)
+        XCTAssertNil(page(total: 200, positions: list, isEnd: true).withoutHiddenSongs)
+        XCTAssertNil(page(total: 12, positions: Array(0 ..< 10).map(Optional.init), isEnd: true).withoutHiddenSongs)
+        XCTAssertNil(page(total: 118, positions: list, isEnd: true).withoutHiddenSongs)
+    }
 }

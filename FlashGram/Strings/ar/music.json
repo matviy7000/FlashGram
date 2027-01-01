@@ -112,7 +112,7 @@
   "music.listen": "استماع",
   "music.searchPlaylist": "البحث في قائمة التشغيل",
   "music.otherRecording": "تسجيل آخر",
-  "music.ageRestricted": "لا يتيح YouTube هذا التسجيل إلا لمن أكدوا أعمارهم، لذلك لا يمكن تشغيله هنا. ولا يغيّر التأكيد في حساب Google ذلك، لأن FlashGram يطلب من YouTube دون حساب.",
+  "music.ageRestricted": "لا يتيح YouTube هذا التسجيل إلا لمن أكدوا أعمارهم. سجّل الدخول إلى YouTube مرة واحدة، وسينزّل FlashGram هذه الأغاني تلقائيًا. يمنع YouTube التنزيل وقد يقيّد الحساب، لذا فالأسلم استخدام حساب احتياطي. أو أرفق بالأغنية ملفًا من عندك.",
   "music.recordingUnavailable": "لم يعد YouTube يتيح هذا التسجيل: فقد حُذف أو أُغلق في بلدك.",
   "music.recordingNotFound": "لم يُعثر على تسجيل لهذه الأغنية.",
   "music.searchBusy": "لا يستجيب YouTube الآن. حاول مرة أخرى بعد بضع دقائق.",
@@ -127,5 +127,16 @@
   "music.ownFileHint": "يمكنك إضافة ملف من عندك إلى الأغنية: قائمة «•••» بجانبها ← «{action}».",
   "music.openInService": "فتح في {service}",
   "music.buyInStore": "شراء من iTunes Store · {price}",
-  "music.buyInfo": "تباع هذه الأغنية في iTunes Store كملف عادي بلا حماية. اشترها على جهاز Mac ثم أرفق الملف بالأغنية، فتعمل هنا حتى دون اتصال."
+  "music.buyInfo": "تباع هذه الأغنية في iTunes Store كملف عادي بلا حماية. اشترها على جهاز Mac ثم أرفق الملف بالأغنية، فتعمل هنا حتى دون اتصال.",
+  "music.fileAttached": "أُرفق الملف بالأغنية.",
+  "music.fileFromChat": "من محادثة في Telegram",
+  "music.fileFromDevice": "من ملفات الجهاز",
+  "music.youtubeConfirm": "يطلب YouTube تأكيد العمر في هذا الحساب. افتح صفحة الأغنية وأكّده هناك ثم اضغط «تم».",
+  "music.youtubeDownload": "تنزيل من YouTube",
+  "music.youtubeFailed": "تعذّر الحصول على الأغنية من صفحة YouTube. حاول مرة أخرى أو أرفق ملفًا من عندك.",
+  "music.youtubeInfo": "لا يلزم إلا للأغاني المقيّدة بالعمر، أما البقية فتعمل دون حساب. سجّل الدخول مرة واحدة، وبعدها تُنزَّل هذه الأغاني تلقائيًا. تسجّل الدخول في صفحة Google، ولا يقرأ FlashGram كلمة المرور ولا يحفظها. تمنع قواعد YouTube التنزيل، لذلك قد تقيّد Google الحساب، والأسلم استخدام حساب احتياطي.",
+  "music.youtubeLoading": "يجري تنزيل الأغنية من صفحة YouTube. أبقِ FlashGram مفتوحًا، قد يستغرق ذلك دقيقة.",
+  "music.youtubeOpenPage": "فتح صفحة YouTube",
+  "music.youtubeSignIn": "تسجيل الدخول إلى YouTube",
+  "music.youtubeSignOut": "تسجيل الخروج من YouTube"
 }

@@ -66,6 +66,33 @@ final class GGMusicSettingsController: ViewController {
         self.storm.configure(active: variant != .off, animate: GGFlashState.animationsSetting.value, variant: variant)
         for child in self.stack.arrangedSubviews { child.removeFromSuperview() }
 
+        // First, since it is the one thing here that somebody comes to look for.
+        let youTubeHeading = UILabel()
+        youTubeHeading.font = .preferredFont(forTextStyle: .headline)
+        youTubeHeading.textColor = text
+        youTubeHeading.text = "YouTube"
+        youTubeHeading.accessibilityTraits.insert(.header)
+        self.stack.addArrangedSubview(youTubeHeading)
+        let isSignedIn = GGMusicYouTubeAccount.isSignedIn.value
+        let account = self.choice(isSignedIn ? GGStrings.Music.youtubeSignOut : GGStrings.Music.youtubeSignIn, symbol: "person.crop.circle", selected: isSignedIn,
+                                  accent: accent, fill: surface, text: text)
+        account.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        account.addAction(UIAction { [weak self] _ in
+            if isSignedIn {
+                GGMusicYouTubeAccount.signOut { self?.refresh() }
+            } else {
+                self?.view.window?.rootViewController?.present(GGMusicYouTubePageController.make(.signIn) { _ in self?.refresh() }, animated: true)
+            }
+        }, for: .touchUpInside)
+        self.stack.addArrangedSubview(account)
+        let youTubeInfo = UILabel()
+        youTubeInfo.numberOfLines = 0
+        youTubeInfo.font = .preferredFont(forTextStyle: .footnote)
+        youTubeInfo.textColor = data.theme.list.itemSecondaryTextColor
+        youTubeInfo.text = GGStrings.Music.youtubeInfo
+        self.stack.addArrangedSubview(youTubeInfo)
+        self.stack.setCustomSpacing(24, after: youTubeInfo)
+
         let layout = UIStackView()
         layout.distribution = .fillEqually
         layout.spacing = 12
