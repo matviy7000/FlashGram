@@ -132,6 +132,7 @@
   "music.youtubeSignIn": "Sign in to YouTube",
   "music.youtubeSignOut": "Sign out of YouTube",
   "music.downloadedSongs": "{done} of {total} downloaded",
-  "music.songsNotFound#one": "{count} song could not be downloaded",
-  "music.songsNotFound#other": "{count} songs could not be downloaded"
+  "music.songsNotFound#one": "Choose a version for {count} song",
+  "music.songsNotFound#other": "Choose a version for {count} songs",
+  "music.similarRecordings": "YouTube does not have this very recording. Choose a similar one, and it becomes the song."
 }

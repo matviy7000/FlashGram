@@ -12072,6 +12072,11 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.shuffle")
         }
 
+        /// YouTube does not have this very recording. Choose a similar one, and it becomes the song.
+        public static var similarRecordings: Swift.String {
+            return GGLocalization.shared.string("music.similarRecordings")
+        }
+
         /// Sleep timer
         public static var sleepTimer: Swift.String {
             return GGLocalization.shared.string("music.sleepTimer")
@@ -12092,7 +12097,7 @@ public enum GGStrings {
             return GGLocalization.shared.string("music.songSearchPlaceholder")
         }
 
-        /// {count} songs could not be downloaded
+        /// Choose a version for {count} songs
         public static func songsNotFound(count: Swift.Int) -> Swift.String {
             return GGLocalization.shared.plural("music.songsNotFound", count: count, [])
         }

@@ -136,8 +136,9 @@
   "music.youtubeSignIn": "Войти в YouTube",
   "music.youtubeSignOut": "Выйти из YouTube",
   "music.downloadedSongs": "Загружено {done} из {total}",
-  "music.songsNotFound#one": "Не удалось загрузить {count} песню",
-  "music.songsNotFound#few": "Не удалось загрузить {count} песни",
-  "music.songsNotFound#many": "Не удалось загрузить {count} песен",
-  "music.songsNotFound#other": "Не удалось загрузить {count} песни"
+  "music.songsNotFound#one": "Выбрать вариант для {count} песни",
+  "music.songsNotFound#few": "Выбрать вариант для {count} песен",
+  "music.songsNotFound#many": "Выбрать вариант для {count} песен",
+  "music.songsNotFound#other": "Выбрать вариант для {count} песни",
+  "music.similarRecordings": "Именно этой записи на YouTube нет. Выберите похожую, и она станет этой песней."
 }

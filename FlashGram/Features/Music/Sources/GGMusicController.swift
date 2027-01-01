@@ -1986,9 +1986,9 @@ class GGMusicScreen: ViewController, UITableViewDataSource, UITableViewDelegate,
             return
         case .ageRestricted: reason = GGStrings.Music.ageRestricted
         case .unavailable: reason = GGStrings.Music.recordingUnavailable
-        case nil: reason = GGStrings.Music.recordingNotFound
+        case nil: reason = GGStrings.Music.similarRecordings
         }
-        guard failure.track.canSearchFullAudio else { self.toast(reason); return }
+        guard failure.track.canSearchFullAudio else { self.toast(failure.refusal == nil ? GGStrings.Music.recordingNotFound : reason); return }
         self.showRecordings(of: failure.track, notice: reason)
     }
 
@@ -2643,7 +2643,7 @@ final class GGMusicPlaylistController: GGMusicScreen {
     private func showMissing() {
         guard let playlist = self.playlist else { return }
         let songs = self.songsNotFound(in: playlist)
-        func show(_ track: GGMusicTrack) { self.showRecordings(of: track, notice: GGStrings.Music.recordingNotFound) }
+        func show(_ track: GGMusicTrack) { self.showRecordings(of: track, notice: GGStrings.Music.similarRecordings) }
         if songs.count == 1 {
             show(songs[0])
         } else if !songs.isEmpty {
@@ -3278,6 +3278,8 @@ final class GGMusicRecordingsController: GGMusicScreen {
     private var files: GGMusicFileImport?
     private var isFetching = false
     private var pageFailure: GGMusicPageSound.Failure?
+    /// Songs that got another recording here. It is loaded when the screen is left: until then the listener is still trying them.
+    private var chosenSongs = Set<String>()
 
     override var screenTitle: String {
         if case .song = self.subject { return GGStrings.Music.otherRecording }
@@ -3410,8 +3412,8 @@ final class GGMusicRecordingsController: GGMusicScreen {
         if isRestricted {
             // Who has signed in already needs no advice to do it.
             if !GGMusicYouTubeAccount.isSignedIn.value { info.append(GGStrings.Music.ageRestricted) }
-        } else if case let .song(_, _, notice?) = self.subject {
-            info.append(notice)
+        } else if case let .song(_, _, notice?) = self.subject, !(self.isLoading && notice == GGStrings.Music.similarRecordings) {
+            info.append(isFruitless && notice == GGStrings.Music.similarRecordings ? GGStrings.Music.recordingNotFound : notice)
         }
         if self.isLoading {
             if !self.isFetching { info.append(GGStrings.Music.loading) }
@@ -3508,6 +3510,7 @@ final class GGMusicRecordingsController: GGMusicScreen {
             return
         }
         self.questions[index].choice = option.id
+        self.chosenSongs.insert(question.track.id)
         let playlistID: String?
         switch self.subject {
         case let .questions(id): playlistID = id
@@ -3521,6 +3524,17 @@ final class GGMusicRecordingsController: GGMusicScreen {
             }
         }
         self.refresh()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard !self.chosenSongs.isEmpty, (self.navigationController as? NavigationController)?.viewControllers.contains(where: { $0 === self }) != true else { return }
+        let songs = self.chosenSongs
+        self.chosenSongs = []
+        switch self.subject {
+        case let .questions(playlistID), let .song(_, playlistID?, _): self.session.downloadChosen(songs, in: playlistID)
+        case .song: break
+        }
     }
 
     deinit {

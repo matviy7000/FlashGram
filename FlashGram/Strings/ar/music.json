@@ -140,10 +140,11 @@
   "music.youtubeSignIn": "تسجيل الدخول إلى YouTube",
   "music.youtubeSignOut": "تسجيل الخروج من YouTube",
   "music.downloadedSongs": "تم تنزيل {done} من {total}",
-  "music.songsNotFound#few": "تعذّر تنزيل {count} أغانٍ",
-  "music.songsNotFound#many": "تعذّر تنزيل {count} أغنية",
-  "music.songsNotFound#one": "تعذّر تنزيل أغنية واحدة ({count})",
-  "music.songsNotFound#other": "تعذّر تنزيل {count} أغنية",
-  "music.songsNotFound#two": "تعذّر تنزيل أغنيتين ({count})",
-  "music.songsNotFound#zero": "لا أغانٍ تعذّر تنزيلها ({count})"
+  "music.songsNotFound#few": "اختيار نسخة لـ {count} أغانٍ",
+  "music.songsNotFound#many": "اختيار نسخة لـ {count} أغنية",
+  "music.songsNotFound#one": "اختيار نسخة لأغنية واحدة ({count})",
+  "music.songsNotFound#other": "اختيار نسخة لـ {count} أغنية",
+  "music.songsNotFound#two": "اختيار نسخة لأغنيتين ({count})",
+  "music.songsNotFound#zero": "اختيار نسخة ({count})",
+  "music.similarRecordings": "لا يوجد هذا التسجيل بعينه على YouTube. اختر تسجيلًا مشابهًا ليصبح هو الأغنية."
 }

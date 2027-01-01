@@ -801,6 +801,20 @@ final class GGMusicSession {
         return isCurrent
     }
 
+    /// The listener has chosen recordings for songs that were missing. Where the rest of the playlist is on this device, they
+    /// come by themselves.
+    func downloadChosen(_ ids: Set<String>, in playlistID: String, attempt: Int = 0) {
+        guard self.isNetworkAvailable, let playlist = self.playlists.first(where: { $0.id == playlistID }) else { return }
+        let missing = playlist.tracks.filter { !GGMusicLibrary.isOffline($0, context: self.context) }, songs = missing.filter { ids.contains($0.id) }
+        guard !songs.isEmpty, missing.count * 2 <= playlist.tracks.count else { return }
+        guard !self.isDownloading else {
+            guard attempt < 60 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in self?.downloadChosen(ids, in: playlistID, attempt: attempt + 1) }
+            return
+        }
+        self.startDownloads(songs, action: self.libraryAction())
+    }
+
     /// Finds the recordings of a playlist's songs while it is already being listened to. The catalogue is asked slowly; a song
     /// that is tapped does not wait for its turn.
     func checkRecordings(in playlistID: String, again: Bool = false) {
